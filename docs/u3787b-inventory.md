@@ -47,7 +47,7 @@ without inventing Project-close/global-search actions. The installed Tauri
 responder integration remains an engineering task. Preserve #4278 grouping and
 shortcut alignment and the existing context-menu construction.
 
-Main check [40816406986](https://github.com/roundup-app/roundup/actions/runs/40816406986)
+Main check [40816406986](https://github.com/saadshahd/roundup/actions/runs/40816406986)
 at `8d4157eb5b615a78023869654473917eb8f3088c` passed mac and mac-clippy. These establish
 compilation/plugin coverage, not native displayed-key, responder availability or
 AppKit-accelerator/webview exactly-once dispatch. #4278's recorded evidence remains
@@ -73,7 +73,7 @@ proof is parameterized over key and menu rather than duplicated; its original
 editor/Terminal ownership proof now also checks menu refusal. The ordinary
 `u2241_no_other_chord_is_taken_at_app_scope` modifier sweep remains unchanged.
 
-macOS CI [40832209878](https://github.com/roundup-app/roundup/actions/runs/40832209878)
+macOS CI [40832209878](https://github.com/saadshahd/roundup/actions/runs/40832209878)
 at `cdf579455246cf0e9c452971b46a518017b849ae` passed `mac` and `mac-clippy`.
 It is compilation/CI evidence only. Preserve earlier native evidence on #4278;
 this continuation claims no AppKit displayed-key, responder or combined-dispatch
@@ -105,7 +105,7 @@ The unmodified U2241 ordinary Terminal modifier sweep remains required. The
 registry accepts these existing logical aliases and repeat policy directly,
 using tinykeys rather than another keyboard listener.
 
-macOS CI [40843663089](https://github.com/roundup-app/roundup/actions/runs/40843663089)
+macOS CI [40843663089](https://github.com/saadshahd/roundup/actions/runs/40843663089)
 at `722a8b87f898f7b40b4d3990d36f0738c06f7732` passed `mac` and `mac-clippy`.
 Installed Tauri 2.12.1 `menu::Menu::default` includes predefined Close Window;
 muda 0.20.0 sends its `performClose:` responder action. Neither is replaced here.
@@ -187,7 +187,7 @@ its Edit-menu copy event proof. Library-owned editing and list navigation stay
 with their controls.
 
 Read current main macOS CI:
-[40916673952](https://github.com/roundup-app/roundup/actions/runs/40916673952),
+[40916673952](https://github.com/saadshahd/roundup/actions/runs/40916673952),
 `20ce2ced2c4227831435beb060a48e541e669bdd`: `mac` and `mac-clippy` both passed.
 Earlier macOS compilation records and #4278 native evidence above remain valid
 for their recorded SHAs. This run makes no new native dispatch claim.
@@ -256,7 +256,7 @@ failure; no test is removed or retired. The existing Tauri
 for two Projects. This extends the accepted #4877 work through main's merged
 continuations, without changing accepted menu grouping or context menus.
 
-Main check [40981393565](https://github.com/roundup-app/roundup/actions/runs/40981393565)
+Main check [40981393565](https://github.com/saadshahd/roundup/actions/runs/40981393565)
 at `aa4dad4dab7e08abe1da36960d3abbe46d562f29` passed mac and mac-clippy.
 This is CI evidence only; earlier native observations keep their original scope.
 Complete assignment/library/native inventory, responder Find/Close availability
@@ -325,7 +325,7 @@ and Rename through actual Tauri menu events for both Projects. No test is remove
 or retired; existing U3789 and U3787c observers retain selection and rename
 cancellation.
 
-Main check [41018682543](https://github.com/roundup-app/roundup/actions/runs/41018682543)
+Main check [41018682543](https://github.com/saadshahd/roundup/actions/runs/41018682543)
 at `2ae378b1624181fd66ca12480cacc9d67e465146` passed mac and mac-clippy. This is
 compilation evidence, with no new native dispatch claim. Remaining #4308 work:
 Pad/add-row command coverage, complete library/native inventory, responder
@@ -410,7 +410,7 @@ without Terminal writes. The Add Todo case of
 scope changes. The existing inventory observer covers its registration on Todo
 rows; no test or behavioral assertion is removed or retired.
 
-Main check [41039086603](https://github.com/roundup-app/roundup/actions/runs/41039086603)
+Main check [41039086603](https://github.com/saadshahd/roundup/actions/runs/41039086603)
 at `161619eba5bc3efaf0385ec67405f604127048f6` passed mac and mac-clippy.
 This is compilation evidence only; earlier native evidence keeps its recorded
 scope and SHA. Complete library/native inventory, responder Find/Close Window
@@ -508,7 +508,7 @@ header U2773c observers retain cancellation and draft/conflict recovery. No test
 behavioral assertion or timeout is removed or changed.
 
 Native prerequisite evidence has advanced: main check
-[41078101697](https://github.com/roundup-app/roundup/actions/runs/41078101697),
+[41078101697](https://github.com/saadshahd/roundup/actions/runs/41078101697),
 SHA `6891eb40813caa8f0193391515e9eb3a67768c6c`, passed `mac` and `mac-clippy`.
 Its `native::u3787b_native_responder_find_and_close_follow_availability` passed
 in 1.803 seconds, exercising actual AppKit objects and responder dispatch.
@@ -560,7 +560,7 @@ availability and final native displayed-key/combined-dispatch observations.
 Plain Enter, Backspace, Delete, Tab and cell/list navigation remain library-owned.
 This slice does not complete #4308 or #3843.
 
-Main macOS check [41084830368](https://github.com/roundup-app/roundup/actions/runs/41084830368)
+Main macOS check [41084830368](https://github.com/saadshahd/roundup/actions/runs/41084830368)
 at `6ee13e4b42e7076fc289d6e55abfafb3a6f91517` passed mac/mac-clippy and the actual
 `u3787b_native_responder_find_and_close_follow_availability` probe (1.084 s).
 It does not establish native displayed-key/alignment or complete-App combined
@@ -590,7 +590,7 @@ leaves and writes no Terminal input. The existing Tauri event-forwarding and
 native accelerator observers include all four chords. No existing test,
 assertion or timeout is removed or changed.
 
-Read main macOS CI [41116240329](https://github.com/roundup-app/roundup/actions/runs/41116240329),
+Read main macOS CI [41116240329](https://github.com/saadshahd/roundup/actions/runs/41116240329),
 SHA `ec531df799057a703e1a851518c267d66e4ee2a2`: mac and mac-clippy pass;
 `u3787b_native_responder_find_and_close_follow_availability` passes in 1.637 s.
 This records actual AppKit responder behavior; it supplies no displayed-key,

@@ -1,6 +1,6 @@
 # A removal that fails after its reply names its cause (RM9142a–RM9142d)
 
-Module: `crates/rupd` (`src/removal/deferred.rs`), `crates/contracts` (RF8741a's event), `crates/agents` (`src/removal.rs`, `src/ending.rs`, `src/worktree/`) and `apps/desktop/src/rail/menu/`. Ids: RM9142a–RM9142d. Work order: [#9142](https://github.com/roundup-app/roundup/issues/9142). Terms: Agent, Worktree (`GLOSSARY.md`). Extends RF8741a (`scenarios/removal-failure.md`) under AF8717g (`scenarios/agent-folders.md`) and U7693b (`scenarios/ui-worktree-changes.md`'s details line).
+Module: `crates/rupd` (`src/removal/deferred.rs`), `crates/contracts` (RF8741a's event), `crates/agents` (`src/removal.rs`, `src/ending.rs`, `src/worktree/`) and `apps/desktop/src/rail/menu/`. Ids: RM9142a–RM9142d. Work order: [#9142](https://github.com/saadshahd/roundup/issues/9142). Terms: Agent, Worktree (`GLOSSARY.md`). Extends RF8741a (`scenarios/removal-failure.md`) under AF8717g (`scenarios/agent-folders.md`) and U7693b (`scenarios/ui-worktree-changes.md`'s details line).
 
 Policy: a user met "Couldn't finish removing it. It is back on the Rail; try again." and every Retry failed the same way. RF8741a's one fixed line leaves the cause only in Daemon stderr, so neither the user nor a later run can tell which step failed (stop, save or delete) or why. The line stays the headline (AF8717g); the cause moves into a details line the user opens, as U7693b does for a remote failure.
 

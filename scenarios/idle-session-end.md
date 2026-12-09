@@ -1,6 +1,6 @@
 # An idle Job's session ends (ISE)
 
-Module: `crates/agents` (idle end, resume, the process inventory), `crates/rupd` (the Daemon's clock, the memory guard's sampler), `crates/messages` (delivery to an ended Job). Ids: ISE8838a–ISE8838f, ISE8870a. Work orders: [#8838](https://github.com/roundup-app/roundup/issues/8838), [#8870](https://github.com/roundup-app/roundup/issues/8870). Terms: Agent, Job, Consult, Door, Terminal, Attempt, Resume, End cause, Job stop, Open Job (`GLOSSARY.md`). Principles: P7, P11. Amends A17 (an ended Agent leaves no program of its own) by adding an ending event; adds no RPC method.
+Module: `crates/agents` (idle end, resume, the process inventory), `crates/rupd` (the Daemon's clock, the memory guard's sampler), `crates/messages` (delivery to an ended Job). Ids: ISE8838a–ISE8838f, ISE8870a. Work orders: [#8838](https://github.com/saadshahd/roundup/issues/8838), [#8870](https://github.com/saadshahd/roundup/issues/8870). Terms: Agent, Job, Consult, Door, Terminal, Attempt, Resume, End cause, Job stop, Open Job (`GLOSSARY.md`). Principles: P7, P11. Amends A17 (an ended Agent leaves no program of its own) by adding an ending event; adds no RPC method.
 
 The owner's bar (2026-12-06): all roundup processes together under 1% CPU with 10 idle Agents in 3 Projects. A Job whose report is in keeps its `claude` session, that session's helpers and its Terminals for hours, about 5% of a core and 250 MB each. The Daemon ends such a session after 10 minutes idle and resumes it when something needs it.
 

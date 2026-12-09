@@ -63,10 +63,10 @@ Current `crates/contracts/src/declarations.rs` declares `todo.create`, `todo.ass
 
 ## Dated direction and deletion boundary
 
-- Reverses owner direction: 2026-10-19 — [#2898](https://github.com/roundup-app/roundup/issues/2898), seamless quick thought capture with leader, file-and-stay and retained failure; TI02/TI04/TI05/TI08.
-- Reverses owner direction: 2026-10-21 — [#3191](https://github.com/roundup-app/roundup/issues/3191), one chord from anywhere in roundup, owner/Home line, existing leader retained; TI01/TI02/TI06. Its scope explicitly did not authorize OS-wide capture; no OS-wide acceptance date is inferred from it.
-- Reverses owner direction: 2026-10-21 — [#3195](https://github.com/roundup-app/roundup/issues/3195), keyboard triage in Shelf rather than a board, nesting, assignment, Home, completion, comments and visible keys; TI15–TI23.
-- Reverses owner direction: 2026-10-21 — [#3194](https://github.com/roundup-app/roundup/issues/3194), New Workstream owning a Todo with now/queued/after-Todo start choice and cap; TI24–TI30. #3193 independently repeats the owner's capture/nesting/Workstream request; it does not grant deletion authority.
+- Reverses owner direction: 2026-10-19 — [#2898](https://github.com/saadshahd/roundup/issues/2898), seamless quick thought capture with leader, file-and-stay and retained failure; TI02/TI04/TI05/TI08.
+- Reverses owner direction: 2026-10-21 — [#3191](https://github.com/saadshahd/roundup/issues/3191), one chord from anywhere in roundup, owner/Home line, existing leader retained; TI01/TI02/TI06. Its scope explicitly did not authorize OS-wide capture; no OS-wide acceptance date is inferred from it.
+- Reverses owner direction: 2026-10-21 — [#3195](https://github.com/saadshahd/roundup/issues/3195), keyboard triage in Shelf rather than a board, nesting, assignment, Home, completion, comments and visible keys; TI15–TI23.
+- Reverses owner direction: 2026-10-21 — [#3194](https://github.com/saadshahd/roundup/issues/3194), New Workstream owning a Todo with now/queued/after-Todo start choice and cap; TI24–TI30. #3193 independently repeats the owner's capture/nesting/Workstream request; it does not grant deletion authority.
 
 Search scope: the 41 archived files (including scenarios, Principles, glossary, journey, wireframes/design system and direction.md) and five full Issues/comments above. Orca/Paseo comparisons remain those in direction.md; no capture/triage-specific reversal is inferred from them. Bise continuity direction in product-continuity.md, dated 2026-10-19, requires draft/identity preservation; it is not blanket approval for optional controls. Exact later direction for OS-wide capture, independent inline-add and each recovery affordance still needs targeted research before the complete request.
 

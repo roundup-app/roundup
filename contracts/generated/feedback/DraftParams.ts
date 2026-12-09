@@ -3,6 +3,6 @@
 export type DraftParams = {
 	/**  Free text: which roundup tool, hook or App action failed, its error text and what you were doing. */
 	text: string,
-	/**  The number of an open Issue on roundup-app/roundup that matches; omit when none does. */
+	/**  The number of an open Issue on saadshahd/roundup that matches; omit when none does. */
 	issue?: number | null,
 };

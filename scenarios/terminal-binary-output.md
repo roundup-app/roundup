@@ -1,6 +1,6 @@
 # Terminal output as binary frames
 
-Module: `crates/herdr`, `crates/rupd` (`output.rs`), `crates/rpc` (`client.rs`) and `crates/desktop` (`projects.rs`). Ids: TF8931a–TF8931e, TF9001. Work order: [#8931](https://github.com/roundup-app/roundup/issues/8931); #8932 removes the copies inside `crates/terminal` and is not part of these ids. Terms: Terminal, Daemon, Agent (`GLOSSARY.md`).
+Module: `crates/herdr`, `crates/rupd` (`output.rs`), `crates/rpc` (`client.rs`) and `crates/desktop` (`projects.rs`). Ids: TF8931a–TF8931e, TF9001. Work order: [#8931](https://github.com/saadshahd/roundup/issues/8931); #8932 removes the copies inside `crates/terminal` and is not part of these ids. Terms: Terminal, Daemon, Agent (`GLOSSARY.md`).
 
 Terminal output crosses herdr, the Daemon, the shell and the App. Today each 8 KiB chunk is base64-encoded inside a JSON `terminal.output` notification on the Daemon, parsed and decoded again in `rpc`, and decoded a third time in the shell. Output instead travels as binary frames of length, Terminal handle and bytes, parsed once. Control traffic (requests, replies, events, `terminal.gap`) stays JSON. Neither the on-screen output nor a byte changes, and no contract in `contracts/` changes except the output subscription's framing; the implementation names any new term in `GLOSSARY.md` in the same PR (Contract recipe).
 

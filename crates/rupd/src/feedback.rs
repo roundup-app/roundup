@@ -9,7 +9,7 @@ use rpc::{RpcError, code};
 use crate::github::gh;
 use crate::{Conn, Daemon};
 
-const REPO: &str = "roundup-app/roundup";
+const REPO: &str = "saadshahd/roundup";
 /// The first `gh` whose `issue create` has `--attach`.
 const ATTACH_SINCE: semver::Version = semver::Version::new(2, 103, 0);
 const TITLE_CHARS: usize = 70;
@@ -302,7 +302,7 @@ esac"#
         let creates = creates(&s);
         assert_eq!(creates.len(), 1);
         assert!(creates[0].starts_with(
-            "issue create --repo roundup-app/roundup --title the Rail jumps --body-file - --attach "
+            "issue create --repo saadshahd/roundup --title the Rail jumps --body-file - --attach "
         ));
         assert!(creates[0].ends_with("window.png#The roundup window"));
         assert_eq!(std::fs::read(s.bin.path().join("gh.shot")).unwrap(), PNG);
@@ -619,7 +619,7 @@ esac"#
         );
         assert_eq!(
             comments(&s),
-            ["issue comment 12 --repo roundup-app/roundup --body-file -"]
+            ["issue comment 12 --repo saadshahd/roundup --body-file -"]
         );
         assert!(creates(&s).is_empty());
         let stdin = std::fs::read_to_string(s.bin.path().join("gh.stdin")).unwrap();
