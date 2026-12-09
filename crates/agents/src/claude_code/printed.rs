@@ -104,6 +104,9 @@ pub(super) struct PrintedCache {
     parsed: AtomicUsize,
 }
 
+/// A printed-command list with the second it was read.
+type ReadList = (Vec<String>, Option<u64>);
+
 impl PrintedCache {
     /// Bring the record at `path` up to date and hand its state to `take`. A record that grew is
     /// parsed from where the last read ended; one that shrank or was replaced, whole.
@@ -169,7 +172,7 @@ impl PrintedCache {
 
     /// OC8788d: the list, and the time of its read, when it differs from the last one this
     /// returned, else none.
-    fn changed(&self, path: &Path) -> Result<Option<(Vec<String>, Option<u64>)>, RpcError> {
+    fn changed(&self, path: &Path) -> Result<Option<ReadList>, RpcError> {
         self.advance(path, |seen| {
             (seen.told != seen.commands).then(|| {
                 seen.told = seen.commands.clone();
@@ -219,10 +222,7 @@ impl Launcher {
 
     /// OC8788d: the commands of the record at `path` when they differ from the last list this
     /// returned for it, else none.
-    pub fn printed_changed_at(
-        &self,
-        path: &Path,
-    ) -> Result<Option<(Vec<String>, Option<u64>)>, RpcError> {
+    pub fn printed_changed_at(&self, path: &Path) -> Result<Option<ReadList>, RpcError> {
         self.printed.changed(path)
     }
 }

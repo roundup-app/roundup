@@ -31,6 +31,13 @@ export const PlayMarks = (props: { connected: ConnectedProject; agent: string; e
   const [hover, setHover] = createSignal<number | null>(null);
   const [readAt, setReadAt] = createSignal<number | undefined>();
   const now = useDisplayNow(() => readAt() !== undefined);
+
+  const age = (): string | undefined => {
+    const at = readAt();
+
+    return at === undefined ? undefined : copy.readAgo(railAge(at * 1000, now()));
+  };
+
   const [failure, setFailure] = createSignal<string | null>(null);
 
   const refresh = (): void => {
@@ -99,7 +106,7 @@ export const PlayMarks = (props: { connected: ConnectedProject; agent: string; e
       <For each={lines()}>{(line) => (
         <PlayMark
           name={copy.runPrinted(line.command)}
-          age={readAt() === undefined ? undefined : copy.readAgo(railAge(readAt()! * 1000, now()))}
+          age={age()}
           row={line.row}
           span={line.span}
           shown={covers(hover(), line.row, line.span)}
