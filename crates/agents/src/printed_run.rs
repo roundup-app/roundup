@@ -59,7 +59,13 @@ impl Agents {
                     .unwrap_or_else(|| self.project_dir().to_string_lossy().into_owned());
                 let shell = self.shared.shell.clone();
                 let opened = terminals
-                    .spawn_shell_owned(&cwd, &shell, &id, BTreeMap::new(), (80, 24))
+                    .spawn_shell_owned(
+                        &cwd,
+                        &shell,
+                        &id,
+                        BTreeMap::new(),
+                        self.default_terminal_size(),
+                    )
                     .await?;
                 opened.id
             }
