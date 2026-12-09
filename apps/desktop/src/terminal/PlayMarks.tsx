@@ -10,6 +10,8 @@ import { doorTerminalId } from "../state/doorNode";
 import type { Screens } from "./screens";
 import type { Emulator } from "./emulator";
 import type { PlayLine } from "./playLines";
+import { railAge } from "../shelf/Age";
+import { useDisplayNow } from "../state/clock";
 import { copy } from "./copy";
 
 const sameLines = (a: readonly PlayLine[], b: readonly PlayLine[]): boolean =>
@@ -27,6 +29,15 @@ export const PlayMarks = (props: { connected: ConnectedProject; agent: string; e
   const [printed, setPrinted] = createSignal<readonly string[]>([]);
   const [lines, setLines] = createSignal<PlayLine[]>([], { equals: sameLines });
   const [hover, setHover] = createSignal<number | null>(null);
+  const [readAt, setReadAt] = createSignal<number | undefined>();
+  const now = useDisplayNow(() => readAt() !== undefined);
+
+  const age = (): string | undefined => {
+    const at = readAt();
+
+    return at === undefined ? undefined : copy.readAgo(railAge(at * 1000, now()));
+  };
+
   const [failure, setFailure] = createSignal<string | null>(null);
 
   const refresh = (): void => {
@@ -38,9 +49,12 @@ export const PlayMarks = (props: { connected: ConnectedProject; agent: string; e
 
   const ask = async (): Promise<void> => {
     try {
-      const { commands } = await app.rpc("agent.printedCommands", { id: agent });
+      const { commands, read_at } = await app.rpc("agent.printedCommands", { id: agent });
 
-      if (!told) setPrinted(commands);
+      if (!told) {
+        setPrinted(commands);
+        setReadAt(read_at);
+      }
     } catch {
       // The record may not exist yet: no ▶ shows until it does.
     }
@@ -57,6 +71,7 @@ export const PlayMarks = (props: { connected: ConnectedProject; agent: string; e
 
       told = true;
       setPrinted(event.data.commands);
+      setReadAt(event.data.read_at);
       untrack(refresh);
     });
   });
@@ -91,6 +106,7 @@ export const PlayMarks = (props: { connected: ConnectedProject; agent: string; e
       <For each={lines()}>{(line) => (
         <PlayMark
           name={copy.runPrinted(line.command)}
+          age={age()}
           row={line.row}
           span={line.span}
           shown={covers(hover(), line.row, line.span)}

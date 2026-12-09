@@ -17,4 +17,6 @@ export type ConversationOverview = {
 	 */
 	context_parts?: agent$ContextPart.ContextPart[],
 	card?: agent$ConversationCard.ConversationCard,
+	/**  TR8929e: when, in seconds since the Unix epoch, the Daemon read the transcript this copy comes from. */
+	read_at?: number,
 };

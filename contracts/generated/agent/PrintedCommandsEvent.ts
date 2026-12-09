@@ -3,4 +3,6 @@
 export type PrintedCommandsEvent = {
 	id: string,
 	commands: string[],
+	/**  TR8929e: as `PrintedCommands::read_at`. */
+	read_at?: number,
 };
