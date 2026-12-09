@@ -2,7 +2,7 @@
 
 U8012b retired by CVF1a (`scenarios/ui-changes-viewed.md`): a block has no viewed state (`data-viewed`) and no "viewed" word in its name; U8012a's blocks, open block and click stay.
 
-Module: `apps/desktop/src/changes/` (a map beside `ChangedTree.tsx`, `styles.css`, `copy.ts`), the fake App and the U26 harness. Ids: U8012a, U8012b, U8012c. Work order: [#8012](https://github.com/roundup-app/roundup/issues/8012), after #8011 (steps); the chain is #8009 (rows and tabs), #8010 (open on code), #8011, #8012. Owner, 2026-11-26/27, on the Changes list: "Too many steps to reach code"; decided: "Add it". No Daemon method, Message or contract change: the blocks read the listing, the counts (U7678a) and the marks (U7680a) the view already holds. Size: about 350 changed lines.
+Module: `apps/desktop/src/changes/` (a map beside `ChangedTree.tsx`, `styles.css`, `copy.ts`), the fake App and the U26 harness. Ids: U8012a, U8012b, U8012c. Work order: [#8012](https://github.com/saadshahd/roundup/issues/8012), after #8011 (steps); the chain is #8009 (rows and tabs), #8010 (open on code), #8011, #8012. Owner, 2026-11-26/27, on the Changes list: "Too many steps to reach code"; decided: "Add it". No Daemon method, Message or contract change: the blocks read the listing, the counts (U7678a) and the marks (U7680a) the view already holds. Size: about 350 changed lines.
 
 **Precedence.** A design check that reads a decision here as a defect changes how it is drawn, never the decision. When both cannot hold, `ask` (`flag:needs-user`).
 

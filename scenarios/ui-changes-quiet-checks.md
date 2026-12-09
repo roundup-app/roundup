@@ -2,7 +2,7 @@
 
 **U7696's check retired by U8702.** The moved-code check no longer exists.
 
-Module: `apps/desktop/src/changes/` (the repeat, move and spot reads, their states), the fake App's `agent.repeatScan`, `agent.compareFile` and listing fixtures. Ids: U8545a, U8545b, U8545c. Work order: [#8545](https://github.com/roundup-app/roundup/issues/8545). Owner report, 2026-12-03: "When do I keep getting these nasty errors of couldn't check repeats, that is too annoying, especially I haven't asked for them. Also changes are highly slow to show and unstable and mostly fail." No Daemon method, Message or contract change.
+Module: `apps/desktop/src/changes/` (the repeat, move and spot reads, their states), the fake App's `agent.repeatScan`, `agent.compareFile` and listing fixtures. Ids: U8545a, U8545b, U8545c. Work order: [#8545](https://github.com/saadshahd/roundup/issues/8545). Owner report, 2026-12-03: "When do I keep getting these nasty errors of couldn't check repeats, that is too annoying, especially I haven't asked for them. Also changes are highly slow to show and unstable and mostly fail." No Daemon method, Message or contract change.
 
 Policy, owner's decisions: the repeat, move and spot reads run on their own (U7685d, U7696, U7704), so the user never asked for them and a failure of one is not theirs to read; the view's own work, the listing and the open file's diff, comes first and is never held by a check; a check that failed is retried by the view, not by the user. These amend the failed clauses of U7685e, U7696 and U7704f: no failed automatic check draws a line, a cause or a Retry button in the view. When a design check reads one as a defect, change how it is drawn, never the decision.
 

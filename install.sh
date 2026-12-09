@@ -6,8 +6,8 @@
 # ROUNDUP_FEED, ROUNDUP_API, ROUNDUP_CORE_FEED, ROUNDUP_CORE_DIR: other https sources and folder (tests)
 set -eu
 
-feed="${ROUNDUP_FEED:-https://github.com/roundup-app/roundup/releases/download/alpha/latest.json}"
-api="${ROUNDUP_API:-https://api.github.com/repos/roundup-app/roundup/releases/tags}"
+feed="${ROUNDUP_FEED:-https://github.com/saadshahd/roundup/releases/download/alpha/latest.json}"
+api="${ROUNDUP_API:-https://api.github.com/repos/saadshahd/roundup/releases/tags}"
 core_feed="${ROUNDUP_CORE_FEED:-https://releases.herdr.dev/core/latest.json}"
 core_dir="${ROUNDUP_CORE_DIR:-$HOME/.local/bin}"
 dir="${ROUNDUP_DIR:-/Applications}"

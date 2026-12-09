@@ -31,7 +31,7 @@ pub use status::{BlockedKind, Change, ProgramState, Record};
 
 use screen::{ScreenParser, ScreenState, Seen};
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
@@ -210,6 +210,8 @@ struct Shared {
     table: Mutex<slots::Table<Entry>>,
     /// Wait registrations exist until the original program ends, independently of its PTY.
     program_ends: Mutex<BTreeMap<u64, watch::Receiver<bool>>>,
+    /// X14: Terminals whose program a kill has been asked to stop; their feed stops yielding between frames.
+    stopping: Mutex<BTreeSet<u64>>,
     /// Env var names stripped from every spawned program's environment, however they reached the
     /// Daemon: its own environment or a caller's `params.env` (`open_with`'s caller owns the list).
     clean_env: Vec<String>,
@@ -225,6 +227,22 @@ struct Shared {
 impl Shared {
     fn table(&self) -> Result<MutexGuard<'_, slots::Table<Entry>>, Error> {
         self.table.locked("terminal table lock")
+    }
+
+    fn mark_stopping(&self, number: u64, stopping: bool) {
+        if let Ok(mut set) = self.stopping.locked("terminal stopping lock") {
+            if stopping {
+                set.insert(number);
+            } else {
+                set.remove(&number);
+            }
+        }
+    }
+
+    fn is_stopping(&self, number: u64) -> bool {
+        self.stopping
+            .locked("terminal stopping lock")
+            .is_ok_and(|set| set.contains(&number))
     }
 
     /// Hand a title or exit event to the Bus, then to this Terminal's subscribers, so a subscriber
@@ -313,6 +331,7 @@ impl Terminals {
                 clock: recorder::clock(),
                 table: Mutex::default(),
                 program_ends: Mutex::new(BTreeMap::new()),
+                stopping: Mutex::default(),
                 clean_env: clean_env
                     .iter()
                     .map(|marker| (*marker).to_owned())

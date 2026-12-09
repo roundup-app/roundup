@@ -1,6 +1,6 @@
 # UI: one Changes surface, the Worktree Panel removed (U7671a)
 
-Module: `apps/desktop/src/changes/`, plus the callers and tests of `Panel` outside it. Ids: U7671a. Work order: [#7671](https://github.com/roundup-app/roundup/issues/7671). Owner, 2026-11-18: "this view is awful we need to redesign it". First of the Changes view redesign's Issues; this one only deletes. U7186e ordered the Worktree popover removed, but `WorktreeControl`'s `Panel` still mounts its own tree and `DiffReader` in the bottom bar, so two Changes surfaces exist. No Daemon method, Message or Token changes, and no change to the Changes view's layout.
+Module: `apps/desktop/src/changes/`, plus the callers and tests of `Panel` outside it. Ids: U7671a. Work order: [#7671](https://github.com/saadshahd/roundup/issues/7671). Owner, 2026-11-18: "this view is awful we need to redesign it". First of the Changes view redesign's Issues; this one only deletes. U7186e ordered the Worktree popover removed, but `WorktreeControl`'s `Panel` still mounts its own tree and `DiffReader` in the bottom bar, so two Changes surfaces exist. No Daemon method, Message or Token changes, and no change to the Changes view's layout.
 
 **U7671a the Worktree Panel is removed and the Changes view is the one surface.** Given a Door with its own Worktree that has changed files, then:
 - **No second surface.** `WorktreeControl` mounts no tree, `View diff` action, Back or `DiffReader` of its own; nothing in the bottom bar opens a changed-file list. Asserted in `u7671a_the_worktree_control_mounts_no_second_changes_surface`.

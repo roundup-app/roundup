@@ -1,6 +1,6 @@
 # A keystroke reads no layout and ASCII allocates no joiner (TC8933)
 
-Module: `apps/desktop/src/terminal` (`screens.ts`, `typing.ts`, `ReadOnlyMark.tsx`, `emulator.ts`). Ids: TC8933a–TC8933d. Work order: [#8933](https://github.com/roundup-app/roundup/issues/8933) (extends U5552, HU18). Terms: Terminal (`GLOSSARY.md`). Rule 7 holds. Not: how a Terminal looks or what a key sends.
+Module: `apps/desktop/src/terminal` (`screens.ts`, `typing.ts`, `ReadOnlyMark.tsx`, `emulator.ts`). Ids: TC8933a–TC8933d. Work order: [#8933](https://github.com/saadshahd/roundup/issues/8933) (extends U5552, HU18). Terms: Terminal (`GLOSSARY.md`). Rule 7 holds. Not: how a Terminal looks or what a key sends.
 
 The Terminal's input gate asks per key whether the Terminal has focus, and does so by reading a style; the character joiner runs for every line and allocates for plain ASCII. A key should cost no layout read, and an ASCII line no allocation.
 

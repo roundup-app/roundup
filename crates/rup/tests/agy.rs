@@ -59,3 +59,30 @@ async fn ay2_an_agy_agent_starts_through_the_daemon_on_its_own_launch() {
     assert_eq!(launch["env"]["ROUNDUP_AGENT_ID"], node["id"]);
     assert!(launch["hooks"]["roundup"]["Stop"].is_array());
 }
+
+#[tokio::test]
+async fn ay5_a_builder_start_with_no_model_launches_hydrogen_medium() {
+    let scratch = tempfile::tempdir().unwrap();
+    let log = scratch.path().join("launches");
+    let project = start(&[("FAKE_AGY_LAUNCH_LOG", log.to_str().unwrap())]);
+    let client = project.client().await;
+    let cwd = project.dir.path().to_string_lossy().into_owned();
+    client
+        .request(
+            "agent.spawn",
+            json!({"cwd": cwd, "engine": "agy", "model": "sonnet", "prompt": "fix it"}),
+        )
+        .await
+        .unwrap();
+    let launch: Value = daemon::poll_until("a recorded launch", async || {
+        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        let line = text.lines().next()?;
+        Some(serde_json::from_str(line).unwrap())
+    })
+    .await;
+    let argv = launch["argv"].as_array().unwrap();
+    assert_eq!(
+        argv[4..6],
+        [json!("--model"), json!("gemini-4-hydrogen-medium")]
+    );
+}

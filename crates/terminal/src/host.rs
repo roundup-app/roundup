@@ -158,6 +158,11 @@ pub(super) async fn feed(
         for chunk in frame.chunks(READ_CHUNK) {
             stream::publish(shared, number, chunk, &recorder, screen, output)?;
         }
+        // A flood's frames are always ready, so only a yield stops the task holding its worker, and the
+        // echoes behind it, for tokio's whole budget (TE9163b); X14: a program being stopped is drained at once.
+        if !shared.is_stopping(number) {
+            tokio::task::yield_now().await;
+        }
     }
     Ok(reader.closed.as_ref().and_then(exit_code))
 }
@@ -412,6 +417,12 @@ impl Terminals {
             return Err(std::io::Error::other("no test core scratch"));
         };
         std::fs::write(home.path().join("herdr-core-refuse-saves"), "")
+    }
+
+    /// A file in the test-support core's scratch `HOME`.
+    #[cfg(feature = "test-support")]
+    pub fn scratch_file(&self, name: &str) -> Option<std::path::PathBuf> {
+        self.scratch.get().map(|home| home.path().join(name))
     }
 
     /// MC59: a test-support core whose programs outlive its connections, as a restarted core's do.
@@ -754,6 +765,34 @@ pub(crate) mod tests {
         assert!(last(&state).contains("line 005000 αβγ→🙂"));
         assert_eq!(last(&state), last(&direct));
         assert_eq!(got.code, Some(0));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn te9163b_a_flood_terminal_yields_its_worker_between_frames() {
+        let dir = tempfile::tempdir().unwrap();
+        let terminals = Terminals::open(dir.path(), Bus::new()).unwrap();
+        let frames = vec![vec![b'x'; 4096]; 200];
+        let conn = fake_core(frames, json!({})).await;
+        let stream = conn.attach("t", 100, 30, 0).await.unwrap();
+        // Let the stream's pump fill its queue, so every frame the feed takes is ready.
+        for _ in 0..50 {
+            tokio::task::yield_now().await;
+        }
+        let screen = Arc::new(Mutex::new(ScreenState::new(100, 30)));
+        let (output, out) = broadcast::channel(1 << 16);
+        let shared = terminals.shared.clone();
+        let feeding = tokio::spawn(async move {
+            feed(&shared, 1, stream, None, &screen, &output)
+                .await
+                .unwrap()
+        });
+        let echo = tokio::spawn(async move { out.len() });
+        let published = echo.await.unwrap();
+        feeding.await.unwrap();
+        assert!(
+            published <= 2,
+            "{published} chunks were published before another task ran"
+        );
     }
 
     #[tokio::test]

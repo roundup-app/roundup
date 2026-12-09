@@ -31,6 +31,9 @@ pub(super) struct Holds {
     /// Worktrees whose GitHub state is to be asked, and those being asked now.
     asks: Mutex<HashSet<String>>,
     asking: Mutex<HashSet<String>>,
+    /// Worktrees the worker has taken from `dirty` and has not yet folded: between the two a change
+    /// shows in neither set.
+    folding: Mutex<HashSet<String>>,
     /// The worker's wake, kept once it runs.
     wake: Arc<Notify>,
     started: std::sync::OnceLock<()>,
@@ -427,15 +430,24 @@ async fn worker(shared: Weak<Shared>, wake: Arc<Notify>) {
         let Some(shared) = shared.upgrade() else {
             return;
         };
-        let marked = std::mem::take(
-            &mut *shared
-                .worktree_holds
-                .dirty
+        let holds = &shared.worktree_holds;
+        let marked = {
+            // Listed as folding before `dirty` is released, so no reader sees neither.
+            let mut dirty = holds.dirty.lock().unwrap_or_else(|e| e.into_inner());
+            holds
+                .folding
                 .lock()
-                .unwrap_or_else(|e| e.into_inner()),
-        );
+                .unwrap_or_else(|e| e.into_inner())
+                .extend(dirty.keys().cloned());
+            std::mem::take(&mut *dirty)
+        };
         for (id, changes) in marked {
             shared.recompute(&id, changes).await;
+            holds
+                .folding
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&id);
         }
         shared.start_asks();
         if shared.pending_github().is_empty() {

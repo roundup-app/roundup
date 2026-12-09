@@ -50,6 +50,8 @@ async fn import_resources(daemon: &Daemon, root: &Path) -> Value {
     for node in rail.as_array_mut().unwrap() {
         // Closed Status timestamps belong to the Daemon lifetime, not retained work.
         node["status"].as_object_mut().unwrap().remove("since");
+        // The overview arrives from a background read, not from retained work.
+        node.as_object_mut().unwrap().remove("overview");
     }
     json!({
         "rail": rail,

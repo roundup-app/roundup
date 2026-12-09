@@ -107,7 +107,8 @@ fn a2b_a_signal_drops_the_spinner_hold() {
     a.title(1000, "◐");
     assert!(a.adapter.tick_at().is_some());
     assert_eq!(a.signal(1100, "PostToolUse"), Some(Kind::Working));
-    assert_eq!(a.adapter.tick_at(), None);
+    // Only the stall (TS9) is left to tick for: no spinner hold.
+    assert_eq!(a.adapter.tick_at(), Some(1100 + STALL_MS));
     assert_eq!(a.at(60_000, Observation::Tick), Some(Kind::Working));
 
     a.signal(61_000, "Stop");

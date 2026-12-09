@@ -148,10 +148,12 @@ impl Agents {
         id: &str,
         cwd: &Path,
     ) -> Result<Option<(PathBuf, worktree::Worktree)>, RpcError> {
+        let planning = std::time::Instant::now();
         self.shared
             .rail()
             .closed_recovery_ready(Some(crate::rail::agent_id(id)?))?;
         if !self.shared.rail().get_worktrees()?.on {
+            worktree::spawn_trace(id, "plan", planning);
             return Ok(None);
         }
         if let Some(prepared) = self.prepared_mode()? {
@@ -230,6 +232,7 @@ impl Agents {
                         .rail()
                         .clear_worktree(crate::rail::agent_id(id)?)?;
                 }
+                self.shared.keep_spares_later();
                 return Err(err);
             }
         };
@@ -304,6 +307,7 @@ impl Agents {
             ),
             Err(err) => log::warn!("agents: could not undo Worktree for {id}: {err}"),
         }
+        self.shared.keep_spares_later();
     }
 }
 

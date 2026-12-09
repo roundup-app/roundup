@@ -269,6 +269,16 @@
     "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
     "kind": "reference"
   },
+  "crates/perf/src/spawn.rs": {
+    "cleanup": "Finishes through launch::finish, which stops the Daemon and removes its data dir and cloned repo.",
+    "data": "Starts each Daemon on a fresh temporary data dir via ROUNDUP_DATA_DIR and spawns Agents in a local clone of the repo.",
+    "kind": "reference"
+  },
+  "crates/perf/tests/g2g.rs": {
+    "cleanup": "Finishes through launch::finish, which stops the Daemon and removes its data dir and cloned repo.",
+    "data": "Drives spawn::measure with a fake claude; each Daemon uses its own temporary data dir.",
+    "kind": "reference"
+  },
   "crates/perf/src/n7_fixture.rs": {
     "cleanup": "Owner tests keep seeded temporary folders alive through probe completion.",
     "data": "Only N7 helper for seeded nested HOME/XDG and wrapper paths; real launches belong to measure/keystroke.",

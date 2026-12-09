@@ -1,6 +1,6 @@
 # UI: The Changes list counts lines in the Daemon (U7610a–U7610d)
 
-Module: `crates/agents` and `crates/contracts` (U7610a), `apps/desktop/src/changes/` (U7610b). Ids: U7610a, U7610b, U7610c, U7610d. Work order: [#7610](https://github.com/roundup-app/roundup/issues/7610); U7610c: [#7874](https://github.com/roundup-app/roundup/issues/7874), blocked by #7678; U7610d: [#7929](https://github.com/roundup-app/roundup/issues/7929).
+Module: `crates/agents` and `crates/contracts` (U7610a), `apps/desktop/src/changes/` (U7610b). Ids: U7610a, U7610b, U7610c, U7610d. Work order: [#7610](https://github.com/saadshahd/roundup/issues/7610); U7610c: [#7874](https://github.com/saadshahd/roundup/issues/7874), blocked by #7678; U7610d: [#7929](https://github.com/saadshahd/roundup/issues/7929).
 
 Opening Changes froze the App: each file row fetched both full versions through `agent.compareFile` and ran jsdiff's `diffLines` on the main thread, which takes 6.8 s for a 10,000-line rewrite. Contract change (rule 4): `agent.changedFiles` entries gain `counts`; every caller, `scenarios/rpc.md`, `GLOSSARY.md` and the fake App change in the implementation PR. The implementation PR's `Reuse:` section names the git CLI or library the Daemon counts with, as `agent.changedFiles` does. Observer: a Rust test on Linux against a temporary git repository for U7610a; Vitest against the fake App for U7610b. Never a native Mac capture.
 

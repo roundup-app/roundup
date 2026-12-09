@@ -25,15 +25,16 @@ Each ref is fetched before it is read, within 5 s in all. When the remote does n
 
 | Clause | Then | Test |
 |---|---|---|
-| A refresh | The Daemon fetches the Project's remote in the background: when the Project opens, when `worktrees` turns on, and every 120 s while it is on. It runs outside every spawn and holds no lock a spawn waits for; a remote that does not answer within G2c's 5 s logs one line and leaves the refs as they were. | `g2d_the_refresh_runs_on_open_on_turn_on_and_every_two_minutes`, `g2d_an_unreachable_remote_leaves_the_refs_and_logs_one_line` |
+| A refresh | The Daemon fetches the Project's remote in the background on a change signal, never on a timer: when the Project opens, when `worktrees` turns on, right after roundup's own push to that remote, and once after each spawn's exec beside the Refill, so the next spawn reads refs no older than the last spawn. It runs outside every spawn and holds no lock a spawn waits for; a remote that does not answer within G2c's 5 s logs one line and leaves the refs as they were. | `g2d_the_refresh_runs_on_open_on_turn_on_after_a_push_and_after_a_spawn`, `g2d_an_unreachable_remote_leaves_the_refs_and_logs_one_line` |
+| No timer | With `worktrees` on and no spawn, push or turn-on, 30 min on a fake clock run 0 `git fetch`; one spawn runs exactly 1 fetch, after its exec; one push runs exactly 1. A ref write the change stream sees, such as the user's own `git fetch`, starts no fetch. | `g2d_thirty_idle_minutes_run_no_fetch`, `g2d_one_spawn_runs_one_fetch_after_its_exec`, `g2d_one_push_runs_one_fetch`, `g2d_a_ref_write_starts_no_fetch` |
 | Planning | G2 plans from the refs the last refresh fetched, and runs no `git fetch` itself. G2c's start table and its untouched-checkout rule hold, read from those refs (G2c's tests, with the refresh run first). | `g2d_planning_runs_no_fetch`, `g2d_a_spawn_starts_at_the_last_fetched_tip` |
 | Default pool | With no Spare setting (WL8847b) the pool holds one bare Spare Worktree (no `prepare`, no `refresh` entry); a `count` of 0 set by the user keeps none, as HU83 says. | `g2d_no_setting_keeps_one_bare_spare`, `g2d_a_count_of_zero_keeps_none` |
-| Spawn with a free Spare | `agent.spawn` takes the Spare, moves it to the planned commit and the Agent's branch, and starts Claude Code within 300 ms of the call, with a fake `claude` that exits at once on a Project of 6,000 files. The call runs no `git worktree add` and no full checkout. | `g2d_a_spawn_with_a_free_spare_starts_claude_within_300_ms` |
+| Spawn with a free Spare | `agent.spawn` takes the Spare, moves it to the planned commit and the Agent's branch, and starts Claude Code, with a fake `claude` that exits at once on a Project of 6,000 files. The sum of the call's `spawn_trace` stage milliseconds (plan, take, branch, exec) is at most 300; the test reads that sum and no wall clock across the process start, so CPU load from other processes cannot fail it. The call runs no `git worktree add` and no full checkout. | `g2d_a_spawn_with_a_free_spare_starts_claude_within_300_ms` |
 | Refill | The next Spare is made after the Agent's exec, never before it, with an unlocked checkout: no lock the next spawn waits on is held while its files are written. A spawn that arrives during the refill finds no free Spare and falls back to G2 as before, and succeeds. | `g2d_the_spare_refills_after_the_exec_without_a_lock`, `g2d_a_spawn_during_the_refill_falls_back_to_g2` |
-| Trace | Each stage of a spawn (plan, take or add, branch, exec) logs one `spawn_trace` line with the Agent's id, the stage and its milliseconds. | `g2d_each_stage_logs_a_spawn_trace_line` |
+| Trace | Each stage of a spawn logs one `spawn_trace` line with the Agent's id, the stage and its milliseconds: plan, take or add, branch, exec with `worktrees` on, and with `worktrees` off the stages that run (plan and exec, none for a Worktree), one line per stage. | `g2d_each_stage_logs_a_spawn_trace_line`, `g2d_a_spawn_with_worktrees_off_logs_one_trace_line_per_stage` |
 | Regression | A setup that stops part way, whether in a taken Spare, a fallback Worktree or a refill, leaves no row, folder, branch or `refs/roundup/provisioning/<id>/…` ref (G2b, job 451). Every HU83 clause holds with one Spare by default. | G2b's and HU83's tests |
 
-The tests are in `crates/agents/src/worktree/` and `crates/rupd/`, over a temporary git Project with a bare remote, a fake `claude` and a real `git`.
+The tests are in `crates/agents/src/worktree/` and `crates/rupd/`, over a temporary git Project with a bare remote, a fake `claude` and a real `git`; the No timer tests use a fake clock and a counting git runner.
 
 **G2e no Spare Worktree while `worktrees` is off.** Given a Project with `worktrees` off (G1) and no `spare.json`, then:
 
@@ -44,6 +45,27 @@ The tests are in `crates/agents/src/worktree/` and `crates/rupd/`, over a tempor
 | Turn off | When `worktrees` turns off, no Spare is made or refilled after that; an existing Spare folder is left as it is. | `g2e_turning_worktrees_off_stops_the_refill` |
 
 The tests are in `crates/agents/src/` beside `spare.rs`, over a temporary git Project and a real `git`.
+
+**G2f a spawn that fails after taking a Spare still refills the pool.** Found by the review of PR #9177: a spawn that took the Spare and failed before the exec left the pool empty until the next spawn or Project open. Given `worktrees` on (G1), a pool of one free Spare (G2d) and a Project that is a git repository, then:
+
+| Clause | Then | Test |
+|---|---|---|
+| Failure before the exec | When `agent.spawn` takes the Spare and then fails before the exec (a plan, branch or launch error), the call returns that error and leaves no row, folder, branch or `refs/roundup/provisioning/<id>/…` ref (G2b), and the pool holds one free Spare again without another spawn or a Project open. | `g2f_a_spawn_that_fails_after_taking_a_spare_refills_the_pool` |
+| Success | After a successful exec the pool is refilled once, as G2d's Refill says; a failure adds no second refill. | `g2d_the_spare_refills_after_the_exec_without_a_lock` |
+| Off or zero | With `worktrees` off (G2e) or a `count` of 0 (G2d), a failed spawn makes no Spare. | `g2f_a_failed_spawn_makes_no_spare_when_none_is_kept` |
+
+The tests are in `crates/agents/src/` beside `spare.rs`, over a temporary git Project, a fake `claude` that fails to start and a real `git`.
+
+**G2g a release spawn is measured from the call to Claude Code's first frame.** G2d proves 300 ms only in a debug build, with a fake `claude` on a generated Project; what the user waits for from "start Agent" to Claude Code's first frame is unmeasured, with `worktrees` off and with the real `claude`. Given a release build of `rupd`, `rup` and `perf`, this repository as the Project and the real `claude` on `PATH`, then:
+
+| Clause | Then | Test |
+|---|---|---|
+| Run | `just perf` starts 10 Agents in the Project with `worktrees` on and 10 with it off, one at a time, each from an `agent.spawn` call to the Agent's first Terminal frame. | `g2g_the_spawn_run_starts_ten_agents_per_mode` (`crates/perf/tests`, fake `claude`) |
+| Table | It prints one row per mode and stage with the median and p95 in ms; the stages are the `spawn_trace` stages (G2d) and `claude start`, the time from the exec to the first Terminal frame. roundup's part is the sum of the `spawn_trace` stages; Claude Code's part is `claude start`. It writes both parts to `target/perf.json`. | `g2g_the_table_splits_roundups_part_from_claude_codes` |
+| Budget | `just perf` exits 1 when roundup's part has a p95 over 300 ms in either mode; Claude Code's part has no limit and is reported only. | `g2g_roundups_part_p95_over_300_ms_fails_and_claude_codes_never_does` |
+| Skip | With no `claude` on `PATH` the run prints `spawn: skipped, no claude` and neither passes nor fails on it; a harness failure exits 2 as FC8936 says. | `g2g_no_claude_skips_the_spawn_rows` |
+
+The tests are fixture-driven and start no real `claude`; the real-`claude` figures are an observer run on the user's Mac or a CI runner with `claude` installed (policy).
 
 **G3 a Worktree's status.** Given an Agent with a Worktree, when `agent.worktreeState {id}` arrives, then it returns `{ahead, behind, dirty}`: `ahead` is the number of commits on the Agent's branch that the Base does not have, `behind` the number on the Base that the branch does not have, and `dirty` is true when the Worktree has any staged, unstaged or untracked change outside `.roundup/`. A fresh Worktree is `{0, 0, false}`. After one commit in it the result is `{1, 0, false}`, after one commit on the Base `{1, 1, false}`, and writing an untracked file makes `dirty` true with the counts unchanged. The call changes nothing: the branch, the Base and the files are the same after it. For an Agent or Terminal with `worktree: null` it fails with `no_worktree`; when the directory is gone from disk it fails with `worktree_missing` naming the path and the node stays, and the App shows no word of it (AF8717g): an ended Agent's folder is gone on purpose (AF8717e), and the row shows no state of it.
 

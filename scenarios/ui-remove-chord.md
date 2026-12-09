@@ -1,6 +1,6 @@
 # UI: ⇧⌘⌫ removes the selected Rail item from anywhere
 
-Module: `apps/desktop` (the webview). Ids: U6171a, U6171b, U6171c. Acceptance for [#6171](https://github.com/roundup-app/roundup/issues/6171). Journey: Intervene and Review. Changes no contract, RPC method, App seam command or Token.
+Module: `apps/desktop` (the webview). Ids: U6171a, U6171b, U6171c. Acceptance for [#6171](https://github.com/saadshahd/roundup/issues/6171). Journey: Intervene and Review. Changes no contract, RPC method, App seam command or Token.
 
 Opening a Rail item moves focus to its Terminal, where U358's row-only `⌘⌫` never ran and U2242 sends `⌘⌫` as `\x15`. The owner chose `⇧⌘⌫` (2026-11-04), which no Terminal or text field uses. `⇧⌘⌫` was U165's chord and is free (`scenarios/ui-shortcuts.md`, retired table).
 
