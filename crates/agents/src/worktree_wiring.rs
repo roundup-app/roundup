@@ -232,6 +232,7 @@ impl Agents {
                         .rail()
                         .clear_worktree(crate::rail::agent_id(id)?)?;
                 }
+                self.shared.keep_spares_later();
                 return Err(err);
             }
         };
@@ -306,6 +307,7 @@ impl Agents {
             ),
             Err(err) => log::warn!("agents: could not undo Worktree for {id}: {err}"),
         }
+        self.shared.keep_spares_later();
     }
 }
 

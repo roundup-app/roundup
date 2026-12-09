@@ -12,8 +12,9 @@ file. What it does comes from the environment, so one script serves every scenar
                            one JSON line {"resume": whether this run has `--resume`, "prompt": the text}
   FAKE_CLAUDE_REWIND_LOG   a file path (M5159b): each `--rewind-files` run appends one JSON line {"argv", "cwd", "checkpointing"} and exits 0,
                            or exits 1 with a reason when FAKE_CLAUDE_REWIND_FAILS is set
-  FAKE_CLAUDE_HOLD_PROMPT  a file path (B40): a Message taken from the inbox is logged, then its turn waits until the file
-                           exists, as a Daemon that is killed meanwhile never gets the transcript receipt
+  FAKE_CLAUDE_HOLD_PROMPT  a file path (B40): a `[wake]` note taken from the inbox is logged, then its turn waits until the file
+                           exists, as a Daemon that is killed meanwhile never gets the transcript receipt; the Door's own start
+                           Message, which reaches the inbox or the Terminal by how soon the Channel is found, is never held
   FAKE_CLAUDE_CHILD_PROCESS / FAKE_CLAUDE_DOOR_PROCESS
                            JSON argv (H21): started as a child of this process, with the environment of the `--settings`
                            file added, by a run whose settings do not / do allow `mcp__roundup__agent_spawn` (a Door); a process below `claude`
@@ -261,7 +262,7 @@ def watch_inbox(server, turn):
             with open(os.environ["FAKE_CLAUDE_PROMPT_LOG"], "a") as log:
                 log.write(json.dumps({"resume": "--resume" in sys.argv, "prompt": text, "inbox": ident}) + "\n")
         gate = os.environ.get("FAKE_CLAUDE_HOLD_PROMPT")
-        while gate and not os.path.exists(gate):
+        while gate and text.startswith("[wake]") and not os.path.exists(gate):
             time.sleep(0.02)
         with open(transcript, "a") as out:
             out.write(json.dumps({"type": "user", "origin": {"kind": "peer", "from": msg["from"], "msg_id": msg["msg_id"]}, "message": {"role": "user", "content": content}}) + "\n")
