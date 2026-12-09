@@ -191,7 +191,7 @@ impl Statuses {
         }
     }
 
-    /// AY11: rebuild every Terminal's rolled-up status from `terminals`' live mirrors after
+    /// AY12: rebuild every Terminal's rolled-up status from `terminals`' live mirrors after
     /// broadcast lag, and clear any previously tracked Terminal that has since been removed.
     fn resync(
         &self,

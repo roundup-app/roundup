@@ -51,7 +51,7 @@ struct Deferred {
 pub(crate) struct ProgramFold {
     /// The Adapter's hook Signal reader; `None` for an Adapter whose tooling pushes none.
     reader: Option<Reader>,
-    /// Optional filter for Terminal program status alongside hook Signals (AY7, AY11).
+    /// Optional filter for Terminal program status alongside hook Signals (AY7, AY12).
     program_reader: Option<ProgramReader>,
     status: Option<Status>,
     /// Whether this Attempt has reached `Kind::Working` (or was restored after restart).
@@ -288,6 +288,8 @@ pub(crate) fn hooked(
 }
 
 /// AY10: as [`hooked`], starting `Working` because the launch already carried an opening prompt.
+/// Keeps `worked = false` until the first real turn signal arrives, so AY12's startup auth flash
+/// suppression still holds before the vendor finishes booting.
 pub(crate) fn hooked_working(
     clock: impl Fn() -> i64 + Send + 'static,
     read: Reader,
@@ -297,6 +299,7 @@ pub(crate) fn hooked_working(
     adapter.reader = Some(read);
     adapter.program_reader = Some(program);
     adapter.settle(Kind::Working, "working".into(), false);
+    adapter.worked = false;
     let view = adapter.view();
     (Box::new(adapter), view)
 }

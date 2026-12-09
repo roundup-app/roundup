@@ -772,7 +772,7 @@ pub(super) async fn watch(
     let polled = shared.table_read_of(&id);
     loop {
         let observation = tokio::select! {
-            // DCL3, AY11: a Signal (the Stop) or a deferred program status changed what the watcher waits on.
+            // DCL3, AY12: a Signal (the Stop) or a deferred program status changed what the watcher waits on.
             () = polled.notified() => {
                 match shared.poll_processes(&id, &attempt, None).await {
                     Ok(tick_at) => tick = tick_after(&shared, tick_at),

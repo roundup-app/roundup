@@ -1,10 +1,10 @@
-//! AY11: fail-safe OSC 7501 `state=blocked` handling for agy prompts (MCP, outside-workspace file
+//! AY12: fail-safe OSC 7501 `state=blocked` handling for agy prompts (MCP, outside-workspace file
 //! creation, omitted/unknown kind, empty msg fallback, mid-session and persisting startup auth,
 //! and empty `AGY_CLI_OSC7501`).
 
 use super::launch::launch_with;
-use super::starting;
 use super::tests::{Setup, fold, kind, osc_observation, recorded, replay, signal};
+use super::{starting, starting_prompted};
 use crate::Observation;
 use contracts::{Kind, Status};
 use std::ffi::OsString;
@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 #[test]
-fn ay11_launch_treats_empty_osc7501_as_unset() {
+fn ay12_launch_treats_empty_osc7501_as_unset() {
     let setup = Setup::new();
     let base = setup.var();
     let empty = |name: &str| match name {
@@ -24,7 +24,7 @@ fn ay11_launch_treats_empty_osc7501_as_unset() {
 }
 
 #[test]
-fn ay11_mcp_and_file_create_permission_recordings_mark_needs_you_and_clear() {
+fn ay12_mcp_and_file_create_permission_recordings_mark_needs_you_and_clear() {
     let (mcp, finished) = replay(include_str!("recorded/mcp_permission.json"));
     assert_eq!(
         mcp,
@@ -59,7 +59,7 @@ fn ay11_mcp_and_file_create_permission_recordings_mark_needs_you_and_clear() {
 }
 
 #[test]
-fn ay11_blocked_with_unknown_or_omitted_kind_marks_needs_you() {
+fn ay12_blocked_with_unknown_or_omitted_kind_marks_needs_you() {
     let mut adapter = fold();
     signal(&mut adapter, recorded("PreInvocation"));
     let blocked = Observation::Program {
@@ -82,7 +82,7 @@ fn ay11_blocked_with_unknown_or_omitted_kind_marks_needs_you() {
 }
 
 #[test]
-fn ay11_blocked_with_empty_msg_uses_readable_fallback_label() {
+fn ay12_blocked_with_empty_msg_uses_readable_fallback_label() {
     for (blocked, expected) in [
         (Some(terminal::BlockedKind::Permission), "needs permission"),
         (Some(terminal::BlockedKind::Question), "asks a question"),
@@ -111,7 +111,7 @@ fn ay11_blocked_with_empty_msg_uses_readable_fallback_label() {
 }
 
 #[test]
-fn ay11_mid_session_auth_marks_needs_you_and_persisting_startup_auth_escalates_after_one_second() {
+fn ay12_mid_session_auth_marks_needs_you_and_persisting_startup_auth_escalates_after_one_second() {
     let clock = Arc::new(AtomicI64::new(100));
     let mut startup = starting({
         let clock = Arc::clone(&clock);
@@ -166,4 +166,27 @@ fn ay11_mid_session_auth_marks_needs_you_and_persisting_startup_auth_escalates_a
         Some((Kind::NeedsYou, "Sign in required".into()))
     );
     assert_eq!(immediate.view.next_due, None);
+
+    // AY10 prompted spawn starts Working, yet still suppresses a startup auth flash until its
+    // first real turn signal arrives.
+    clock.store(100, Ordering::SeqCst);
+    let mut prompted = starting_prompted({
+        let clock = Arc::clone(&clock);
+        move || clock.load(Ordering::SeqCst)
+    })
+    .0;
+    assert_eq!(prompted.observe(auth()).view.next_due, Some(1_100));
+    clock.store(140, Ordering::SeqCst);
+    assert!(
+        prompted
+            .observe(osc_observation("7501;state=idle:app=antigravity"))
+            .changed
+            .is_none()
+    );
+    signal(&mut prompted, recorded("PreInvocation"));
+    let mid_prompted = prompted.observe(auth());
+    assert_eq!(
+        mid_prompted.changed.map(|s| (s.kind, s.label)),
+        Some((Kind::NeedsYou, "Sign in required".into()))
+    );
 }

@@ -726,7 +726,7 @@ impl Agents {
         self.start_in_terminal_for_test(id, "fixture", None, first)
     }
 
-    /// AY11: controlled launch completion attached to `terminal_id` on `engine`, without a PTY.
+    /// AY12: controlled launch completion attached to `terminal_id` on `engine`, without a PTY.
     pub fn start_in_terminal_for_test(
         &self,
         id: &str,

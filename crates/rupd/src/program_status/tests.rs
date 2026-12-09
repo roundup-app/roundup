@@ -135,7 +135,7 @@ fn ps8_a_removed_terminal_loses_its_status_once() {
 }
 
 #[tokio::test]
-async fn ay11_lagged_program_status_resyncs_current_mirror_records_to_agents_and_bus() {
+async fn ay12_lagged_program_status_resyncs_current_mirror_records_to_agents_and_bus() {
     let project = tempfile::tempdir().unwrap();
     let dir = project.path().join(".roundup");
     std::fs::create_dir(&dir).unwrap();

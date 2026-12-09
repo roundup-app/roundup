@@ -419,7 +419,7 @@ impl Terminals {
         self.shared.status.subscribe()
     }
 
-    /// PS1, AY11: every live Terminal's current mirror records, for resync after broadcast lag.
+    /// PS1, AY12: every live Terminal's current mirror records, for resync after broadcast lag.
     pub fn status_records(&self) -> Vec<Change> {
         let Ok(table) = self.shared.table() else {
             return Vec::new();
@@ -441,7 +441,7 @@ impl Terminals {
             .collect()
     }
 
-    /// AY11: feed OSC 7501 bytes straight into Terminal `id`'s mirror and status broadcast, with
+    /// AY12: feed OSC 7501 bytes straight into Terminal `id`'s mirror and status broadcast, with
     /// no PTY or child process.
     #[cfg(feature = "test-support")]
     pub fn feed_status_for_test(&self, id: &str, bytes: &[u8]) {

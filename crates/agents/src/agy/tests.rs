@@ -678,7 +678,7 @@ fn ay7_routine_work_startup_auth_flash_and_unreadable_labels_never_raise_needs_y
     assert_eq!(finished, 1);
 
     // NY4: a non-empty unreadable `needs-you` label leaves the Status as it was (empty/blank
-    // `msg` gets a readable fallback label under AY11).
+    // `msg` gets a readable fallback label under AY12).
     let mut adapter = fold();
     signal(&mut adapter, recorded("PreInvocation"));
     for bad in ["{}", "[]", "..."] {
