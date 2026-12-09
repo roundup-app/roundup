@@ -413,6 +413,7 @@ impl Terminals {
             if let Ok(mut ends) = shared.program_ends.locked("terminal program ends lock") {
                 ends.remove(&number);
             }
+            shared.mark_stopping(number, false);
             if let Some(hold) = exit_hold {
                 let _ = tokio::task::spawn_blocking(move || hold()).await;
             }

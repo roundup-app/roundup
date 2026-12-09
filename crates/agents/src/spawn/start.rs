@@ -93,6 +93,7 @@ impl Agents {
             .await?;
         crate::worktree::spawn_trace(id, "exec", exec);
         self.shared.keep_spares_later();
+        self.shared.refresh_remote_later();
         self.shared.watch_channel(id, &started);
         if role == Role::Door
             && let Some(marker) = claude_code::settings_marker(&self.dir, id)
@@ -193,6 +194,7 @@ impl Agents {
             .await?;
         crate::worktree::spawn_trace(id, "exec", exec);
         self.shared.keep_spares_later();
+        self.shared.refresh_remote_later();
         self.shared.watch_channel(id, attempt.as_str());
         Ok(spawned)
     }
