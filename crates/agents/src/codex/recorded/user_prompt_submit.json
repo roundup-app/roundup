@@ -1,0 +1,10 @@
+{
+  "cwd": "/work/agent",
+  "hook_event_name": "UserPromptSubmit",
+  "model": "gpt-6.2-sol",
+  "permission_mode": "default",
+  "prompt": "Fix the refresh race in token.ts",
+  "session_id": "01960000-0000-7000-8000-000000000001",
+  "transcript_path": "/home/me/.codex/sessions/2026/12/09/rollout-2026-12-09T19-38-58-01960000-0000-7000-8000-000000000001.jsonl",
+  "turn_id": "01960000-0000-7000-8000-000000000002"
+}
