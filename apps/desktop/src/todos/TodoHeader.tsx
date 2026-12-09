@@ -7,6 +7,7 @@ import { Icon } from "../ink/Icon";
 import { IconButton } from "../ui/IconButton";
 import { CopyButton } from "../ui/CopyButton";
 import { Menu } from "../ui/Menu";
+import { AfterFirstFrame } from "../ui/AfterFirstFrame";
 import { useConnectedProject } from "../state/connectedProject";
 import { ownersOnRail, sameOwner } from "../shelf/scope";
 import { ownersToOffer } from "./ownerAssignment";
@@ -55,13 +56,20 @@ export const TodoHeader = (props: {
 
   const closeHome = () => { setMoving(null); trigger?.focus(); };
 
+  // R9119b: the first frame holds the two navigation buttons without their tooltips; the tooltips mount a frame later.
+  const bareProps = (bare: boolean) => bare ? { bare: true as const } : {};
+  const step = (bare: boolean) => <>
+    <IconButton {...bareProps(bare)} data-todo-navigation ref={button => { if (props.navigation === copy.previousTodo) returnFocus(button); }} aria-label={copy.previousTodo} disabled={at() <= 0} onClick={() => go(-1)}><Icon name="left" /></IconButton>
+    <IconButton {...bareProps(bare)} data-todo-navigation ref={button => { if (props.navigation === copy.nextTodo) returnFocus(button); }} aria-label={copy.nextTodo} disabled={at() < 0 || at() >= props.order.length - 1} onClick={() => go(1)}><Icon name="right" /></IconButton>
+  </>;
+
   return <>
     <header class="todo-header">
       <div class="todo-breadcrumb"><span>{connected.project.name}</span><Icon name="right" /><span class="todo-breadcrumb-title">{props.todo.title}</span></div>
       <div class="todo-header-actions">
-        <IconButton data-todo-navigation ref={button => { if (props.navigation === copy.previousTodo) returnFocus(button); }} aria-label={copy.previousTodo} disabled={at() <= 0} onClick={() => go(-1)}><Icon name="left" /></IconButton>
-        <IconButton data-todo-navigation ref={button => { if (props.navigation === copy.nextTodo) returnFocus(button); }} aria-label={copy.nextTodo} disabled={at() < 0 || at() >= props.order.length - 1} onClick={() => go(1)}><Icon name="right" /></IconButton>
+        <AfterFirstFrame fallback={<>{step(true)}</>}>{step(false)}</AfterFirstFrame>
         <CopyButton class="word mono" app={connected.app} text={`#${props.todo.id}`} aria-label={copy.copyTodoId} onFailure={error => props.fail(plainFailure(error))}>#{props.todo.id}</CopyButton>
+        <AfterFirstFrame fallback={<IconButton bare icon="more" aria-label={copy.todoMoreActions}><Icon name="more" /></IconButton>}>
         <Menu.Root open={actions()} onOpenChange={({ open }) => setActions(open)} onAction={value => {
           if (value === "delete") props.remove();
 
@@ -80,6 +88,7 @@ export const TodoHeader = (props: {
             <Menu.Item value="delete" disabled={props.deleting}>{copy.deleteTodo}</Menu.Item>
           </Menu.Content>
         </Menu.Root>
+        </AfterFirstFrame>
       </div>
     </header>
     <OwnerPicker target={picking} offers={offers} label={id => copy.ownersFor(id ?? "")} close={closePicker}

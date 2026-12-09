@@ -99,6 +99,7 @@ export const trackScrollbars = (doc: Document): void => {
   });
 
   const discover = (root: ParentNode) => {
+    if ((globalThis as any).__noScroll) return;
     const candidates = root instanceof HTMLElement ? [root, ...root.querySelectorAll<HTMLElement>("*")] : root.querySelectorAll<HTMLElement>("*");
 
     for (const element of candidates) {
