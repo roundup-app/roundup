@@ -32,6 +32,7 @@ const openDrawerOf = async (id: number) => {
   row.focus();
   fireEvent.keyDown(row, { key: "Enter", code: "Enter" });
   await within(drawer()).findByRole("button", { name: /^Blocked by/ });
+  await within(drawer()).findByRole("textbox", { name: "Write a comment" });
 };
 
 for (const by of ["pointer", "keyboard"] as const) {

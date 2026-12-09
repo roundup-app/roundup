@@ -54,14 +54,18 @@ fn label(record: &Record) -> String {
     cut
 }
 
-/// PS7: the Terminal's Status, or `None` for a Terminal with no record. `previous` keeps `since`
-/// while the rolled-up Kind stays as it was.
-pub(crate) fn fold(records: &[Arc<Record>], previous: Option<&Status>, now: i64) -> Option<Status> {
-    let winner = records.iter().min_by(|a, b| {
+fn winner(records: &[Arc<Record>]) -> Option<&Arc<Record>> {
+    records.iter().min_by(|a, b| {
         urgency(kind_of(a.state))
             .cmp(&urgency(kind_of(b.state)))
             .then(b.applied.total_cmp(&a.applied))
-    })?;
+    })
+}
+
+/// PS7: the Terminal's Status, or `None` for a Terminal with no record. `previous` keeps `since`
+/// while the rolled-up Kind stays as it was.
+pub(crate) fn fold(records: &[Arc<Record>], previous: Option<&Status>, now: i64) -> Option<Status> {
+    let winner = winner(records)?;
     let kind = kind_of(winner.state);
     let since = previous
         .filter(|status| status.kind == kind)
@@ -181,7 +185,8 @@ impl Statuses {
                         let status = self.current(&change.terminal);
                         terminals.set_program_status(&change.terminal, status.clone());
                         if let Some(status) = status {
-                            agents.observe_program_status(&change.terminal, status);
+                            let blocked = winner(&change.records).and_then(|record| record.kind);
+                            agents.observe_program_status(&change.terminal, status, blocked);
                         }
                         send(events);
                     }

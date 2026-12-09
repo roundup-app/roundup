@@ -39,7 +39,19 @@ impl RunsSetup for Setup {
 }
 
 pub(super) fn kept(spare_json: Option<&str>, fails: Option<(&'static str, i32)>) -> (Fixture, Log) {
-    let f = Fixture::in_git_project("sleep 30", Git::from_env());
+    kept_over(Git::from_env(), spare_json, fails)
+}
+
+pub(super) fn kept_with(git: Git, spare_json: Option<&str>) -> Fixture {
+    kept_over(git, spare_json, None).0
+}
+
+fn kept_over(
+    git: Git,
+    spare_json: Option<&str>,
+    fails: Option<(&'static str, i32)>,
+) -> (Fixture, Log) {
+    let f = Fixture::in_git_project("sleep 30", git);
     let file = f.dir.path().join(".roundup/spare.json");
     match spare_json {
         Some(json) => std::fs::write(file, json).unwrap(),

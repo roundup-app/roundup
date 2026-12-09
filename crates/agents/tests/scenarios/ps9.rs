@@ -29,8 +29,11 @@ async fn ps9_a_report_in_a_hooked_agents_terminal_never_changes_its_kind() {
     let before = status_of(&f.tree().await, &node.id).clone();
 
     for kind in [Kind::NeedsYou, Kind::Error, Kind::Done, Kind::Idle] {
-        f.agents
-            .observe_program_status(&terminal_of(&f, &node.id).await, reported(kind, "report"));
+        f.agents.observe_program_status(
+            &terminal_of(&f, &node.id).await,
+            reported(kind, "report"),
+            None,
+        );
     }
 
     assert_eq!(status_of(&f.tree().await, &node.id), &before);
@@ -45,6 +48,7 @@ async fn ps9_an_agent_without_signals_takes_its_terminals_status() {
     f.agents.observe_program_status(
         &terminal_of(&f, &node.id).await,
         reported(Kind::NeedsYou, "pick one"),
+        Some(terminal::BlockedKind::Question),
     );
 
     let tree = f.tree().await;

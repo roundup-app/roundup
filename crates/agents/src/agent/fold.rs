@@ -11,6 +11,7 @@ use crate::{Observation, Run};
 /// What an Observation is, read once so every decision about it agrees.
 pub(crate) struct Facts {
     pub(crate) signal: bool,
+    pub(crate) program: bool,
     pub(crate) prompt: bool,
     pub(crate) session_start: bool,
     pub(crate) star: bool,
@@ -32,6 +33,7 @@ impl Facts {
         };
         Self {
             signal: matches!(observation, Observation::Signal(_)),
+            program: matches!(observation, Observation::Program { .. }),
             prompt,
             session_start,
             // A4452a: coordination waits for SessionStart; no star gates it.
@@ -128,9 +130,9 @@ pub(crate) fn decide(
     if facts.signal && (facts.session_start || moved) {
         effects.push(Effect::SettleSteer);
     }
-    // H4702a: a Signal that takes a native question from `needs-you` to idle or working
-    // is an observed dismissal, though the title never changes.
-    let dismissed = facts.signal
+    // H4702a, AY7: a Signal or program status that takes a native question from `needs-you` to
+    // idle or working is an observed dismissal, though the title never changes.
+    let dismissed = (facts.signal || facts.program)
         && was_kind == Some(Kind::NeedsYou)
         && changed
             .as_ref()

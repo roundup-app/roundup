@@ -8,6 +8,7 @@ import { compression } from "vite-plugin-compression2";
 import { configDefaults, defineConfig } from "vitest/config";
 import { realDaemon, realDaemonFromEnv } from "./src/testing/realDaemonPlugin.ts";
 import { captureTests } from "./src/testing/captures.ts";
+import { cheapVendorHas } from "./src/testing/vendorHas.ts";
 import { browserTests } from "./src/testing/browserTests.ts";
 import TimedSequencer from "./src/testing/shardSequencer.ts";
 
@@ -117,6 +118,7 @@ export default defineConfig({
   css: {
     postcss: {
       plugins: [
+        cheapVendorHas(),
         {
           postcssPlugin: "roundup-query-tokens",
           Once(root) {

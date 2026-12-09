@@ -5,6 +5,7 @@ import { TodoHeader } from "./TodoHeader";
 import { TodoMeta } from "./TodoMeta";
 import { copy } from "./copy";
 import { createEffect, createMemo, createRoot, createSignal, onCleanup, Show, untrack } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import type { Change } from "@contracts/todo/Change";
 import type { Todo } from "@contracts/todo/Todo";
 import type { TodoRow } from "@contracts/todo/TodoRow";
@@ -84,6 +85,16 @@ const blockerDrafts = (base: Todo, original: Pick<Todo, "title" | "body" | "done
 };
 
 /** `navigation` names the header button that had focus when the body was replaced, so the new body returns focus to it. */
+// R9119b: Pr, Refs and Comments mount one frame after the first layout, so the open's first frame holds Header, title and Meta.
+const AfterFirstFrame = (props: { children: JSX.Element }) => {
+  const [later, setLater] = createSignal(false);
+  const frame = requestAnimationFrame(() => setLater(true));
+
+  onCleanup(() => cancelAnimationFrame(frame));
+
+  return <Show when={later()}>{props.children}</Show>;
+};
+
 const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
   const connected = useConnectedProject();
   const { app, drawer, drafts, project, events } = connected, shownOwner = createOwnerShown(connected);
@@ -308,8 +319,8 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
                     />
                   </div>
                 )}</Show>
-                <TodoPr id={props.id} pr={row().pr} done={row().done} onSaved={clearFailure} /><TodoRefs id={props.id} saved={saved} onSaved={clearFailure} />
-                <TodoComments id={props.id} saved={saved} onSaved={clearFailure} onSent={props.onComment} onCapture={setCaptured} />
+                <AfterFirstFrame><TodoPr id={props.id} pr={row().pr} done={row().done} onSaved={clearFailure} /><TodoRefs id={props.id} saved={saved} onSaved={clearFailure} />
+                  <TodoComments id={props.id} saved={saved} onSaved={clearFailure} onSent={props.onComment} onCapture={setCaptured} /></AfterFirstFrame>
               </>
             )}
           </Show>
