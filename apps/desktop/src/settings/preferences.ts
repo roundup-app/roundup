@@ -17,7 +17,7 @@ export const terminalRanges = {
   letterSpacing: { min: tokenNumber("letter-terminal-min"), max: tokenNumber("letter-terminal-max"), step: tokenNumber("terminal-type-step") },
 } as const;
 
-// U5232a, U7259: needs-you has all three on; error has only its sound; every other choice is off; each choice falls back alone.
+// U5232a, U7259, U9216: needs-you has all three on; error has only its sound; done has only its alert; every other choice is off; each choice falls back alone.
 type Row = { alert: boolean; sound: boolean; badge: boolean };
 
 const rowDefault = (alert: boolean, sound: boolean, badge: boolean): Row => ({ alert, sound, badge });
@@ -32,6 +32,8 @@ const none = rowDefault(false, false, false);
 const needsYou = rowDefault(true, true, true);
 
 const error = rowDefault(false, true, false);
+
+const done = rowDefault(true, false, false);
 
 /** U7157: every question that can stop being asked, each under its own stable key. */
 export const questionKeys = ["close-terminal", "new-terminal-again", "new-workstream-again", "close-project", "rail-confirm"] as const;
@@ -69,8 +71,8 @@ const schema = storageSchema("roundup:app-settings", v.object({
   // U7489a: how many times each icon's fixed tooltip has opened, by icon name.
   tipShows: v.fallback(v.record(v.string(), v.pipe(v.number(), v.integer(), v.minValue(0))), {}),
   stateAlerts: v.fallback(
-    v.object({ working: stateRow(none), blocked: stateRow(none), "needs-you": stateRow(needsYou), error: stateRow(error), done: stateRow(none) }),
-    { working: none, blocked: none, "needs-you": needsYou, error, done: none },
+    v.object({ working: stateRow(none), blocked: stateRow(none), "needs-you": stateRow(needsYou), error: stateRow(error), done: stateRow(done) }),
+    { working: none, blocked: none, "needs-you": needsYou, error, done },
   ),
 }));
 
