@@ -2,19 +2,14 @@ use super::*;
 
 impl Agents {
     /// A36, M12, U3802: check a call's Engine, Model and Effort and settle the choice `role`
-    /// starts on: the call's own, else the Project's. An Agent's call may set neither an Effort
-    /// nor an Engine.
+    /// starts on: the call's own, else the Project's.
     pub(super) fn choose(
         &self,
-        actor: &Actor,
         role: Role,
         engine: Option<String>,
         model: Option<String>,
         effort: Option<String>,
     ) -> Result<models::Resolved, RpcError> {
-        if actor.kind == ActorKind::Agent {
-            models::check_agents_choice(effort.as_deref())?;
-        }
         models::check_listed(engine.as_deref(), model.as_deref(), effort.as_deref())?;
         let project = self.project_models()?;
         Ok(models::resolve(&project, role, engine, model, effort))
@@ -23,13 +18,11 @@ impl Agents {
     /// CC2: `choose` for an `agent.spawn`, then the default pair for a Builder child (`lean`).
     pub(super) fn choose_child(
         &self,
-        actor: &Actor,
         launch: &mut contracts::agent::LaunchParams,
         lean: Option<&claude_code::Lean>,
         engine: Option<String>,
     ) -> Result<models::Resolved, RpcError> {
         let pair = self.choose(
-            actor,
             Role::Agent,
             engine,
             launch.model.take(),
