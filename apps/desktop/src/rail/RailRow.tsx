@@ -36,6 +36,7 @@ import { PadsControl } from "./pads/AgentPads";
 import { ChangesIcon } from "../changes/ChangesIcon";
 import { activationSource } from "../keys/registry";
 import { createRowReveal } from "../ui/rowReveal";
+import { AsksHand } from "./AsksHand";
 
 const NameField = (props: { node: RailNode; onCommit: (name: string) => Promise<void>; onFailure: (message: string) => void; onCancel: (restore?: boolean) => void }) =>
   <NameFieldShared object={props.node.id} name={props.node.name} surface="rail-name" plain
@@ -274,7 +275,6 @@ export const RailRowView = (props: {
   const level = createMemo(() => alertLevel(props.topology, props.row.node));
   const multiple = createMemo(() => props.multiple);
   const tabbable = createMemo(() => props.tabbable);
-  const rootDivider = createMemo(() => props.rootDivider ?? false);
   const pending = createMemo<"true" | undefined>(() => connected.rail.pendingOf(props.row.node.id) ? "true" : undefined);
 
   const queuedBadge = () => {
@@ -286,7 +286,7 @@ export const RailRowView = (props: {
   const reveal = createRowReveal(() => props.selected);
 
   const rowProps = () => ({
-    class: rootDivider() ? "rail-row row-wash rail-root-divider" : "rail-row row-wash", "data-id": props.row.node.id,
+    class: props.rootDivider ? "rail-row row-wash rail-root-divider" : "rail-row row-wash", "data-id": props.row.node.id,
     title: !props.editing ? cutName.title() : undefined,
     "data-multiple": multiple() ? "true" : undefined,
     "data-mode": isMode(props.row.node) ? "true" : undefined,
@@ -334,6 +334,7 @@ export const RailRowView = (props: {
       <Show when={folds()}><FoldControl class="rail-chevron row-control" collapsed={!!props.row.collapsed} onToggle={props.onToggle} /></Show>
       <StateDot kind={kind() ?? "idle"} text={glyphText()} markable={markable()} onMark={markDone} onFocusHandlers={focus => { glyphFocus = focus; }} />
       <span class="name-group">{name()}<Show when={!workstream() && worktree()}><WorktreeChips id={props.row.node.id} /></Show></span>
+      <AsksHand node={props.row.node} topology={props.topology} />
       <Show when={level() !== "default" && level()}>{level => <span class="alert-level" data-state="alert-level">{level()}</span>}</Show>
       <FoldedCount folded={props.folded} topology={props.topology} id={props.row.node.id} hidden={props.row.collapsed?.agents.length} />
       <Show when={unread()}><span class="unread-dot row-secondary" data-state="" role="img" aria-label={copy.unreadResult} /></Show>

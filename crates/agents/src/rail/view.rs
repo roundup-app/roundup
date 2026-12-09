@@ -71,7 +71,15 @@ impl Rail {
         )?;
         // Retain no nodes; bound speculative space after a large tree is removed.
         self.tree_capacity.set(flat.len().min(256));
-        ordered(flat, &mut present)
+        let reads = &self.reads;
+        ordered(flat, &mut |mut node, finished| {
+            if let contracts::agent::Role::Agent(agent) = &mut node.role {
+                for ask in agent.card_asks.iter_mut().flatten() {
+                    ask.state = crate::card_asks::state(ask, reads);
+                }
+            }
+            present(node, finished)
+        })
     }
 
     /// U3566c: the Agent's published finishes; `0` for a node never counted.

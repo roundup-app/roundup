@@ -20,17 +20,21 @@ export const createRenaming = ({ app, tree, draw, refresh, keepAsked }: Seats) =
     drawn.get(id)?.();
     const lift = draw(nodes => nodes.map(node => node.id === id ? { ...node, name } : node));
     drawn.set(id, lift);
-    const result = await applying(() => app.rpc("rail.rename", { id, name }));
 
-    // The read holds the Daemon's name before the pending change lifts, so the row never shows the old one between them.
-    if (result.kind === "applied") await refresh();
+    try {
+      const result = await applying(() => app.rpc("rail.rename", { id, name }));
 
-    if (result.kind === "pending") keepAsked(id, { kind: "rename", asked: name, base });
-    lift();
+      // The read holds the Daemon's name before the pending change lifts, so the row never shows the old one between them.
+      if (result.kind === "applied") await refresh();
 
-    if (drawn.get(id) === lift) drawn.delete(id);
+      if (result.kind === "pending") keepAsked(id, { kind: "rename", asked: name, base });
 
-    if (result.kind === "refused") throw result.error;
+      if (result.kind === "refused") throw result.error;
+    } finally {
+      lift();
+
+      if (drawn.get(id) === lift) drawn.delete(id);
+    }
   };
 
   return { rename, drawn: () => drawn.size };

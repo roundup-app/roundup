@@ -3,6 +3,7 @@
 //! an Agent sits under a Workstream or under the Agent that started it, to any depth.
 
 mod alert;
+mod card_asks;
 mod closed;
 pub(crate) mod error;
 mod lookup;
@@ -42,6 +43,10 @@ pub struct Rail {
     db: Connection,
     tree_capacity: std::cell::Cell<usize>,
     undelivered_rev: Arc<AtomicU64>,
+    /// A8666b: whether each number a Card ask names has finished, as last read; empty until the first read.
+    reads: std::collections::BTreeMap<u32, bool>,
+    /// A8666b: woken when a row's Card ask list changes, for the Daemon's one timer to read at once.
+    card_changed: std::sync::Arc<tokio::sync::Notify>,
 }
 
 pub(super) struct ClosedPreparation {
@@ -73,6 +78,8 @@ impl Rail {
             db,
             tree_capacity: Default::default(),
             undelivered_rev: Arc::new(AtomicU64::new(0)),
+            reads: Default::default(),
+            card_changed: Default::default(),
         })
     }
 
