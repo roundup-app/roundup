@@ -76,6 +76,7 @@ export const DrawerHost = (props: { drawer: DrawerState; reducedMotion: Accessor
   let revision = 0;
   let savedFocus: HTMLElement | null = null;
   let savedRegion: HTMLElement | null = null;
+  let openFocusPending = false;
 
   // U40: opening takes the keyboard; closing gives it back to whatever kept it, unless focus left the Drawer on its own.
   createEffect(isOpen, (open, wasOpen) => {
@@ -86,11 +87,15 @@ export const DrawerHost = (props: { drawer: DrawerState; reducedMotion: Accessor
       savedFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       savedRegion = savedFocus?.closest<HTMLElement>("[data-history-region]") ?? null;
       // The focus() forces a style recalculation of the whole window; it waits for the frame that paints the open (R9119a).
+      openFocusPending = true;
       requestAnimationFrame(() => setTimeout(() => {
-        if (isOpen()) captureFocus()(() => host?.querySelector<HTMLElement>(".close")?.focus({ preventScroll: true }));
+        openFocusPending = false;
+
+        if (isOpen() && !host?.contains(document.activeElement)) captureFocus()(() => host?.querySelector<HTMLElement>(".close")?.focus({ preventScroll: true }));
       }));
     } else if (wasOpen && !open) {
-      const stayedInDrawer = host?.contains(document.activeElement) ?? false;
+      const stayedInDrawer = openFocusPending || (host?.contains(document.activeElement) ?? false);
+      openFocusPending = false;
       const firstRow = savedRegion?.querySelector<HTMLElement>('.todo-row-button, .pad-name, [data-id][role="treeitem"]');
       const toRefocus = savedFocus?.isConnected ? savedFocus : firstRow ?? savedRegion;
 

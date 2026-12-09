@@ -70,7 +70,9 @@ it("u2580a_key_layers_open_and_focus_in_the_next_frame", async () => {
 
     // Enter on the row opens the detail; row selection alone opens none.
     const opened = await activate('.shelf [data-todo] .todo-row-button', "Enter");
-    expect(opened).toMatchObject({ open: true, content: true, focus: true });
+    expect(opened).toMatchObject({ open: true, content: true });
+    // R9119a: the Close control takes the keyboard after the frame that paints the open.
+    await browser("wait", "--fn", "document.querySelector('.drawer .close') === document.activeElement");
     await browser("wait", "--fn", "!!document.querySelector('.todo-detail')");
     const closed = await activate('.drawer .close', "Space");
     // U3721b: a key close slides in the key duration, so only the focus return is checked at the next frame.
