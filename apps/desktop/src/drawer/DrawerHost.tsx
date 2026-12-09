@@ -85,7 +85,10 @@ export const DrawerHost = (props: { drawer: DrawerState; reducedMotion: Accessor
       openingSelection = untrack(() => connected?.rail.selected());
       savedFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       savedRegion = savedFocus?.closest<HTMLElement>("[data-history-region]") ?? null;
-      captureFocus()(() => host?.querySelector<HTMLElement>(".close")?.focus({ preventScroll: true }));
+      // The focus() forces a style recalculation of the whole window; it waits for the frame that paints the open (R9119a).
+      requestAnimationFrame(() => setTimeout(() => {
+        if (isOpen()) captureFocus()(() => host?.querySelector<HTMLElement>(".close")?.focus({ preventScroll: true }));
+      }));
     } else if (wasOpen && !open) {
       const stayedInDrawer = host?.contains(document.activeElement) ?? false;
       const firstRow = savedRegion?.querySelector<HTMLElement>('.todo-row-button, .pad-name, [data-id][role="treeitem"]');
