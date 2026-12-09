@@ -130,7 +130,7 @@ pub(crate) fn decide(
     if facts.signal && (facts.session_start || moved) {
         effects.push(Effect::SettleSteer);
     }
-    // H4702a, AY6: a Signal or program status that takes a native question from `needs-you` to
+    // H4702a, AY7: a Signal or program status that takes a native question from `needs-you` to
     // idle or working is an observed dismissal, though the title never changes.
     let dismissed = (facts.signal || facts.program)
         && was_kind == Some(Kind::NeedsYou)

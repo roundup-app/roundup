@@ -31,7 +31,7 @@ pub(crate) type ProgramReader =
 pub(crate) struct ProgramFold {
     /// The Adapter's hook Signal reader; `None` for an Adapter whose tooling pushes none.
     reader: Option<Reader>,
-    /// Optional filter for Terminal program status alongside hook Signals (AY6).
+    /// Optional filter for Terminal program status alongside hook Signals (AY7).
     program_reader: Option<ProgramReader>,
     status: Option<Status>,
     ending: Ending,

@@ -226,7 +226,7 @@ impl Shared {
         }
     }
 
-    /// PS9.2, AY6: Terminal `terminal`'s program status reaches the Agent running in it when its
+    /// PS9.2, AY7: Terminal `terminal`'s program status reaches the Agent running in it when its
     /// Adapter opts into `Observation::Program`; hooked Claude Code keeps only its Signals (PS9.1).
     pub(super) fn observe_program(
         &self,

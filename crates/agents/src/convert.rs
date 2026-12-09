@@ -38,7 +38,7 @@ impl Agents {
                         publication: RailPublication::Immediate,
                         mode: Some(ResumeMode::Normal),
                         permission_mode: self.launcher.selected_permission_mode(id),
-                        size: (80, 24),
+                        size: self.default_terminal_size(),
                     },
                 )
                 .await

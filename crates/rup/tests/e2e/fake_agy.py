@@ -9,7 +9,7 @@ hook payloads are the ones recorded from a real session (`crates/agents/src/agy/
                       the arguments it was started with, the ROUNDUP_AGENT_ID, PATH and
                       AGY_CLI_OSC7501 it saw, and the `.agents/hooks.json` it found in its added
                       workspace
-  FAKE_AGY_REPLAY     a recorded sequence JSON file (`crates/agents/src/agy/recorded/*.json`, AY6):
+  FAKE_AGY_REPLAY     a recorded sequence JSON file (`crates/agents/src/agy/recorded/*.json`, AY7):
                       replays each `osc` as `ESC ] <osc> BEL` and runs the launch hook command for
                       each `hook` payload; when `FAKE_AGY_WAIT_STDIN=1`, waits for 1 byte on stdin
                       before replaying and again after each prompt `state=blocked`
@@ -31,10 +31,18 @@ try:
     with open(os.path.join(workspace, ".agents", "hooks.json")) as file:
         hooks = json.load(file)
 except (ValueError, IndexError, OSError):
+    workspace = None
     hooks = None
 
 log = os.environ.get("FAKE_AGY_LAUNCH_LOG")
 if log:
+    plugins = None
+    if workspace:
+        try:
+            with open(os.path.join(workspace, ".agents", "plugins.json")) as file:
+                plugins = json.load(file)
+        except OSError:
+            plugins = None
     names = ("ROUNDUP_AGENT_ID", "PATH", "AGY_CLI_OSC7501")
     with open(log, "a") as out:
         out.write(
@@ -43,6 +51,7 @@ if log:
                     "argv": argv,
                     "env": {name: os.environ.get(name) for name in names},
                     "hooks": hooks,
+                    "plugins": plugins,
                 }
             )
             + "\n"

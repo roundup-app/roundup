@@ -92,7 +92,7 @@ pub(crate) fn moved(current: Option<Kind>, payload: &Value) -> Option<(Kind, Str
     }
 }
 
-/// AY6: agy 1.5.27 reports permission and `ask_question` prompts via OSC 7501
+/// AY7: agy 1.5.27 reports permission and `ask_question` prompts via OSC 7501
 /// (`state=blocked:kind=permission|question` -> `Kind::NeedsYou`) and clears them with
 /// `state=working` (answered) or `state=idle` (cancelled). Startup flashes
 /// `state=blocked:kind=auth` while loading credentials and turn completion emits `state=done`

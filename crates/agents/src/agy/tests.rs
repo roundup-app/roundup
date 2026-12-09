@@ -352,7 +352,10 @@ fn ay2_mcp_on_adds_the_roundup_server_and_off_adds_none() {
     let dir = setup.dir();
     assert_eq!(
         read(&dir.join(".agents/plugins.json")),
-        json!({"entries": [{"path": "plugins"}]})
+        json!({"entries": [
+            {"path": ".agents/plugins"},
+            {"path": ".agents/moo", "include_only": ["hope", "hunch", "hold", "sound"]}
+        ]})
     );
     let config = read(&dir.join(".agents/plugins/roundup/mcp_config.json"));
     assert_eq!(config["mcpServers"]["roundup"]["args"], json!(["mcp", "7"]));
@@ -365,7 +368,14 @@ fn ay2_mcp_on_adds_the_roundup_server_and_off_adds_none() {
         },
     )
     .unwrap();
-    assert!(!dir.join(".agents/plugins.json").exists() && dir.join(".agents/hooks.json").exists());
+    assert!(!dir.join(".agents/plugins/roundup").exists());
+    assert_eq!(
+        read(&dir.join(".agents/plugins.json")),
+        json!({"entries": [
+            {"path": ".agents/moo", "include_only": ["hope", "hunch", "hold", "sound"]}
+        ]})
+    );
+    assert!(dir.join(".agents/hooks.json").exists());
 }
 
 #[test]
@@ -574,7 +584,7 @@ fn replay(recorded: &str) -> (Vec<(Kind, String)>, u64) {
 }
 
 #[test]
-fn ay6_permission_and_ask_question_prompts_set_needs_you_and_clear_on_answer() {
+fn ay7_permission_and_ask_question_prompts_set_needs_you_and_clear_on_answer() {
     let (permission, finished) = replay(include_str!("recorded/permission_prompt.json"));
     assert_eq!(
         permission,
@@ -629,7 +639,7 @@ fn ay6_permission_and_ask_question_prompts_set_needs_you_and_clear_on_answer() {
 }
 
 #[test]
-fn ay6_routine_work_startup_auth_flash_and_unreadable_labels_never_raise_needs_you() {
+fn ay7_routine_work_startup_auth_flash_and_unreadable_labels_never_raise_needs_you() {
     let (routine, finished) = replay(include_str!("recorded/routine_tool.json"));
     assert_eq!(
         routine,
@@ -678,7 +688,7 @@ fn ay6_routine_work_startup_auth_flash_and_unreadable_labels_never_raise_needs_y
 }
 
 #[test]
-fn ay6_launch_enables_osc7501_only_when_unset() {
+fn ay7_launch_enables_osc7501_only_when_unset() {
     let setup = Setup::new();
     let (_, env) = launch_with(setup.var(), &setup.request()).unwrap();
     assert_eq!(env.get("AGY_CLI_OSC7501").map(String::as_str), Some("on"));
@@ -690,4 +700,182 @@ fn ay6_launch_enables_osc7501_only_when_unset() {
     };
     let (_, env) = launch_with(custom, &setup.request()).unwrap();
     assert!(!env.contains_key("AGY_CLI_OSC7501"));
+}
+
+fn tree_bytes(root: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    fn visit(root: &Path, dir: &Path, out: &mut std::collections::BTreeMap<PathBuf, Vec<u8>>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                out.insert(path.strip_prefix(root).unwrap().to_owned(), Vec::new());
+                visit(root, &path, out);
+            } else {
+                out.insert(
+                    path.strip_prefix(root).unwrap().to_owned(),
+                    std::fs::read(&path).unwrap(),
+                );
+            }
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    visit(root, root, &mut out);
+    out
+}
+
+#[test]
+fn ay6_launch_bundles_moo_and_user_install_wins() {
+    let setup = Setup::new();
+    let home = setup.root.path().canonicalize().unwrap().join("home");
+    let gemini = home.join(".gemini");
+    let user_plugins = gemini.join("config/plugins");
+    // User installs: hope (enabled by default), hold (enabled via config.json),
+    // hunch (disabled via config.json), sound (disabled via manifest).
+    for (dir_name, manifest) in [
+        ("hope", json!({"name": "hope", "version": "99.0.0"})),
+        (
+            "hold",
+            json!({"name": "hold", "version": "99.0.0", "disabled": true}),
+        ),
+        ("hunch", json!({"name": "hunch", "version": "99.0.0"})),
+        (
+            "sound",
+            json!({"name": "sound", "version": "99.0.0", "disabled": true}),
+        ),
+    ] {
+        let dir = user_plugins.join(dir_name).join(".antigravity-plugin");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("plugin.json"), manifest.to_string()).unwrap();
+    }
+    std::fs::write(
+        gemini.join("config/config.json"),
+        json!({"plugins": {"hold": {"enabled": true}, "hunch": {"enabled": false}}}).to_string(),
+    )
+    .unwrap();
+    std::fs::write(gemini.join("opaque.bin"), b"\xff\0keep").unwrap();
+    std::fs::write(setup.cwd.join("project.txt"), b"keep\0project").unwrap();
+
+    let gemini_before = tree_bytes(&gemini);
+    let cwd_before = tree_bytes(&setup.cwd);
+
+    // Without HOME: all four bundled plugins materialize with pinned versions and hooks.
+    launch_with(setup.var(), &setup.request()).unwrap();
+    let dir = setup.dir();
+    for &(name, version) in &crate::plugins::PLUGINS {
+        let manifest = read(
+            &dir.join(".agents/moo")
+                .join(name)
+                .join(".antigravity-plugin/plugin.json"),
+        );
+        assert_eq!(manifest["name"], name);
+        assert_eq!(manifest["version"], version);
+    }
+    assert!(dir.join(".agents/moo/hope/hooks.json").is_file());
+    assert!(dir.join(".agents/moo/hunch/hooks.json").is_file());
+    assert!(dir.join(".agents/moo/hold/rules/AGENTS.md").is_file());
+    assert!(
+        dir.join(".agents/moo/sound/skills/prime/SKILL.md")
+            .is_file()
+    );
+
+    // With HOME: enabled user installs (hope, hold) win; disabled ones (hunch, sound) stay bundled.
+    let path_env = setup.rup.parent().unwrap().to_owned();
+    let temp_env = setup.temp.clone();
+    let home_env = home.clone();
+    let var_with_home = move |name: &str| match name {
+        "PATH" => Some(path_env.clone().into_os_string()),
+        "TMPDIR" => Some(temp_env.clone().into_os_string()),
+        "HOME" => Some(home_env.clone().into_os_string()),
+        _ => None,
+    };
+    launch_with(&var_with_home, &setup.request()).unwrap();
+    assert_eq!(
+        read(&dir.join(".agents/plugins.json")),
+        json!({"entries": [
+            {"path": ".agents/plugins"},
+            {"path": ".agents/moo", "include_only": ["hunch", "sound"]}
+        ]})
+    );
+    assert!(!dir.join(".agents/moo/hope").exists());
+    assert!(!dir.join(".agents/moo/hold").exists());
+    assert!(
+        dir.join(".agents/moo/hunch/.antigravity-plugin/plugin.json")
+            .is_file()
+    );
+    assert!(
+        dir.join(".agents/moo/sound/.antigravity-plugin/plugin.json")
+            .is_file()
+    );
+
+    // Discard removes the launch folder and leaves ~/.gemini and cwd byte-identical.
+    launch::discard_with(&var_with_home, &setup.data, "7").unwrap();
+    assert!(!dir.exists());
+    assert_eq!(tree_bytes(&gemini), gemini_before);
+    assert_eq!(tree_bytes(&setup.cwd), cwd_before);
+
+    // When all four plugins are user-enabled and MCP is off, no plugins.json is written.
+    std::fs::write(
+        gemini.join("config/config.json"),
+        json!({"plugins": {
+            "hope": {"enabled": true},
+            "hunch": {"enabled": true},
+            "hold": {"enabled": true},
+            "sound": {"enabled": true}
+        }})
+        .to_string(),
+    )
+    .unwrap();
+    launch_with(
+        &var_with_home,
+        &Request {
+            mcp: false,
+            ..setup.request()
+        },
+    )
+    .unwrap();
+    assert!(!dir.join(".agents/plugins.json").exists());
+    assert!(!dir.join(".agents/moo").exists());
+}
+
+#[test]
+fn ay6_recorded_session_lists_moo_skills_and_runs_hope_hook() {
+    let skills = include_str!("recorded/moo_skills.txt");
+    for (plugin, skill) in [
+        ("hold", "grasp:"),
+        ("hope", "intent:"),
+        ("hunch", "brief:"),
+        ("sound", "prime:"),
+    ] {
+        assert!(
+            skills.contains(&format!(
+                ".agents/moo/{plugin}/skills · From /tmp/roundup-agy/.agents/moo/{plugin}"
+            )),
+            "missing {plugin} header in recorded /skills"
+        );
+        assert!(
+            skills.contains(skill),
+            "missing {skill} under {plugin} in recorded /skills"
+        );
+    }
+
+    let hooks: Vec<Value> = serde_json::from_str(include_str!("recorded/moo_hooks.json")).unwrap();
+    assert!(hooks.len() >= 2);
+    assert!(hooks.iter().any(|entry| {
+        entry["type"] == "SYSTEM_MESSAGE"
+            && entry["content"].as_str().is_some_and(|text| {
+                text.contains("injected by a PreInvocation hook:")
+                    && text.contains("Turn to the user only for what nothing in reach settles.")
+            })
+    }));
+    assert!(hooks.iter().any(|entry| {
+        entry["type"] == "SYSTEM_MESSAGE"
+            && entry["content"]
+                .as_str()
+                .is_some_and(|text| text.contains("# Auto memory ("))
+    }));
+    assert!(hooks.iter().any(|entry| {
+        entry["type"] == "SYSTEM_MESSAGE"
+            && entry["content"]
+                .as_str()
+                .is_some_and(|text| text.contains("Keep the user's open asks in an Asks list"))
+    }));
 }

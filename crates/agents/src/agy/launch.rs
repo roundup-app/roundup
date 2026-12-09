@@ -5,18 +5,27 @@
 
 use crate::id::{AgentId, is_uuid};
 use crate::launch_files::{is_symlink, path_with, replace_file, resolve};
+use crate::plugins::{PLUGINS, materialize_selected};
 use rpc::{RpcError, code};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use shlex::try_quote;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 const BIN_VARIABLE: &str = "ROUNDUP_AGY_BIN";
-/// AY6: enables agy 1.5.27's OSC 7501 status reports without waiting on the startup probe,
+/// AY7: enables agy 1.5.27's OSC 7501 status reports without waiting on the startup probe,
 /// unless the user already configured it in their environment (P4).
 const OSC7501_VARIABLE: &str = "AGY_CLI_OSC7501";
+const MANIFEST: &str = ".antigravity-plugin/plugin.json";
+const USER_MANIFESTS: [&str; 5] = [
+    "plugin.json",
+    ".antigravity-plugin/plugin.json",
+    ".gemini-plugin/plugin.json",
+    ".claude-plugin/plugin.json",
+    "gemini-extension.json",
+];
 
 /// The events whose hooks move an Agent's Kind (AY3).
 const EVENTS: [&str; 3] = ["SessionStart", "PreInvocation", "Stop"];
@@ -126,7 +135,10 @@ pub(super) fn launch_with(
             cwd.display()
         )));
     }
-    write_launch_files(&dir, request, id)?;
+    let home = var("HOME")
+        .filter(|home| !home.is_empty())
+        .map(PathBuf::from);
+    write_launch_files(&dir, request, id, home.as_deref())?;
     let settings = json!({"trustedWorkspaces": [cwd, dir]});
     let mut argv = vec![
         program.to_string_lossy().into_owned(),
@@ -159,9 +171,15 @@ pub(super) fn launch_with(
     Ok((argv, env))
 }
 
-/// The hooks that report to `rup signal`, and when the Project's MCP is on the plugin that
-/// starts `rup mcp`, in `dir`'s `.agents/` (agy's own customization root).
-fn write_launch_files(dir: &Path, request: &Request<'_>, id: AgentId) -> Result<(), RpcError> {
+/// The hooks that report to `rup signal`, the pinned moo.md plugins that the user has not
+/// installed and enabled in agy (Q11, AY6, LC5), and when the Project's MCP is on the plugin that
+/// starts `rup mcp`, all in `dir`'s `.agents/` (agy's own customization root).
+fn write_launch_files(
+    dir: &Path,
+    request: &Request<'_>,
+    id: AgentId,
+    home: Option<&Path>,
+) -> Result<(), RpcError> {
     if is_symlink(dir) {
         return Err(RpcError::new(
             code::INVALID_PARAMS,
@@ -197,13 +215,9 @@ fn write_launch_files(dir: &Path, request: &Request<'_>, id: AgentId) -> Result<
     let root = dir.join(".agents");
     replace_file(&root.join("hooks.json"), &json!({ "roundup": hooks }))
         .map_err(RpcError::internal)?;
+    let mut entries: Vec<Value> = Vec::new();
     if request.mcp {
         let plugin = root.join("plugins").join("roundup");
-        replace_file(
-            &root.join("plugins.json"),
-            &json!({"entries": [{"path": "plugins"}]}),
-        )
-        .map_err(RpcError::internal)?;
         replace_file(
             &plugin.join("plugin.json"),
             &json!({"name": "roundup", "version": "1.0.0", "description": "roundup's Todos and Messages"}),
@@ -218,8 +232,80 @@ fn write_launch_files(dir: &Path, request: &Request<'_>, id: AgentId) -> Result<
             }}}),
         )
         .map_err(RpcError::internal)?;
+        entries.push(json!({"path": ".agents/plugins"}));
+    }
+    let user_plugins = user_enabled_plugins(home);
+    let bundled: Vec<&str> = PLUGINS
+        .iter()
+        .map(|(name, _)| *name)
+        .filter(|name| !user_plugins.contains(*name))
+        .collect();
+    if !bundled.is_empty() {
+        materialize_selected(&root.join("moo"), MANIFEST, &bundled).map_err(RpcError::internal)?;
+        entries.push(json!({"path": ".agents/moo", "include_only": bundled}));
+    }
+    if !entries.is_empty() {
+        replace_file(&root.join("plugins.json"), &json!({"entries": entries}))
+            .map_err(RpcError::internal)?;
     }
     Ok(())
+}
+
+/// LC5, AY6: names of plugins installed and enabled in the user's `~/.gemini/config/plugins/`.
+/// Read-only: never writes under `~/.gemini`. `config.json` `plugins.<dir>.enabled` overrides a
+/// manifest's `disabled` flag; absent entries default to enabled.
+fn user_enabled_plugins(home: Option<&Path>) -> BTreeSet<String> {
+    let Some(home) = home else {
+        return BTreeSet::new();
+    };
+    let config_root = home.join(".gemini").join("config");
+    let plugins_dir = config_root.join("plugins");
+    let Ok(entries) = std::fs::read_dir(&plugins_dir) else {
+        return BTreeSet::new();
+    };
+    let enabled_overrides = std::fs::read(config_root.join("config.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|value| value.get("plugins").cloned());
+    let mut enabled = BTreeSet::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let Some(dir_name) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        let Some(manifest) = USER_MANIFESTS
+            .iter()
+            .find_map(|rel| std::fs::read(path.join(rel)).ok())
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .filter(Value::is_object)
+        else {
+            continue;
+        };
+        let manifest_name = manifest
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let config_enabled = enabled_overrides.as_ref().and_then(|map| {
+            map.get(&dir_name)
+                .or_else(|| manifest_name.as_deref().and_then(|name| map.get(name)))
+                .and_then(|entry| entry.get("enabled"))
+                .and_then(Value::as_bool)
+        });
+        let manifest_disabled = manifest
+            .get("disabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if config_enabled.unwrap_or(!manifest_disabled) {
+            enabled.insert(dir_name);
+            if let Some(name) = manifest_name {
+                enabled.insert(name);
+            }
+        }
+    }
+    enabled
 }
 
 fn remove(path: &Path) -> std::io::Result<()> {

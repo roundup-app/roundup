@@ -215,6 +215,102 @@ async fn u4590_agent_and_door_start_at_supplied_size_before_the_first_draw() {
 }
 
 #[tokio::test]
+async fn ts9271_agent_starts_at_projects_last_app_resize_and_keeps_it_after_close() {
+    use rpc::Module;
+
+    let f = Fixture::running(SIZE_PROGRAM);
+    let opened = f.call("terminal.open", json!({})).await.unwrap();
+    let shell_id = opened["terminal_id"].as_str().unwrap();
+
+    // App resize sets the Project's remembered start size.
+    f.terminals
+        .call(
+            &f.ctx(),
+            "terminal.resize",
+            json!({"id": shell_id, "cols": 153, "rows": 46}),
+        )
+        .await
+        .unwrap();
+    // Non-App resizes (an Agent RPC resize or a phone's direct resize) do not overwrite it.
+    let agent_ctx = rpc::Ctx {
+        actor: contracts::Actor {
+            kind: contracts::ActorKind::Agent,
+            id: "1".into(),
+            parent: None,
+        },
+        ..f.ctx()
+    };
+    f.terminals
+        .call(
+            &agent_ctx,
+            "terminal.resize",
+            json!({"id": shell_id, "cols": 60, "rows": 20}),
+        )
+        .await
+        .unwrap();
+    f.terminals.resize(shell_id, 42, 22).await.unwrap();
+    // Closing the resized Terminal keeps the remembered size in memory.
+    f.terminals.close(shell_id).await.unwrap();
+
+    let node = f
+        .call("agent.spawn", json!({"cwd": f.dir.path()}))
+        .await
+        .unwrap();
+    let tid = node["terminal_id"].as_str().unwrap();
+    let first = size_report(&f, tid, "first").await;
+    assert!(first.contains("first 153 46"), "{first}");
+
+    // A newer App resize replaces the previous one for subsequent starts (including Doors).
+    f.terminals
+        .call(
+            &f.ctx(),
+            "terminal.resize",
+            json!({"id": tid, "cols": 140, "rows": 40}),
+        )
+        .await
+        .unwrap();
+    let door = f.workstream("wide", None).await;
+    let started = f.call("rail.startDoor", json!({"id": door})).await.unwrap();
+    let door_tid = started["terminal_id"].as_str().unwrap();
+    let door_first = size_report(&f, door_tid, "first").await;
+    assert!(door_first.contains("first 140 40"), "{door_first}");
+}
+
+#[tokio::test]
+async fn ts9271_agent_falls_back_to_80x24_and_keeps_caller_size() {
+    use rpc::Module;
+
+    let f = Fixture::running(SIZE_PROGRAM);
+    let node = f
+        .call("agent.spawn", json!({"cwd": f.dir.path()}))
+        .await
+        .unwrap();
+    let first_tid = node["terminal_id"].as_str().unwrap();
+    let first = size_report(&f, first_tid, "first").await;
+    assert!(first.contains("first 80 24"), "{first}");
+
+    // Even after the Project remembers a wider App size, caller-passed dimensions still win.
+    f.terminals
+        .call(
+            &f.ctx(),
+            "terminal.resize",
+            json!({"id": first_tid, "cols": 153, "rows": 46}),
+        )
+        .await
+        .unwrap();
+    let explicit = f
+        .call(
+            "agent.spawn",
+            json!({"cwd": f.dir.path(), "cols": 113, "rows": 37}),
+        )
+        .await
+        .unwrap();
+    let explicit_tid = explicit["terminal_id"].as_str().unwrap();
+    let explicit_first = size_report(&f, explicit_tid, "first").await;
+    assert!(explicit_first.contains("first 113 37"), "{explicit_first}");
+}
+
+#[tokio::test]
 async fn u4590_invalid_launch_size_leaves_no_agent_or_terminal() {
     for method in [
         "agent.spawn",
