@@ -158,9 +158,11 @@ pub(super) async fn feed(
         for chunk in frame.chunks(READ_CHUNK) {
             stream::publish(shared, number, chunk, &recorder, screen, output)?;
         }
-        // Parsing is synchronous and a flood's frames are always ready, so only this yield stops
-        // the task holding its worker, and the echoes queued behind it, for tokio's whole budget (TE9163b).
-        tokio::task::yield_now().await;
+        // A flood's frames are always ready, so only a yield stops the task holding its worker, and the
+        // echoes behind it, for tokio's whole budget (TE9163b); X14: a program being stopped is drained at once.
+        if !shared.is_stopping(number) {
+            tokio::task::yield_now().await;
+        }
     }
     Ok(reader.closed.as_ref().and_then(exit_code))
 }
@@ -415,6 +417,12 @@ impl Terminals {
             return Err(std::io::Error::other("no test core scratch"));
         };
         std::fs::write(home.path().join("herdr-core-refuse-saves"), "")
+    }
+
+    /// A file in the test-support core's scratch `HOME`.
+    #[cfg(feature = "test-support")]
+    pub fn scratch_file(&self, name: &str) -> Option<std::path::PathBuf> {
+        self.scratch.get().map(|home| home.path().join(name))
     }
 
     /// MC59: a test-support core whose programs outlive its connections, as a restarted core's do.

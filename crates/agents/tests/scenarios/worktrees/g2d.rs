@@ -44,8 +44,8 @@ fn refs(project: &Path) -> String {
     git_output(project, &["for-each-ref", "refs/remotes"])
 }
 
-#[tokio::test]
-async fn g2d_the_refresh_runs_on_open_on_turn_on_and_every_two_minutes() {
+/// A Fixture whose git counts its `fetch` calls in the returned file.
+fn counting_fixture() -> (Fixture, PathBuf, tempfile::TempDir, tempfile::TempDir) {
     let tools = tempfile::tempdir().unwrap();
     let fetches = tools.path().join("fetches");
     let git = wrapped_git(
@@ -57,18 +57,77 @@ async fn g2d_the_refresh_runs_on_open_on_turn_on_and_every_two_minutes() {
     );
     let f = Fixture::in_git_project("sleep 30", git);
     std::fs::remove_file(f.dir.path().join(".roundup/spare.json")).unwrap();
-    let _origin = with_origin(&f);
+    let origin = with_origin(&f);
+    (f, fetches, tools, origin)
+}
 
-    f.agents.keep_fresh();
+#[tokio::test]
+async fn g2d_the_refresh_runs_on_open_on_turn_on_after_a_push_and_after_a_spawn() {
+    let (f, fetches, _tools, _origin) = counting_fixture();
+
+    f.agents.refresh_on_open();
     until_holds("the refresh on open", || lines(&fetches).len() == 1).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(lines(&fetches).len(), 1, "off: no refresh but the first");
 
     set_worktrees(&f, true, None).await;
     until_holds("the refresh on turn on", || lines(&fetches).len() == 2).await;
 
-    f.agents.keep_fresh_every(Duration::from_millis(50));
-    until_holds("periodic refreshes while on", || lines(&fetches).len() >= 5).await;
+    f.agents.pushed();
+    until_holds("the refresh after a push", || lines(&fetches).len() == 3).await;
+
+    f.spawn(None, None).await.unwrap();
+    until_holds("the refresh after a spawn", || lines(&fetches).len() == 4).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn g2d_thirty_idle_minutes_run_no_fetch() {
+    let (f, fetches, _tools, _origin) = counting_fixture();
+    set_worktrees(&f, true, None).await;
+    tokio::task::yield_now().await;
+    let before = lines(&fetches).len();
+
+    tokio::time::advance(Duration::from_secs(30 * 60)).await;
+    tokio::task::yield_now().await;
+
+    assert_eq!(lines(&fetches).len(), before);
+}
+
+#[tokio::test]
+async fn g2d_one_spawn_runs_one_fetch_after_its_exec() {
+    let (f, fetches, _tools, _origin) = counting_fixture();
+    set_worktrees(&f, true, None).await;
+    until_holds("the turn-on refresh", || lines(&fetches).len() == 1).await;
+
+    f.spawn(None, None).await.unwrap();
+
+    until_holds("one fetch after the exec", || lines(&fetches).len() == 2).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(lines(&fetches).len(), 2);
+}
+
+#[tokio::test]
+async fn g2d_one_push_runs_one_fetch() {
+    let (f, fetches, _tools, _origin) = counting_fixture();
+
+    f.agents.pushed();
+
+    until_holds("the fetch after a push", || lines(&fetches).len() == 1).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(lines(&fetches).len(), 1);
+}
+
+#[tokio::test]
+async fn g2d_a_ref_write_starts_no_fetch() {
+    let (f, fetches, _tools, _origin) = counting_fixture();
+    set_worktrees(&f, true, None).await;
+    until_holds("the turn-on refresh", || lines(&fetches).len() == 1).await;
+
+    git_output(
+        f.dir.path(),
+        &["update-ref", "refs/remotes/origin/other", "HEAD"],
+    );
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    assert_eq!(lines(&fetches).len(), 1);
 }
 
 #[test]
