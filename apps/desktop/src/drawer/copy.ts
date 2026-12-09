@@ -16,6 +16,5 @@ export const copy = {
   you: sharedCopy.you,
   youAsked: "You asked",
   whereItIs: "Where it is",
-  proof: "Proof",
   done: (count: number) => `${count} done`,
 } as const;

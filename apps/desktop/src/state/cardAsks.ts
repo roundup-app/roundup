@@ -1,6 +1,6 @@
 import type { CardAsk } from "@contracts/agent/CardAsk";
 import type { RailNode } from "@contracts/agent/RailNode";
-import { descendantsOf, type RailSource } from "../state/railTopology";
+import { descendantsOf, type RailSource } from "./railTopology";
 
 const asksOf = (node: RailNode): CardAsk[] => node.kind === "agent" ? node.card_asks ?? [] : [];
 

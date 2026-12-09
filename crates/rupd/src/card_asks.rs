@@ -103,6 +103,7 @@ mod tests {
         numbers: parking_lot::Mutex<Vec<u32>>,
         kept: parking_lot::Mutex<Vec<BTreeMap<u32, bool>>>,
         changed: Arc<Notify>,
+        told: Notify,
     }
 
     impl Asks for Fake {
@@ -111,6 +112,7 @@ mod tests {
         }
         fn keep(&self, reads: BTreeMap<u32, bool>) {
             self.kept.lock().push(reads);
+            self.told.notify_one();
         }
         fn changed(&self) -> Arc<Notify> {
             Arc::clone(&self.changed)
@@ -122,6 +124,7 @@ mod tests {
             numbers: parking_lot::Mutex::new(numbers.to_vec()),
             kept: Default::default(),
             changed: Default::default(),
+            told: Notify::new(),
         })
     }
 
@@ -140,15 +143,16 @@ mod tests {
             .collect()
     }
 
-    /// Waits for `count` gh calls; a test sets `every` to tens of milliseconds, never a sleep to guess.
-    async fn calls(bin: &tempfile::TempDir, count: usize) {
-        for _ in 0..200 {
-            if argv(bin).len() >= count {
-                return;
+    /// Waits until the timer has told `count` rounds.
+    async fn rounds(asks: &Fake, count: usize) {
+        let told = async {
+            while asks.kept.lock().len() < count {
+                asks.told.notified().await;
             }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("gh ran {} times, not {count}", argv(bin).len());
+        };
+        tokio::time::timeout(Duration::from_secs(10), told)
+            .await
+            .expect("the timer told fewer rounds");
     }
 
     const COMPLETED: &str = r#"{"number":1,"url":"u","title":"T","body":"B","state":"CLOSED","labels":[],"stateReason":"COMPLETED"}"#;
@@ -159,14 +163,14 @@ mod tests {
         let asks = fake(&[1, 1, 2]);
         let every = Duration::from_millis(600);
         let task = tokio::spawn(watch(asks.clone(), project.path().to_owned(), every));
-        calls(&bin, 3).await;
+        rounds(&asks, 1).await;
         let first = argv(&bin);
         assert!(first[0].starts_with("issue view 1 "), "{first:?}");
         tokio::time::sleep(every / 3).await;
         assert_eq!(argv(&bin).len(), 3, "no read before the period");
-        calls(&bin, 6).await;
+        rounds(&asks, 2).await;
         asks.changed.notify_one();
-        calls(&bin, 9).await;
+        rounds(&asks, 3).await;
         assert_eq!(asks.kept.lock().len(), 3);
         task.abort();
     }

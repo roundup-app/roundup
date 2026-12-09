@@ -2,7 +2,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import type { CardAsk } from "@contracts/agent/CardAsk";
 import { useConnectedProject } from "../state/connectedProject";
 import { TargetText } from "../terminal/TargetText";
-import { cardAsksBelow } from "../rail/cardAsks";
+import { cardAsksBelow } from "../state/cardAsks";
 import { copy } from "./copy";
 import "./asks.css";
 
