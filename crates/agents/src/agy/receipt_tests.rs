@@ -1,0 +1,126 @@
+//! AY8: launch-carried opening prompt receipt and expiry tests for the agy Adapter.
+
+use std::sync::Arc;
+
+use contracts::Kind;
+use contracts::agent::{InstructionState, Order, Ordinal, RailVisibility, SpawnRole};
+use serde_json::Value;
+
+use crate::Observation;
+
+fn recorded(event: &str) -> Value {
+    let text = match event {
+        "SessionStart" => include_str!("recorded/session_start.json"),
+        "PreInvocation" => include_str!("recorded/pre_invocation.json"),
+        other => panic!("no recording of {other}"),
+    };
+    serde_json::from_str(text).unwrap()
+}
+
+fn start_agy_with_order(shared: &crate::Shared, prompt: &str) -> (String, Ordinal, Vec<String>) {
+    let (id, attempt) = {
+        let mut rail = shared.rail();
+        let node = rail
+            .insert_agent(crate::rail::NewAgent {
+                name: "agy-child",
+                parent: None,
+                work: Some(&Order::work(prompt)),
+                start_attribution: None,
+                visibility: RailVisibility::Shown,
+                spawn_prompt: None,
+                spawner: None,
+                role: Some(SpawnRole::Job),
+                engine: Some("agy"),
+                model: None,
+                effort: None,
+                mode_prompt: None,
+                pin: None,
+                machine: None,
+            })
+            .unwrap();
+        let agent = crate::rail::agent_id(&node.id).unwrap();
+        let attempt = rail.allocate_attempt(agent).unwrap();
+        let rev = rail.order_revision(agent).unwrap().unwrap();
+        let del = rail
+            .prepare_instruction(&rev, &attempt, prompt, true)
+            .unwrap();
+        rail.stamp_instruction(&del, 0).unwrap();
+        (node.base.id, attempt)
+    };
+    shared.mark_starting(&id, attempt.clone());
+    let prompts = shared
+        .finish_starting(&id, &attempt, |named| {
+            crate::agent::Run::starting(
+                crate::models::Adapter::Agy,
+                Arc::clone(&shared.clock),
+                attempt.clone(),
+                "term-agy".into(),
+                "/".into(),
+                Some(prompt.to_owned()),
+                true,
+                named,
+            )
+        })
+        .unwrap();
+    (id, attempt, prompts)
+}
+
+#[tokio::test(start_paused = true)]
+async fn ay8_the_first_pre_invocation_submits_the_opening_prompt_without_a_write() {
+    let (_dir, _bus, shared) = crate::tests::shared_over_temp_dir(Arc::new(|| 0));
+    for (event, prompt) in [("PreInvocation", "build it"), ("SessionStart", "second")] {
+        let (id, attempt, prompts) = start_agy_with_order(&shared, prompt);
+        assert!(prompts.is_empty(), "no second inbox write");
+        assert_eq!(
+            shared.node(&id).unwrap().status().map(|s| s.kind),
+            Some(Kind::Working)
+        );
+        let agent = crate::rail::agent_id(&id).unwrap();
+        assert_eq!(
+            shared.rail().instructions(agent, "/").unwrap().deliveries[0].state,
+            InstructionState::Prepared
+        );
+        shared
+            .observe(
+                contracts::Actor::daemon(),
+                &id,
+                &attempt,
+                Observation::Signal(recorded(event)),
+            )
+            .unwrap();
+        let del = &shared.rail().instructions(agent, "/").unwrap().deliveries[0];
+        assert_eq!(
+            (del.state, del.cause.as_deref()),
+            (InstructionState::Submitted, None)
+        );
+    }
+    assert!(shared.rail().undelivered_prompts().unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn ay8_an_agy_child_that_never_starts_still_leaves_prepared_with_a_cause() {
+    let (_dir, _bus, shared) = crate::tests::shared_over_temp_dir(Arc::new(|| 0));
+    let shared = Arc::new_cyclic(|me| {
+        let mut inner = Arc::try_unwrap(shared).ok().unwrap();
+        inner.me = me.clone();
+        inner
+    });
+    let (id, attempt, prompts) = start_agy_with_order(&shared, "never started");
+    assert!(prompts.is_empty());
+    shared.bound_first_prompt(&id, &attempt, 0);
+    tokio::task::yield_now().await;
+    tokio::time::advance(crate::FIRST_PROMPT_BOUND + std::time::Duration::from_secs(1)).await;
+    tokio::task::yield_now().await;
+    let agent = crate::rail::agent_id(&id).unwrap();
+    let del = &shared.rail().instructions(agent, "/").unwrap().deliveries[0];
+    assert_eq!(del.state, InstructionState::Uncertain);
+    assert!(del.cause.as_deref().is_some_and(|cause| !cause.is_empty()));
+    assert!(
+        shared
+            .rail()
+            .undelivered_prompts()
+            .unwrap()
+            .iter()
+            .any(|(a, _)| a == &id)
+    );
+}

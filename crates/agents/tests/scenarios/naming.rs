@@ -43,6 +43,49 @@ async fn a4452b_first_user_message_is_the_users_words() {
     assert_eq!(f.changed(), 1);
 }
 
+const AGY_PRE_INVOCATION: &str = include_str!("../../src/agy/recorded/pre_invocation.json");
+
+impl Fixture {
+    async fn agy_prompt(&self, id: &str, input: &str) {
+        let mut payload: serde_json::Value = serde_json::from_str(AGY_PRE_INVOCATION).unwrap();
+        payload["lastUserInput"] = json!(input);
+        self.call(
+            "agent.signal",
+            json!({"id": id, "attempt": self.attempt(id).await, "payload": payload}),
+        )
+        .await
+        .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a9254a_an_agy_agent_is_named_by_its_first_prompt() {
+    let mut f = Fixture::running("sleep 30");
+    let node = f.spawn(None, None).await.unwrap();
+    f.changed();
+
+    f.agy_prompt(&node.id, "Fix the refresh race in token.ts")
+        .await;
+    assert_eq!(f.name_of(&node.id).await, "Fix Refresh Race");
+    assert_eq!(f.changed(), 1);
+
+    f.agy_prompt(&node.id, "now write the docs").await;
+    assert_eq!(f.name_of(&node.id).await, "Fix Refresh Race");
+    assert_eq!(f.changed(), 0);
+
+    let renamed = f.spawn(None, None).await.unwrap();
+    f.call("rail.rename", json!({"id": renamed.id, "name": "mine"}))
+        .await
+        .unwrap();
+    f.agy_prompt(&renamed.id, "fix the build").await;
+    assert_eq!(f.name_of(&renamed.id).await, "mine");
+
+    let empty = f.spawn(None, None).await.unwrap();
+    f.agy_prompt(&empty.id, "").await;
+    f.agy_prompt(&empty.id, "fix the build").await;
+    assert_eq!(f.name_of(&empty.id).await, "Fix Build");
+}
+
 #[tokio::test]
 async fn a9_later_prompts_never_rename_the_agent() {
     let mut f = Fixture::running("sleep 30");

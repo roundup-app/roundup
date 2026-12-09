@@ -214,6 +214,20 @@ pub(crate) fn hooked(
     (Box::new(adapter), view)
 }
 
+/// AY10: as [`hooked`], starting `Working` because the launch already carried an opening prompt.
+pub(crate) fn hooked_working(
+    clock: impl Fn() -> i64 + Send + 'static,
+    read: Reader,
+    program: ProgramReader,
+) -> (Box<dyn AgentAdapter + Send>, View) {
+    let mut adapter = ProgramFold::new(clock);
+    adapter.reader = Some(read);
+    adapter.program_reader = Some(program);
+    adapter.settle(Kind::Working, "working".into(), false);
+    let view = adapter.view();
+    (Box::new(adapter), view)
+}
+
 /// The spawn seam: the adapter of a program that has just started, and its first view.
 pub(crate) fn starting(
     clock: impl Fn() -> i64 + Send + 'static,

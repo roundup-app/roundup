@@ -248,6 +248,24 @@ impl Shared {
             .is_some_and(crate::models::Adapter::acks_resume_at_launch)
     }
 
+    /// AY8: mark a launch-carried opening prompt `submitted` once the Attempt's first receipt
+    /// Signal arrives, without writing to any inbox.
+    pub(super) fn ack_launch_prompt(
+        &self,
+        rail: Option<&mut rail::Rail>,
+        run: &mut Run,
+        id: &str,
+    ) -> Result<(), RpcError> {
+        run.first_mut().acknowledge_launch();
+        if let Some(rail) = rail
+            && let Some(delivery) =
+                rail.first_instruction(crate::rail::agent_id(id)?, run.attempt())?
+        {
+            rail.instruction_state(&delivery, contracts::agent::InstructionState::Submitted)?;
+        }
+        Ok(())
+    }
+
     fn abandon_resume(
         &self,
         runs: &mut HashMap<AgentId, Agent>,

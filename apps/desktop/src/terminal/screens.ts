@@ -12,7 +12,7 @@ import { createOpener } from "./open";
 import { createTyping } from "./typing";
 import { createPump, createStream } from "./stream";
 import type { Stream } from "./stream";
-import type { Emulator, EmulatorFactory, Size, TerminalPreparation, ViewRows } from "./emulator";
+import type { Emulator, EmulatorFactory, ScrollPlace, Size, TerminalPreparation, ViewRows } from "./emulator";
 import { isDoor } from "../state/doorNode";
 import { logFailureAs } from "../app/log";
 import { refusedForNoId } from "./callId";
@@ -65,7 +65,7 @@ export { HIDDEN_RELEASE_MS };
 /** U8892c: at most this many emulators live at once. */
 export const MAX_LIVE_EMULATORS = 4;
 
-type View = { atBottom: Accessor<boolean>; setAtBottom: (value: boolean) => void; rows: Accessor<ViewRows | null>; setRows: (rows: ViewRows | null) => void };
+type View = { atBottom: Accessor<boolean>; setAtBottom: (value: boolean) => void; rows: Accessor<ViewRows | null>; setRows: (rows: ViewRows | null) => void; scroll: ScrollPlace | null };
 
 type Holder = {
   ready: boolean;
@@ -84,6 +84,10 @@ type Holder = {
   releaseTimer: ReturnType<typeof setTimeout> | null;
   shownSize: Size | null;
   resizeSize: Size | null;
+  scrollPlace: () => ScrollPlace | null;
+  syncScroll: () => void;
+  restoringScroll: boolean;
+  restoreToken: number;
 };
 
 const trackFocus = (holder: { focused: boolean }, host: HTMLElement, id: string, owner: Owner | null, stopClipboard: () => void): (() => void) => {
@@ -115,7 +119,7 @@ const newView = (): View => {
   const [atBottom, setAtBottom] = createSignal(true);
   const [rows, setRows] = createSignal<ViewRows | null>(null);
 
-  return { atBottom, setAtBottom, rows, setRows };
+  return { atBottom, setAtBottom, rows, setRows, scroll: null };
 };
 
 const discardWhenGone = (rail: ConnectedProject["rail"], exited: (id: string) => boolean, id: string, holder: { current: () => boolean; shown: () => boolean }, discard: (id: string, forget: boolean) => void): void => {
@@ -153,6 +157,38 @@ const viewFor = (views: Map<string, View>, id: string): View => {
   views.set(id, view);
 
   return view;
+};
+
+const resetView = (view: View | undefined): void => {
+  if (!view) return;
+
+  view.scroll = null;
+  view.setAtBottom(true);
+};
+
+const bindScroll = (holder: Holder, view: View): void => {
+  const { emulator } = holder;
+
+  holder.syncScroll = () => {
+    const atBottomNow = emulator.isAtBottom();
+
+    view.setAtBottom(atBottomNow);
+    view.scroll = atBottomNow ? null : (emulator.scrollPlace?.() ?? view.scroll);
+  };
+
+  holder.returnToBottom = () => {
+    holder.restoreToken += 1;
+    holder.restoringScroll = false;
+    resetView(view);
+    emulator.scrollToBottom();
+  };
+
+  emulator.onScroll(() => {
+    // U9272a–c: keep the saved scroll place across snapshot rebuilds and freshly re-created emulators until restore finishes.
+    if (holder.restoringScroll || (!holder.complete && view.scroll !== null)) return;
+
+    holder.syncScroll();
+  });
 };
 
 export const createScreens = (connected: ConnectedProject, createEmulator: EmulatorFactory, openObject?: (url: string, surface: string) => void): Screens => {
@@ -207,7 +243,7 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
   const pump = createPump({ connected, failures, watches, viewed, shownTo, exited, acknowledge: (agentId) => connected.held.acknowledge(agentId), reflow });
 
-  const { release, discard, scheduleRelease } = createRelease({ shownTo, exited, disposed: () => disposed, holders, reconcile: () => watches.reconcile() });
+  const { release, discard, scheduleRelease } = createRelease({ shownTo, exited, disposed: () => disposed, holders, reconcile: () => watches.reconcile(), forgetView: (id) => resetView(views.get(id)) });
 
   const isFocused = (id: string): boolean => !disposed && focusedIn(holders.get(id)?.host, id);
 
@@ -218,28 +254,28 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
 
     const emulator = prepared ?? runWithOwner(emulatorOwner, () => createEmulator(id, (text) => clipboard.program(id, text)));
 
-    const { atBottom, setAtBottom, rows, setRows } = viewFor(views, id);
+    const view = viewFor(views, id);
+    const { atBottom, rows, setRows } = view;
 
     if (fontSize !== null) emulator.setFontSize(fontSize);
 
     const type = createTyping(emulator, (data) => refusedForNoId("terminal.write", id) ? Promise.resolve(false) : attempt(id, app.rpc("terminal.write", { id, data }), true));
 
-    const returnToBottom = () => { emulator.scrollToBottom(); setAtBottom(true); };
+    const holder: Holder = {
+      host: null, emulator, ready: !emulator.ready, focused: false, incarnation: rail.terminals().find(terminal => terminal.id === id)?.incarnation, stopClipboard: null, atBottom, rows, returnToBottom: () => {}, stream: null, complete: false, shownAt: 0, releaseTimer: null, shownSize: null, resizeSize: null,
+      scrollPlace: () => view.scroll, syncScroll: () => {}, restoringScroll: false, restoreToken: 0,
+    };
 
+    bindScroll(holder, view);
     emulator.onLink((printed) => void open(id, printed));
-    emulator.onScroll(() => setAtBottom(emulator.isAtBottom()));
     emulator.onRows?.(next => setRows(next));
     emulator.onInput((bytes, userInput = true) => {
       if ((userInput && !holders.get(id)?.focused) || exited(id) || daemonExit() !== null || readOnlyIn(rail.nodes, id)) return;
 
-      if (userInput) { returnToBottom(); writing?.typed(bytes); }
+      if (userInput) { holder.returnToBottom(); writing?.typed(bytes); }
 
       type(bytes);
     });
-
-    const holder: Holder = {
-      host: null, emulator, ready: !emulator.ready, focused: false, incarnation: rail.terminals().find(terminal => terminal.id === id)?.incarnation, stopClipboard: null, atBottom, rows, returnToBottom, stream: null, complete: false, shownAt: 0, releaseTimer: null, shownSize: null, resizeSize: null,
-    };
 
     holders.set(id, holder);
     scheduleRelease(id, holder);
@@ -318,17 +354,12 @@ export const createScreens = (connected: ConnectedProject, createEmulator: Emula
     hide,
     redraw: () => { for (const holder of holders.values()) if (holder.host) holder.emulator.redraw?.(); },
     resize: (id, size, changedOnly) => { if (!refusedForNoId("terminal.resize", id)) resize(id, size, changedOnly); },
-    setFontSize: (size) => {
-      fontSize = size;
+    setFontSize: (size) => { fontSize = size;
 
-      for (const holder of holders.values()) holder.emulator.setFontSize(size);
-    },
+ for (const holder of holders.values()) holder.emulator.setFontSize(size); },
     isAtBottom: (id) => viewFor(views, id).atBottom(),
     rows: (id) => id === null ? null : viewFor(views, id).rows(),
-    returnToBottom: (id) => {
-      if (holders.has(id)) holderFor(id).returnToBottom();
-      else viewFor(views, id).setAtBottom(true);
-    },
+    returnToBottom: (id) => { if (holders.has(id)) holderFor(id).returnToBottom(); else resetView(viewFor(views, id)); },
     copy: clipboard.copy,
     paste: clipboard.paste,
     pasteDropped: clipboard.pasteDropped,
