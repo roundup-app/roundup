@@ -1,6 +1,6 @@
 # A waiting Message costs no pass until it is due (CB8837)
 
-Module: `crates/messages` (`src/delivery.rs`, `src/failure.rs`, `tests/`), `crates/rupd` (`src/cb8787_tests.rs`). Ids: CB8837a–CB8837d. Work order: [#8837](https://github.com/roundup-app/roundup/issues/8837) (extends CB8787f, OC8721a, B22). Terms: Daemon, Agent, Message (`GLOSSARY.md`). Principles: P10 (one idle batch). Rule 7 holds.
+Module: `crates/messages` (`src/delivery.rs`, `src/failure.rs`, `tests/`), `crates/rupd` (`src/cb8787_tests.rs`). Ids: CB8837a–CB8837d. Work order: [#8837](https://github.com/saadshahd/roundup/issues/8837) (extends CB8787f, OC8721a, B22). Terms: Daemon, Agent, Message (`GLOSSARY.md`). Principles: P10 (one idle batch). Rule 7 holds.
 
 The owner, 2026-12-06: "my machine is dying roundup is making it so slow". On a Daemon 34 min old, `rup busy` counted 3790 `sweep` passes (69.9 s of CPU, 93% of the 4080 half-second ticks), because `spawn_push_clock` ticks every 500 ms while one Message stays `pending`. The Bar is CB8787's: all roundup processes together under 1% CPU with 10 idle Agents in 3 Projects.
 

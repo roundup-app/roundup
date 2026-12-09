@@ -1,6 +1,6 @@
 # UI: act on the selected Rail rows
 
-Acceptance for [#5690](https://github.com/roundup-app/roundup/issues/5690). Journey: Intervene and Review, organizing or removing several finished Agents without repeating the same action. This specification delivers acceptance only. Tests below marked planned belong to the implementation.
+Acceptance for [#5690](https://github.com/saadshahd/roundup/issues/5690). Journey: Intervene and Review, organizing or removing several finished Agents without repeating the same action. This specification delivers acceptance only. Tests below marked planned belong to the implementation.
 
 ## Precedence and boundaries
 

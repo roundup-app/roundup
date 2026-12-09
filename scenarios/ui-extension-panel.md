@@ -1,6 +1,6 @@
 # UI: an Extension's panel and the owner's approval of its capabilities (U8069, U8069b, U8069c, U8070, U8071)
 
-Module: `apps/desktop/src/extensions/` (new), the App seam's existing `app.ask` (U3512a, `scenarios/ui-modal-surfaces.md`), the surface's copy module (D15), the generated types of `extension.capabilities` and `extension.approve` (EP5, `scenarios/extension-panels.md`). Ids: U8069, U8069b, U8069c, U8070, U8071. Work orders: [#8069](https://github.com/roundup-app/roundup/issues/8069), [#8070](https://github.com/roundup-app/roundup/issues/8070), [#8071](https://github.com/roundup-app/roundup/issues/8071). Part of the Extension panels chain (spec [#8049](https://github.com/roundup-app/roundup/issues/8049)). U8070 adds two Tokens (below); no other Token change and no Daemon method or contract change.
+Module: `apps/desktop/src/extensions/` (new), the App seam's existing `app.ask` (U3512a, `scenarios/ui-modal-surfaces.md`), the surface's copy module (D15), the generated types of `extension.capabilities` and `extension.approve` (EP5, `scenarios/extension-panels.md`). Ids: U8069, U8069b, U8069c, U8070, U8071. Work orders: [#8069](https://github.com/saadshahd/roundup/issues/8069), [#8070](https://github.com/saadshahd/roundup/issues/8070), [#8071](https://github.com/saadshahd/roundup/issues/8071). Part of the Extension panels chain (spec [#8049](https://github.com/saadshahd/roundup/issues/8049)). U8070 adds two Tokens (below); no other Token change and no Daemon method or contract change.
 
 Decided by the owner (2026-11-27):
 

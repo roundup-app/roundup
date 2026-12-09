@@ -1,6 +1,6 @@
 # Daemon event cost
 
-Module: `crates/rupd`, `src/{digest,owner_told,auto}.rs` and the existing `src/{tests,auto_tests}.rs` unit tests. Ids: EC5637a–EC5637d. Work order: [#5637](https://github.com/roundup-app/roundup/issues/5637). Terms: Rail, Todo, Actor, Message, Hand-off (`GLOSSARY.md`). Principles: P10 (one idle batch).
+Module: `crates/rupd`, `src/{digest,owner_told,auto}.rs` and the existing `src/{tests,auto_tests}.rs` unit tests. Ids: EC5637a–EC5637d. Work order: [#5637](https://github.com/saadshahd/roundup/issues/5637). Terms: Rail, Todo, Actor, Message, Hand-off (`GLOSSARY.md`). Principles: P10 (one idle batch).
 
 These clauses preserve notification behavior while bounding per-event work. The test names below are implementation acceptance, not claims that tests already exist. Existing regression checks are numbered separately. No public RPC or contract changes.
 

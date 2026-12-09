@@ -1,6 +1,6 @@
 # One copy of Terminal output, no allocation per key
 
-Module: `crates/terminal` and `crates/rupd` (`output.rs`). Ids: TL8932a–TL8932e. Work order: [#8932](https://github.com/roundup-app/roundup/issues/8932), after [#8931](https://github.com/roundup-app/roundup/issues/8931) (`scenarios/terminal-binary-output.md`). Terms: Terminal, Daemon, Agent (`GLOSSARY.md`).
+Module: `crates/terminal` and `crates/rupd` (`output.rs`). Ids: TL8932a–TL8932e. Work order: [#8932](https://github.com/saadshahd/roundup/issues/8932), after [#8931](https://github.com/saadshahd/roundup/issues/8931) (`scenarios/terminal-binary-output.md`). Terms: Terminal, Daemon, Agent (`GLOSSARY.md`).
 
 The Daemon keeps each Terminal's output twice, in the terminal crate's Log (1 MiB, `LOG_BYTES`) and in a second 1 MiB log in `crates/rupd/src/output.rs`; each chunk is parsed, copied into the Log and wrapped in an `Arc` under the screen lock; the Terminal tables are `BTreeMap`s by id; each key is copied with `to_vec`. Afterwards each Terminal holds one log of its output, which the catch-up read and the checkpoint read; live Terminals sit in a flat array addressed by slot handles; the screen lock covers the parse only; a key reaches the PTY without an allocation. Neither the on-screen output nor the keys sent change, and no scrollback the Daemon holds today is lost.
 

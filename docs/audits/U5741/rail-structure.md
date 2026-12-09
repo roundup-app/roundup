@@ -46,10 +46,10 @@ All three sections, both fold branches, row/selection/drag paths, conditional me
 
 ## Recorded direction and remaining work
 
-- Reverses owner direction: **2026-11-01** — [#5483](https://github.com/roundup-app/roundup/issues/5483), idle/done children fold inside a Workstream; applies RS06. The body explicitly records the owner's choice; issue creation time alone is not the evidence.
-- Reverses owner direction: **2026-11-01** — [#5531](https://github.com/roundup-app/roundup/issues/5531), Door controls shown/internal children while owner can audit/intervene; applies RS07. P1 still prevents hiding access.
-- [#5501](https://github.com/roundup-app/roundup/issues/5501), created 2026-11-01, orders per-Agent/bulk levels and held review (RS14–RS18). Its body is accepted work direction; no separate dated owner quote was found in its comments. Do not manufacture a date for that quote.
-- [#4457](https://github.com/roundup-app/roundup/issues/4457) quotes the owner's **2026-10-27** request to move Pad access out of Rail leaves. Current amended U4457 preserves only the Todo opener; that older Pad request is not authority to restore removed Pad controls or delete the retained Todo path.
+- Reverses owner direction: **2026-11-01** — [#5483](https://github.com/saadshahd/roundup/issues/5483), idle/done children fold inside a Workstream; applies RS06. The body explicitly records the owner's choice; issue creation time alone is not the evidence.
+- Reverses owner direction: **2026-11-01** — [#5531](https://github.com/saadshahd/roundup/issues/5531), Door controls shown/internal children while owner can audit/intervene; applies RS07. P1 still prevents hiding access.
+- [#5501](https://github.com/saadshahd/roundup/issues/5501), created 2026-11-01, orders per-Agent/bulk levels and held review (RS14–RS18). Its body is accepted work direction; no separate dated owner quote was found in its comments. Do not manufacture a date for that quote.
+- [#4457](https://github.com/saadshahd/roundup/issues/4457) quotes the owner's **2026-10-27** request to move Pad access out of Rail leaves. Current amended U4457 preserves only the Todo opener; that older Pad request is not authority to restore removed Pad controls or delete the retained Todo path.
 
 Searched current scenarios, Principles, existing audit direction and the full linked Issue bodies/comments above. [direction.md](direction.md) retains dated Orca/Paseo review controls and Bise continuity decisions. No new Orca/Paseo/Bise reversal is established for these rows; Worktree chips remain tied to the accepted Worktrunk source there. Other per-row linked direction and vendor comparisons remain engineering gaps.
 

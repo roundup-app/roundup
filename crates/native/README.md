@@ -75,7 +75,7 @@ calls the safe constructor from a worker thread and proves refusal before any
 WebKit call. Type ownership prevents transferring an existing Preferences there.
 The mac nextest profile includes both harnesses; Linux cannot claim their pass.
 
-[Check run 40160846600](https://github.com/roundup-app/roundup/actions/runs/40160846600)
+[Check run 40160846600](https://github.com/saadshahd/roundup/actions/runs/40160846600)
 passed mac-clippy, all three pre-extraction S2297a proofs, and the six opt-in R24
 measurement tests on 2026-10-25. These CI lanes cover compile/clippy/WebKit
 observations for this extraction. This prerequisite claims none of #3843's shell,

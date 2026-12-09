@@ -2,7 +2,7 @@
 
 Module: `apps/desktop` (the webview). Ids: U7414a–U7414c.
 
-Work order: [#7414](https://github.com/roundup-app/roundup/issues/7414). Owner, 2026-11-17: "what is that saved word it's useless - by default the app saves! that space is wasted", "an empty pad I should be able to click anywhere in the center to focus on the pad and show the typing cursor", "for drawings there should be a way to hide controls".
+Work order: [#7414](https://github.com/saadshahd/roundup/issues/7414). Owner, 2026-11-17: "what is that saved word it's useless - by default the app saves! that space is wasted", "an empty pad I should be able to click anywhere in the center to focus on the pad and show the typing cursor", "for drawings there should be a way to hide controls".
 
 Policy: webview only; no App command, Daemon method or contract changes. Reuse: Excalidraw's own `viewModeEnabled`, `zenModeEnabled` and `UIOptions` hide its tools, never CSS (rule 9). No test checks looks; the design critic judges the head's toolbar spacing and the clean drawing at 1512×950, dark, from `just capture U7414a U7414c`.
 

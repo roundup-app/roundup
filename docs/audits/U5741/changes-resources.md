@@ -64,12 +64,12 @@ Bodies and comments were retrieved for the linked owner Issues, extending the ex
 
 | Rows | Reversal required if selected in the final request |
 | --- | --- |
-| R01–R04 | Reverses owner direction: 2026-10-12 — [#1099](https://github.com/roundup-app/roundup/issues/1099), memory/CPU/disk visibility outside the Rail. [#1963](https://github.com/roundup-app/roundup/issues/1963), created 2026-10-15, removes Project totals while preserving selected running-Agent values. Neither authorizes removing the remaining values. |
-| C01–C05 | Reverses owner direction: 2026-10-18 — [#2539](https://github.com/roundup-app/roundup/issues/2539), Orca comparison accepted per-Agent Worktree/branch visibility, changed-file tree and open at line. |
-| C08–C13 | Reverses owner direction: 2026-10-18 — [#2540](https://github.com/roundup-app/roundup/issues/2540), Orca/Paseo comparison accepted per-Agent diffs and line notes alongside the real live Terminal. |
-| C05–C07 | Reverses owner direction: 2026-10-18 — [#2556](https://github.com/roundup-app/roundup/issues/2556), read Worktrunk data into roundup's own State/CI/PR UI; a Terminal running `wt list` was expressly rejected as the requested result. |
+| R01–R04 | Reverses owner direction: 2026-10-12 — [#1099](https://github.com/saadshahd/roundup/issues/1099), memory/CPU/disk visibility outside the Rail. [#1963](https://github.com/saadshahd/roundup/issues/1963), created 2026-10-15, removes Project totals while preserving selected running-Agent values. Neither authorizes removing the remaining values. |
+| C01–C05 | Reverses owner direction: 2026-10-18 — [#2539](https://github.com/saadshahd/roundup/issues/2539), Orca comparison accepted per-Agent Worktree/branch visibility, changed-file tree and open at line. |
+| C08–C13 | Reverses owner direction: 2026-10-18 — [#2540](https://github.com/saadshahd/roundup/issues/2540), Orca/Paseo comparison accepted per-Agent diffs and line notes alongside the real live Terminal. |
+| C05–C07 | Reverses owner direction: 2026-10-18 — [#2556](https://github.com/saadshahd/roundup/issues/2556), read Worktrunk data into roundup's own State/CI/PR UI; a Terminal running `wt list` was expressly rejected as the requested result. |
 | C10/C14–C16 | Reverses owner direction: 2026-10-19 — [product continuity](../../../scenarios/product-continuity.md), confirmed owner scopes protect roundup-owned drafts and published work; Bise is background. Keep exact draft identity and native continuation. |
-| Requested surfaces | [#3786](https://github.com/roundup-app/roundup/issues/3786), created 2026-10-24, narrows resting information to requested/actionable surfaces. This moves inspection on demand, not permission to delete its accepted controls. |
+| Requested surfaces | [#3786](https://github.com/saadshahd/roundup/issues/3786), created 2026-10-24, narrows resting information to requested/actionable surfaces. This moves inspection on demand, not permission to delete its accepted controls. |
 
 Searched the above owner Issues/comments, all owning changes/resources scenarios, `PRINCIPLES.md`, journey, wireframes and [direction.md](direction.md). No owner usage/non-use is inferred. A later retirement must name its affected older data and successful store-open/real-Daemon reopening proofs before implementation, amend contradictory N5467 clauses, and preserve unrelated refusal safeguards. There are no owner answers yet.
 

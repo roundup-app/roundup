@@ -2,7 +2,7 @@
 
 Module: crates/rupd; U5829a, U5829b.
 
-Acceptance for [#5829](https://github.com/roundup-app/roundup/issues/5829), extending U5690d in `scenarios/ui-rail-selection-actions.md`. Tests marked planned belong to implementation; this specification changes no runtime behavior.
+Acceptance for [#5829](https://github.com/saadshahd/roundup/issues/5829), extending U5690d in `scenarios/ui-rail-selection-actions.md`. Tests marked planned belong to implementation; this specification changes no runtime behavior.
 
 ## Boundaries
 
