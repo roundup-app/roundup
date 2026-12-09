@@ -16,11 +16,14 @@ The App re-lists every Pad and Todo on each push, so each re-list moves every bo
 
 **RE8934f the patched lists equal a fresh list.** Given a Project with 20 Pads and 20 Todos, when 1000 pushes (`pad.changed`, `pad.deleted`, `todo.created`, `todo.updated`, `todo.deleted`, in a seeded random order, with a row pushed twice in a burst) arrive and the fake Daemon applies each, then the App's Pad and Todo lists equal a fresh `pad.list` and `todo.list` in rows, fields and order, no update is lost and no row reorders unless the Daemon's order did (T10, U18). Given a lag that drops events, when the client resyncs, then it calls each list once and the lists are equal again (the RT8881b resync). Tests: `re8934f_after_1000_pushes_the_lists_equal_a_fresh_list` and `re8934f_a_lag_resyncs_each_list_once` (`apps/desktop/src`, red on `main` only through RE8934a's call counts; green on `main` for equality, which stays so).
 
+**RE9079 a failed refresh still clears the drawn rename entry.** Extends RE8934e. Work order: [#9079](https://github.com/saadshahd/roundup/issues/9079). Given a Rail row rename in `apps/desktop/src/state/renaming.ts` whose `rail.rename` applies and whose `refresh()` then rejects, when `rename` rejects with that error, then its drawn change lifts and `drawn()` returns to `0`. Given a newer rename for the same row that supersedes it before `refresh()` rejects, when the older rename rejects, then the newer rename's entry stays in `drawn()` until the newer rename finishes. Tests: `re9079_a_failed_refresh_clears_the_drawn_rename_entry` and `re9079_a_failed_refresh_keeps_a_newer_drawn_rename` (`apps/desktop/src/ui/re8934e_hand_caches.test.tsx`, injecting a rejecting `refresh`, no process or clock).
+
 ## Verification
 
 | Command | Pass | Failure row, one per failure |
 |---|---|---|
 | `pnpm --filter desktop exec vitest run -t re8934` | exit 0, RE8934a–f selected | command, exit code, failed test or missing selection |
+| `pnpm --filter desktop exec vitest run -t re9079` | exit 0, RE9079 selected | command, exit code, failed test or missing selection |
 | `cargo nextest run -p pads -p todos -E 'test(re8934)'` | exit 0, RE8934a–b selected | command, exit code, failed test |
 | `pnpm --filter desktop exec vitest run -t cb8787g` | exit 0 | command, exit code, failed test |
 | `loop/rules.sh scenario-ids` | exit 0 | command, exit code, duplicate heading |
