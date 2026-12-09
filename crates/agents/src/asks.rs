@@ -21,7 +21,9 @@ use store::Store;
 pub struct Asks {
     shared: Arc<Intake>,
 }
+type StoreHook = Box<dyn FnOnce(Asks) + Send>;
 struct Intake {
+    before_store: Mutex<Option<StoreHook>>,
     #[cfg(test)]
     before_wait: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     store: Mutex<Store>,
@@ -63,6 +65,7 @@ impl Asks {
         let guess = agents.guess_call();
         Ok(Self {
             shared: Arc::new(Intake {
+                before_store: Mutex::new(None),
                 #[cfg(test)]
                 before_wait: Mutex::new(None),
                 store: Mutex::new(Store::open(dir)?),
@@ -80,6 +83,14 @@ impl Asks {
                 extensions: ExtensionSlot::default(),
             }),
         })
+    }
+
+    /// U8047f test seam: runs once between a placed part's `placing` check and its store write.
+    #[doc(hidden)]
+    pub fn before_store(&self, hook: impl FnOnce(Asks) + Send + 'static) {
+        if let Ok(mut slot) = self.shared.before_store.lock() {
+            *slot = Some(Box::new(hook));
+        }
     }
 
     /// EP19: where the Daemon binds the Extension host Asks to a Mode are delivered through.
@@ -187,10 +198,9 @@ impl Intake {
                 .ask_to_extension(&ask, &rail, scope.as_ref(), attested)
                 .await?
         {
-            if self.stopped(&ask.id)? {
+            if self.stopped(&ask.id)? || !self.replace_unless_dropped(&ask.id, &[part])? {
                 return Ok(());
             }
-            self.store()?.replace(&ask.id, &[part])?;
             self.emit(&ask.id)?;
             return Ok(());
         }
@@ -322,13 +332,26 @@ impl Intake {
                 *part = self.deliver_placed(part.clone(), &modes, attested).await;
             }
         }
-        if self.stopped(&ask.id)? {
+        if self.stopped(&ask.id)? || !self.replace_unless_dropped(&ask.id, &parts)? {
             return Ok(());
         }
-        self.store()?.replace(&ask.id, &parts)?;
         self.emit(&ask.id)?;
         self.dispatch(&ctx, &ask.id, parts)?;
         Ok(())
+    }
+
+    fn replace_unless_dropped(
+        self: &Arc<Self>,
+        id: &str,
+        parts: &[Part],
+    ) -> Result<bool, RpcError> {
+        let hook = lock(&self.before_store, "store hook")?.take();
+        if let Some(hook) = hook {
+            hook(Asks {
+                shared: Arc::clone(self),
+            });
+        }
+        Ok(self.store()?.replace(id, parts)?)
     }
 
     /// U8047b: the owner dropped the part while its Placement call was in flight; its answer is ignored.

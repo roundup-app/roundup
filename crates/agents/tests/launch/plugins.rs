@@ -27,7 +27,7 @@ async fn q11_each_launch_loads_all_three_pinned_plugins() {
             assert_eq!(paths.len(), 4);
             for (path, name, version) in paths
                 .iter()
-                .zip([("hope", "14.0.0"), ("hunch", "0.33.0"), ("hold", "2.0.0")])
+                .zip([("hope", "14.2.0"), ("hunch", "0.38.0"), ("hold", "3.2.0")])
                 .map(|(path, (name, version))| (path, name, version))
             {
                 assert!(path.starts_with(s.dir.canonicalize().unwrap()));
@@ -96,7 +96,7 @@ async fn q11_real_claude_loads_three_plugins() {
         for (plugin, (name, version)) in
             inventory
                 .iter()
-                .zip([("hope", "14.0.0"), ("hunch", "0.33.0"), ("hold", "2.0.0")])
+                .zip([("hope", "14.2.0"), ("hunch", "0.38.0"), ("hold", "3.2.0")])
         {
             assert_eq!(plugin["id"], format!("{name}@inline"));
             assert_eq!(plugin["version"], version);

@@ -29,7 +29,7 @@ import { requestFeedback } from "../feedbackRequest";
 import { DialogFailure } from "../ink/MountedLine";
 import { notice, notices } from "../testing/notices";
 
-const ISSUE = "https://github.com/roundup-app/roundup/issues/7300";
+const ISSUE = "https://github.com/saadshahd/roundup/issues/7300";
 
 const VERSIONS = "roundup 1.2.3 (abc) · herdr-core 0.1.20 · macOS 15.1";
 
@@ -408,7 +408,7 @@ it("af6_without_gh_send_opens_the_new_issue_page_with_the_text", async () => {
   const url = new URL(sentTo(app)[0] ?? "");
 
   expect(url.origin + url.pathname).toBe(
-    "https://github.com/roundup-app/roundup/issues/new",
+    "https://github.com/saadshahd/roundup/issues/new",
   );
   expect(url.searchParams.get("title")).toBe("the Rail jumps");
   expect(url.searchParams.get("body")).toBe(BODY);
@@ -451,7 +451,7 @@ it("af6_a_draft_with_an_issue_opens_that_issue_page", async () => {
   fireEvent.click(submit());
   await waitFor(() =>
     expect(sentTo(app)).toEqual([
-      "https://github.com/roundup-app/roundup/issues/12",
+      "https://github.com/saadshahd/roundup/issues/12",
     ]),
   );
 });

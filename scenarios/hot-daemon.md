@@ -1,6 +1,6 @@
 # Hot Daemon record
 
-Module: `crates/rupd` (the router in `src/connection.rs`, the periodic passes `digest.rs` `push_once`, `workstream_state.rs` `tell_changes`), `crates/messages` (`delivery.rs` `spawn_push_clock`, `pushes.rs` `flush`, `failure.rs` `sweep`), `crates/rup` (`cli.rs`) and `tools/release/promote.py`. Ids: HD8493a–HD8493f. Work order: [#8493](https://github.com/roundup-app/roundup/issues/8493) (refs #8473, #5180). Terms: Daemon, Project, Message (`GLOSSARY.md`). Principles: P10 (one idle batch).
+Module: `crates/rupd` (the router in `src/connection.rs`, the periodic passes `digest.rs` `push_once`, `workstream_state.rs` `tell_changes`), `crates/messages` (`delivery.rs` `spawn_push_clock`, `pushes.rs` `flush`, `failure.rs` `sweep`), `crates/rup` (`cli.rs`) and `tools/release/promote.py`. Ids: HD8493a–HD8493f. Work order: [#8493](https://github.com/saadshahd/roundup/issues/8493) (refs #8473, #5180). Terms: Daemon, Project, Message (`GLOSSARY.md`). Principles: P10 (one idle batch).
 
 When a Project's Daemon runs hot, it records what it did and keeps a profile that can be symbolized, so a diagnosis after the hot period still names the cause. Adds one read method and one `rup` verb; new names join `GLOSSARY.md` in the implementing PR (Contract recipe). Tests use no process and no real clock: the clock, the CPU reading and the stack capture are injected.
 

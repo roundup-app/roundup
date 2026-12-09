@@ -6,6 +6,7 @@ Rule 7's budgets and what measures each. PRINCIPLES.md P17 holds the user-facing
 |---|---|---|
 | Daemon cold start < 300 ms | `just perf` (`cold_start_ms`: spawn `rupd` to its first `daemon.ping` reply) | any machine; the App's cold start to a visible window is manual |
 | Cold plugin materialization < 300 ms | `just perf` (`cold_plugin_materialization_ms`: pinned Q11 plugins into fresh empty storage) | any machine; 10% regression against its recorded Linux baseline |
+| Spawn: roundup's part p95 at most 300 ms (G2g) | `just perf` (the `spawn` rows: 10 Agents per mode, `worktrees` on and off, in a clone of this repository with the real `claude`, from `agent.spawn` to the first Terminal frame; roundup's part is the `spawn_trace` stage sum, `claude start` is Claude Code's and is only reported; `perf --spawn-only` runs it alone) | any machine with `claude` on `PATH`; without one it prints `spawn: skipped, no claude` |
 | 10 idle Agents < 150 MB extra RSS | `just perf` (`rss_extra_mb`: the Daemon's growth with ten login-shell Terminals) | any machine; the Agents' own processes are manual |
 | Keystroke echo p95 at most 2 ms above a plain terminal (FC8936d) | `just perf-keystroke --plain-p95-ms <p95 of probe.py N pty>`, only when the user asks ([native keystroke runbook](perf-keystroke.md)); the Daemon's figure is `probe.py N daemon` on the same Mac in one session | the macOS App only |
 | Web view memory under 400 MB with 10 Agents and 10 Terminals opened once (FC8936e) | `webview_footprint_mb`: `footprint <pid>` of the App's WebKit content process saved to a file and passed as `just perf --webview-footprint <file>`; a regression above 10% against a stored baseline fails as R16 says | the user's Mac only; no Linux run opens the App |
@@ -52,15 +53,15 @@ Each report path must exist in the tested Git head and repeat its observation's 
 
 | Issue | Host class | What runs where |
 |---|---|---|
-| [#3696](https://github.com/roundup-app/roundup/issues/3696) | `macos` | Write latency and full perf acceptance on the same qualified Mac; code work consumes its retained evidence. |
-| [#3550](https://github.com/roundup-app/roundup/issues/3550) | `macos` | `just perf-keystroke` in the real release App webview on the required Mac. |
-| [#3013](https://github.com/roundup-app/roundup/issues/3013) | `macos` | Native motion observation in the App on the required Mac. |
-| [#3720](https://github.com/roundup-app/roundup/issues/3720) | `linux-9v45` | Same-host historical/current regression diagnosis and measured repair. |
-| [#3760](https://github.com/roundup-app/roundup/issues/3760) | `linux-9v45` | Paired write-path timing and profiles on one qualified 9V45 host. |
-| [#3971](https://github.com/roundup-app/roundup/issues/3971) | `linux-9v45` | Isolate write-stage scheduling and historical output-adapter cost for #3760. |
-| [#3764](https://github.com/roundup-app/roundup/issues/3764) | `linux-9v45` | Qualify the execution lifetime and run dependent probes within that lifetime. |
-| [#3706](https://github.com/roundup-app/roundup/issues/3706) | `linux-9v45` | R16 diagnosis, calibration and independent observer evidence on 9V45. |
-| [#3848](https://github.com/roundup-app/roundup/issues/3848) | `any` | Live-method and committed-evidence Rust checks; no machine-specific measurement. |
+| [#3696](https://github.com/saadshahd/roundup/issues/3696) | `macos` | Write latency and full perf acceptance on the same qualified Mac; code work consumes its retained evidence. |
+| [#3550](https://github.com/saadshahd/roundup/issues/3550) | `macos` | `just perf-keystroke` in the real release App webview on the required Mac. |
+| [#3013](https://github.com/saadshahd/roundup/issues/3013) | `macos` | Native motion observation in the App on the required Mac. |
+| [#3720](https://github.com/saadshahd/roundup/issues/3720) | `linux-9v45` | Same-host historical/current regression diagnosis and measured repair. |
+| [#3760](https://github.com/saadshahd/roundup/issues/3760) | `linux-9v45` | Paired write-path timing and profiles on one qualified 9V45 host. |
+| [#3971](https://github.com/saadshahd/roundup/issues/3971) | `linux-9v45` | Isolate write-stage scheduling and historical output-adapter cost for #3760. |
+| [#3764](https://github.com/saadshahd/roundup/issues/3764) | `linux-9v45` | Qualify the execution lifetime and run dependent probes within that lifetime. |
+| [#3706](https://github.com/saadshahd/roundup/issues/3706) | `linux-9v45` | R16 diagnosis, calibration and independent observer evidence on 9V45. |
+| [#3848](https://github.com/saadshahd/roundup/issues/3848) | `any` | Live-method and committed-evidence Rust checks; no machine-specific measurement. |
 
 `any` means the result does not require a particular host; it never substitutes for unavailable hardware. Same-class and same-Mac requirements remain. Before code work whose acceptance needs an unavailable host, its Builder creates or reuses a scoped measurement Issue naming host, exact commands, reference commits and retained evidence, then a code Issue natively blocked by it. The measurement Issue owns observations; the code Issue consumes them. Reuse existing measurement prerequisites. Host qualification alone completes no observation, and a probe requiring a qualified host lifetime runs within it. The seven Issues above and their acceptance are unchanged here; their Builders own those splits, preserving dependencies and ownership. Unavailable hardware is an execution prerequisite. Only an observation the user's Mac alone can produce uses the Mac-request rule.
 
@@ -331,7 +332,7 @@ below 300,000,000 ten-Agent bytes and 10,000,000 extra bytes per Agent in every
 state; a valid miss exits 1 and never rewrites a budget. Numeric success exits 0
 with native validation/calibration explicitly pending.
 
-[Mac measurement #3939](https://github.com/roundup-app/roundup/issues/3939)
+[Mac measurement #3939](https://github.com/saadshahd/roundup/issues/3939)
 requires the same-run, same-PID Activity Monitor
 Memory and Energy cross-check with units, refresh intervals and timestamps;
 explain rounding/timing differences, and leave unexplained disagreement incomplete.
@@ -346,7 +347,7 @@ Release profile conclusions remain in [the release size report](release-size.md)
 
 ### Terminal readiness repair and U3800 Mac handoff (#3841)
 
-The [previous Mac attempt](https://github.com/roundup-app/roundup/pull/3772#issuecomment-6390588594) produced four
+The [previous Mac attempt](https://github.com/saadshahd/roundup/pull/3772#issuecomment-6390588594) produced four
 exit-2 observations: three setup failures and one reverted diagnostic. No drag setup/actions, three-pair comparison or App
 compatibility qualification completed. Those failures remain evidence; readiness fixtures supply no native timing pass.
 
@@ -444,7 +445,7 @@ merge; the valid quiet idle baseline above cannot choose that repair.
 
 The reported plugin miss was not reproduced by the permitted current-main R16 pair on 2026-10-26. `just perf` exited 0: every metric passed, no comparisons were skipped, and both eleven-Daemon invocations used 1000 calls. The raw report lived in the producing CI artifact. This is a same-job comparison on `linux-8573c`, not a new 7763 calibration or a claim about the earlier VM. No implementation repair is indicated by this pair. Plugin materialization: base 7.583291 ms; head 7.519237 ms; paired ceiling 8.3426201 ms; absolute limit 300 ms.
 Both immutable references are `6deddee2bf2ac2e18973dacbb80225d6be84266b` (current main and its merge base at invocation), built separately with Rust 1.99.0 and the unchanged locked release settings. Host `runnervmtai0g`, boot `75d56492-f160-4056-8ff2-2e813bf4296d`, session `40298544515/1/build`: Ubuntu 24.04, Intel 8573C, four online/available CPUs and affinity `0-3`. Base/head median loads were 3.77 and 2.91 on four CPUs. The common observer SHA-256 is `01d2b1ffc5443e1d36b590bacd225b26f676f888c7ab1c35f55fa4f8293aac15`; Daemon, CLI and sidecar hashes match across the two isolated builds. All hashes, samples, verdicts and commands are in the report. The 7763 baseline 11.940635 ms, stored ceiling 13.1356985 ms, 300 ms limit and every other budget remain unchanged.
-Raw evidence: [Builder 40298544515](https://github.com/roundup-app/roundup/actions/runs/40298544515), job `build #4196 / build`, artifact `answer-4196` (publication follows the run). Its `perf-4196.tar.gz` has SHA-256 `9bc32eb651d921fc0e89e9d5028dc2c9ec0aa9422d7c96aa67839dd5a97a679d`; its README and SHA256SUMS enumerate the original output, command/build logs, observer metadata, both invocation reports, all startup logs and actual exits. No failed observation was discarded.
+Raw evidence: [Builder 40298544515](https://github.com/saadshahd/roundup/actions/runs/40298544515), job `build #4196 / build`, artifact `answer-4196` (publication follows the run). Its `perf-4196.tar.gz` has SHA-256 `9bc32eb651d921fc0e89e9d5028dc2c9ec0aa9422d7c96aa67839dd5a97a679d`; its README and SHA256SUMS enumerate the original output, command/build logs, observer metadata, both invocation reports, all startup logs and actual exits. No failed observation was discarded.
 Validation: `pnpm install`, `just lint-web`, `just lint-rust` and `cargo nextest run -p agents --test plugins` exited 0. All six ordinary Q11 tests passed; the existing real-Claude test remains ignored because it requires `ROUNDUP_CLAUDE`. No plugin bytes, modes, registration, validation or launch code changed.
 
 ## R4229 startup headroom
@@ -453,7 +454,7 @@ Clean paired builds on Linux x86_64 (`runnervmtai0g`), Node v22.23.3/pnpm 10.14.
 
 Measured moves: ImportPanel alone grew the closure by 1,491 to 439,299 (checker exit 1), so it was discarded. Deferring OrderDrawer at its three production callers saved 15,662 relative to base; a clean committed-head rebuild reproduced 422,146. Solid's existing `lazy` and native dynamic imports defer the Order editor and progress view until shown. Shared chunks remain counted: `index-BIzfQbNs.js`, `copy-CGbSrKPM.js`, `ReservedLine-BMsOCD5R.js`, `floating-ui.dom-vtOd0C_f.js` (all under `assets/`). No budget, observer, compression, dependency or bundler configuration changed; drag remains eager and Terminal remains lazy.
 
-Reproduce in separate base/head worktrees with identical environment: `pnpm install --frozen-lockfile`; remove each `apps/desktop/dist`; `pnpm --filter desktop build`; `pnpm --filter desktop run check:startup`. Each install/build exits 0. Raw reports for every attempt, logs, commands, observer hashes and final revision metadata: [Builder 40319239117](https://github.com/roundup-app/roundup/actions/runs/40319239117), job `build #4229 / build`, artifact `answer-4229`, `r4229-measurements.tar.gz` SHA-256 `d1685adf27de76673d61c3a2ff01e84fdd637333d1f6e0df1d61a2fff82f1eb1` and directory `r4229` (published after this run). Existing affected behavior observers, R3800 startup tests and rendered Order/progress observers cover first opening, editing, recovery, dismissal and focus; no tests are weakened or removed. All 68 Order/progress tests and the six R3800 shell tests pass. Dark 1512×950 first-open/edit/Escape observations call each opening read once; P3557c’s rendered failure/dismissal observer passes D2/D5/D6. The opt-in U3078i earlier-expansion capture times out on both base and head; its failed attempts are retained too.
+Reproduce in separate base/head worktrees with identical environment: `pnpm install --frozen-lockfile`; remove each `apps/desktop/dist`; `pnpm --filter desktop build`; `pnpm --filter desktop run check:startup`. Each install/build exits 0. Raw reports for every attempt, logs, commands, observer hashes and final revision metadata: [Builder 40319239117](https://github.com/saadshahd/roundup/actions/runs/40319239117), job `build #4229 / build`, artifact `answer-4229`, `r4229-measurements.tar.gz` SHA-256 `d1685adf27de76673d61c3a2ff01e84fdd637333d1f6e0df1d61a2fff82f1eb1` and directory `r4229` (published after this run). Existing affected behavior observers, R3800 startup tests and rendered Order/progress observers cover first opening, editing, recovery, dismissal and focus; no tests are weakened or removed. All 68 Order/progress tests and the six R3800 shell tests pass. Dark 1512×950 first-open/edit/Escape observations call each opening read once; P3557c’s rendered failure/dismissal observer passes D2/D5/D6. The opt-in U3078i earlier-expansion capture times out on both base and head; its failed attempts are retained too.
 
 ## R20 recorder startup isolation (2026-10-28)
 
@@ -461,7 +462,7 @@ The Mac flood observation at `684ab62c22db8b526873217dc5702f7e4d2112c9`
 exited 2 on all three runs: the App exited 0 before opening its Daemon socket,
 with empty stdout/stderr. The machine was an M4 Max, 16 cores, macOS 26.0.1,
 AC power, Low Power Mode off, unlocked, load/CPU ≤ 0.33. The full failed
-reports and commands remain in [#3550](https://github.com/roundup-app/roundup/issues/3550#issuecomment-6477777448).
+reports and commands remain in [#3550](https://github.com/saadshahd/roundup/issues/3550#issuecomment-6477777448).
 
 The native single-instance plugin is an early exit-0 path: it forwards launches
 using a socket derived from the Tauri identifier, before Project setup. The
@@ -539,9 +540,9 @@ All measurement commands above exited 0. Experiments also exposed a settings Sus
 
 Reproduce B and H in separate worktrees with their locked dependencies: `pnpm install --frozen-lockfile`; delete each `apps/desktop/dist`; `pnpm --filter desktop build`; `pnpm --filter desktop run check:startup`. Install/build/check all exit 0 for the final pair. Both use B's identical observer (SHA-256 `f003a907a3aa4508fbbc34425fa28f41231c757fdfffff14aafb9351419042f4`) and ceiling file (`cc4385480a849659725f4019cf58b40e26f9546c3b79d0e81fda7271089be49c`).
 
-Raw commands, exit codes, counted-file reports, module attribution, visualizer output, failed attempts and validation logs are retained in [Builder 41378367430](https://github.com/roundup-app/roundup/actions/runs/41378367430), artifact `answer-5594`, directory `r5594`. Existing Pad/focus/keyboard/Switcher/toast observers pass 173 tests; Todo/recovery observers pass 96; the final Todo/ref/recovery/R3800 shell/lazy-Terminal group passes 45, and startup-checker tests pass 3. Dark 1512×950 `U3760` captures pass D2/D5/D6; Todo and Pad failure visibility and clearing pass the rendered P3557c observers, with D2/D5/D6 passing in every retained dark editor/failure capture. Full required CI lanes remain the merge gate.
+Raw commands, exit codes, counted-file reports, module attribution, visualizer output, failed attempts and validation logs are retained in [Builder 41378367430](https://github.com/saadshahd/roundup/actions/runs/41378367430), artifact `answer-5594`, directory `r5594`. Existing Pad/focus/keyboard/Switcher/toast observers pass 173 tests; Todo/recovery observers pass 96; the final Todo/ref/recovery/R3800 shell/lazy-Terminal group passes 45, and startup-checker tests pass 3. Dark 1512×950 `U3760` captures pass D2/D5/D6; Todo and Pad failure visibility and clearing pass the rendered P3557c observers, with D2/D5/D6 passing in every retained dark editor/failure capture. Full required CI lanes remain the merge gate.
 
-The fix-run pair above was rebuilt in fresh worktrees after merging #5576; its raw checker reports and exact commands are retained in [PR #5599](https://github.com/roundup-app/roundup/pull/5599). Earlier module attribution and rendered evidence remain in the original artifact.
+The fix-run pair above was rebuilt in fresh worktrees after merging #5576; its raw checker reports and exact commands are retained in [PR #5599](https://github.com/saadshahd/roundup/pull/5599). Earlier module attribution and rendered evidence remain in the original artifact.
 
 The existing `u3021c_open_restores_exact_revision_without_rpc_todos_creation` assertion failed before the new-Todo recovery repair (exit 1): Open found no field containing the exact draft. No test was changed or removed. Its full App recovery file and Todo creation file now pass all 34 tests (exit 0); the focused editor/reference/focus/startup group passes 44 (exit 0). MCP test compilation passes `cargo clippy -p rup --test mcp -- -D warnings` (exit 0).
 

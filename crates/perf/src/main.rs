@@ -30,6 +30,18 @@ struct Raw {
     /// The built `rup`, run as Claude Code's hook command (H15's `hook_loop_ms`).
     #[arg(long, default_value = "target/release/rup", value_parser = absolute)]
     rup: PathBuf,
+    /// G2g: Claude Code for the spawn run; the first `claude` on `PATH` when absent.
+    #[arg(long)]
+    claude: Option<PathBuf>,
+    /// G2g: Agents started per mode in the spawn run.
+    #[arg(long, default_value_t = perf::spawn::AGENTS)]
+    spawn_agents: usize,
+    /// G2g: the repository the spawn run starts its Agents in.
+    #[arg(long, default_value = ".")]
+    spawn_project: PathBuf,
+    /// Run only G2g's spawn measurement.
+    #[arg(long)]
+    spawn_only: bool,
     #[arg(long, default_value = "crates/perf/budgets.json")]
     budgets: PathBuf,
     #[arg(long, default_value = "target/perf.json")]
@@ -43,8 +55,16 @@ struct Raw {
 enum Mode {
     /// X14's isolated flood observation.
     Flood { timeout: std::time::Duration },
-    /// Rule 7's measurement against `budgets.json`.
+    /// Rule 7's measurement against `budgets.json`, then G2g's spawn run.
     Gate(Gate),
+    /// G2g's spawn run alone.
+    Spawn,
+}
+
+struct Spawn {
+    claude: Option<PathBuf>,
+    agents: usize,
+    project: PathBuf,
 }
 
 struct Gate {
@@ -59,6 +79,7 @@ struct Args {
     rupd: PathBuf,
     rup: PathBuf,
     out: PathBuf,
+    spawn: Spawn,
     mode: Mode,
 }
 
@@ -68,6 +89,8 @@ impl From<Raw> for Args {
             Mode::Flood {
                 timeout: std::time::Duration::from_secs(raw.flood_timeout),
             }
+        } else if raw.spawn_only {
+            Mode::Spawn
         } else {
             Mode::Gate(Gate {
                 runs: raw.runs,
@@ -81,6 +104,11 @@ impl From<Raw> for Args {
             rupd: raw.rupd,
             rup: raw.rup,
             out: raw.out,
+            spawn: Spawn {
+                claude: raw.claude,
+                agents: raw.spawn_agents,
+                project: raw.spawn_project,
+            },
             mode,
         }
     }
@@ -160,8 +188,43 @@ async fn sample(
 async fn run(args: &Args) -> Result<bool, Box<dyn std::error::Error>> {
     match &args.mode {
         Mode::Flood { timeout } => flood(args, *timeout).await,
-        Mode::Gate(gate) => measure(args, gate).await,
+        Mode::Gate(gate) => {
+            let gated = measure(args, gate).await?;
+            Ok(spawn(args).await? && gated)
+        }
+        Mode::Spawn => spawn(args).await,
     }
+}
+
+/// G2g: the table, `target/perf.json`'s `spawn` part, and whether roundup's part kept its budget.
+async fn spawn(args: &Args) -> Result<bool, Box<dyn std::error::Error>> {
+    let Some(claude) = args.spawn.claude.clone().or_else(perf::spawn::find_claude) else {
+        println!("spawn: skipped, no claude");
+        return Ok(true);
+    };
+    if !args.rupd.is_file() {
+        return Err(format!("rupd not found at {}", args.rupd.display()).into());
+    }
+    let run = perf::spawn::measure(
+        &args.rupd,
+        &args.rup,
+        &claude,
+        &args.spawn.project,
+        args.spawn.agents,
+    )
+    .await?;
+    for line in perf::spawn::table(&run) {
+        println!("{line}");
+    }
+    perf::spawn::record(&args.out, &run)?;
+    let over = perf::spawn::over_budget(&run);
+    for (mode, p95) in &over {
+        println!(
+            "spawn {mode}: roundup's part p95 {p95:.1} ms is over {} ms",
+            perf::spawn::BUDGET_MS
+        );
+    }
+    Ok(over.is_empty())
 }
 
 async fn flood(

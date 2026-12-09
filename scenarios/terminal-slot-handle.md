@@ -1,6 +1,6 @@
 # Output and input tasks hold their Terminal's slot handle
 
-Module: `crates/terminal`. Ids: TL9170a–TL9170b. Work order: [#9170](https://github.com/roundup-app/roundup/issues/9170), building on `scenarios/terminal-single-copy.md` (TL8932d). Terms: Terminal (`GLOSSARY.md`).
+Module: `crates/terminal`. Ids: TL9170a–TL9170b. Work order: [#9170](https://github.com/saadshahd/roundup/issues/9170), building on `scenarios/terminal-single-copy.md` (TL8932d). Terms: Terminal (`GLOSSARY.md`).
 
 Live Terminals sit in a slot table, and a lookup by id (`Table::get` in `crates/terminal/src/slots.rs`) resolves the id through the table under its lock. Each Terminal's output task and input task take its slot handle once, when they start, and every chunk and every key indexes that handle: no id scan runs on the output or write path, whatever the number of live Terminals. What a Terminal prints and the keys it receives do not change.
 

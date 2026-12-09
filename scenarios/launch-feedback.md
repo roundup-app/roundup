@@ -2,7 +2,7 @@
 
 Module: apps/desktop/src/rail; U6000a, U6000b, U6000c, U6000d, U6000e, U6000f.
 
-Acceptance for [#6000](https://github.com/roundup-app/roundup/issues/6000). The owner: "start agent or resume for workstream is also slow with no feedback or spinner at all". Tests marked planned belong to implementation; this specification changes no runtime behavior and no contract.
+Acceptance for [#6000](https://github.com/saadshahd/roundup/issues/6000). The owner: "start agent or resume for workstream is also slow with no feedback or spinner at all". Tests marked planned belong to implementation; this specification changes no runtime behavior and no contract.
 
 ## Boundaries
 

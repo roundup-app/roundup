@@ -1,6 +1,6 @@
 # herdr-core missing
 
-Modules: `crates/agents`, `apps/desktop` (the webview), `README.md`. Ids: HM7589a–HM7589c. Work order: [#7589](https://github.com/roundup-app/roundup/issues/7589). Terms: Agent, Daemon, Channel (`GLOSSARY.md`). Extends `scenarios/install-guide.md` (IG7150a, IG7150b), `scenarios/ui-failure-toasts.md` and `scenarios/ui-agent-errors.md`; their other clauses hold.
+Modules: `crates/agents`, `apps/desktop` (the webview), `README.md`. Ids: HM7589a–HM7589c. Work order: [#7589](https://github.com/saadshahd/roundup/issues/7589). Terms: Agent, Daemon, Channel (`GLOSSARY.md`). Extends `scenarios/install-guide.md` (IG7150a, IG7150b), `scenarios/ui-failure-toasts.md` and `scenarios/ui-agent-errors.md`; their other clauses hold.
 
 Policy: no contract, RPC method or App seam change. The README is the install path for herdr-core; Settings › Updates keeps updating it and never installs it the first time.
 
