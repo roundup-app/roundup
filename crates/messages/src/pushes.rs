@@ -598,32 +598,96 @@ pub(crate) async fn flush(inner: &Arc<Inner>) -> Option<i64> {
 /// When the next pass is due: the end of a window a slot waits on or lets a send out of, or
 /// half a second on when a waiting entry could not go; `None` when only an event can move a slot.
 async fn flush_locked(inner: &Arc<Inner>) -> Option<i64> {
-    let mut ledger = inner.pushes.lock().await;
     let now = (inner.clock)();
-    for slot in ledger.metas.values_mut() {
-        slot.expire(now);
-    }
-    if ledger
-        .metas
-        .values()
-        .any(|slot| !slot.waiting.is_empty() && !slot.all_quiet)
-    {
+    let wanted = {
+        let mut ledger = inner.pushes.lock().await;
+        for slot in ledger.metas.values_mut() {
+            slot.expire(now);
+        }
+        ledger
+            .metas
+            .values()
+            .any(|slot| !slot.waiting.is_empty() && !slot.all_quiet)
+    };
+    // The ledger is free across the Rail load and each send, so a read of `waiting_counts` never
+    // waits behind a delivery (HM8660a). A slot's entries leave it while they are being sent and
+    // return when the send fails.
+    let mut sends = Vec::new();
+    if wanted {
         match crate::load_rail_nodes(inner).await {
             Ok(nodes) => {
+                let mut ledger = inner.pushes.lock().await;
                 for (meta, slot) in &mut ledger.metas {
-                    if !slot.waiting.is_empty() && !slot.all_quiet {
-                        roll_up(inner, meta, slot, now, false, &nodes).await;
+                    if slot.waiting.is_empty() || slot.all_quiet {
+                        continue;
+                    }
+                    if let Some(sent) = plan(meta, slot, false, &nodes) {
+                        let taken = std::mem::take(&mut slot.waiting);
+                        slot.sent.push_back(now);
+                        slot.all_quiet = false;
+                        sends.push((meta.clone(), sent, taken));
                     }
                 }
             }
             Err(err) => crate::log_failure("push", &err.to_string()),
         }
     }
+    for (meta, sent, taken) in sends {
+        if let Err(err) = send_digest(inner, &meta, sent).await {
+            crate::log_failure("push", &format!("{meta}: {}", err));
+            let mut ledger = inner.pushes.lock().await;
+            let slot = ledger.metas.entry(meta).or_default();
+            slot.sent.pop_back();
+            let newer = std::mem::replace(&mut slot.waiting, taken);
+            for (id, entry, weight) in newer {
+                match slot.waiting.iter_mut().find(|(held, _, _)| *held == id) {
+                    Some(held) => {
+                        held.1 = entry;
+                        held.2 += weight;
+                    }
+                    None => slot.waiting.push((id, entry, weight)),
+                }
+            }
+        }
+    }
+    let mut ledger = inner.pushes.lock().await;
     ledger
         .metas
         .retain(|_, slot| !slot.sent.is_empty() || !slot.waiting.is_empty());
     ledger.persist(&inner.store, None);
     ledger.metas.values().filter_map(|slot| slot.due(now)).min()
+}
+
+/// What a slot sends now, or `None` when it sends nothing: a Door that left the Rail drops its
+/// queue, one that cannot take a push or whose window is full keeps it.
+fn plan(
+    meta: &str,
+    slot: &mut Slot,
+    plain: bool,
+    nodes: &[contracts::agent::RailNode],
+) -> Option<(String, Payload)> {
+    // Resolve lifecycle before the cap: removal must discard even a full window's queue.
+    let Some(door) = nodes.iter().find(|node| node.id == meta) else {
+        slot.waiting.clear();
+        return None;
+    };
+    if door.terminal_id().is_none()
+        || crate::ended(door)
+        || slot.waiting.is_empty()
+        || slot.sent.len() >= PUSHES
+    {
+        return None;
+    }
+    Some(match slot.waiting.as_slice() {
+        [(_, entry, 1)] if plain => (
+            push_body(entry),
+            Payload::Digest {
+                entries: vec![entry.clone()],
+                stands_for: 1,
+            },
+        ),
+        waiting => rollup_body(waiting),
+    })
 }
 
 async fn roll_up(
@@ -634,27 +698,8 @@ async fn roll_up(
     plain: bool,
     nodes: &[contracts::agent::RailNode],
 ) {
-    // Resolve lifecycle before the cap: removal must discard even a full window's queue.
-    let Some(door) = nodes.iter().find(|node| node.id == meta) else {
-        slot.waiting.clear();
+    let Some(sent) = plan(meta, slot, plain, nodes) else {
         return;
-    };
-    if door.terminal_id().is_none()
-        || crate::ended(door)
-        || slot.waiting.is_empty()
-        || slot.sent.len() >= PUSHES
-    {
-        return;
-    }
-    let sent = match slot.waiting.as_slice() {
-        [(_, entry, 1)] if plain => (
-            push_body(entry),
-            Payload::Digest {
-                entries: vec![entry.clone()],
-                stands_for: 1,
-            },
-        ),
-        waiting => rollup_body(waiting),
     };
     match send_digest(inner, meta, sent).await {
         Ok(()) => {
@@ -892,6 +937,71 @@ mod tests {
         flush(&messages.inner).await;
         assert_eq!(rail.reads.load(Ordering::SeqCst), 1);
         assert!(messages.inner.pushes.lock().await.metas.is_empty());
+    }
+
+    struct Gate {
+        entered: tokio::sync::Notify,
+        open: tokio::sync::Notify,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::NoteInbox for Gate {
+        async fn check(&self, _: &str) -> contracts::agent::Inbox {
+            self.entered.notify_one();
+            self.open.notified().await;
+            contracts::agent::Inbox::Ok
+        }
+        fn write(
+            &self,
+            _: &str,
+            _: &[agents::claude_code::inbox::Entry],
+        ) -> Result<(), contracts::agent::Inbox> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn hm8660a_rail_tree_answers_while_a_flush_sends() {
+        let dir = tempfile::tempdir().unwrap();
+        let (messages, rail, _) = setup(dir.path());
+        let gate = Arc::new(Gate {
+            entered: tokio::sync::Notify::new(),
+            open: tokio::sync::Notify::new(),
+        });
+        messages.set_inbox(gate.clone());
+        messages
+            .inner
+            .pushes
+            .lock()
+            .await
+            .metas
+            .entry("m".into())
+            .or_default()
+            .waiting
+            .push(("child-id".into(), entry(), 1));
+        let flushing = tokio::spawn({
+            let inner = Arc::clone(&messages.inner);
+            async move { flush(&inner).await }
+        });
+        gate.entered.notified().await;
+        let idle = tokio::time::timeout(
+            std::time::Duration::from_millis(100),
+            messages.waiting_counts(),
+        )
+        .await
+        .expect("waiting_counts waited for the flush")
+        .unwrap();
+        assert_eq!(idle.get("m").copied().unwrap_or(0), 1);
+        let rail_nodes = tokio::time::timeout(
+            std::time::Duration::from_millis(100),
+            crate::load_rail_nodes(&messages.inner),
+        )
+        .await
+        .expect("the Rail read waited for the flush")
+        .unwrap();
+        assert_eq!(rail_nodes.len(), lock(&rail.nodes).len());
+        gate.open.notify_one();
+        flushing.await.unwrap();
     }
 
     /// DCL8: changes kept back for a stopped Door and the window's sends survive a reopen.
