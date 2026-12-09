@@ -2,7 +2,7 @@ import type { Plugin } from "postcss";
 
 const unusedWidget = /(?:data-slot="|ui-)(?:date-picker|combobox|otp-input|calendar|carousel|pagination|color-)/;
 
-const neverRendered = /^(?:calendar|carousel|pagination|date-picker|token-input|password-input|navigation-menu|number-input|otp-input|accordion|hover-card|rating|file-input|image-cropper|avatar|menubar|trigger-menu|toggle-group|scroll-area|color-picker)(?:-|$)/;
+const neverRendered = /^(?:calendar|carousel|pagination|date-picker|token-input|password-input|navigation-menu|number-input|otp-input|accordion|hover-card|rating|file-input|image-cropper|avatar|menubar|trigger-menu|toggle-group|scroll-area|color-picker|combobox|resizable)(?:-|$)/;
 
 const onlyNeverRendered = (selector: string) => {
   const slots = [...selector.matchAll(/data-slot="([a-z-]+)"/g)].map(found => found[1] ?? "");
