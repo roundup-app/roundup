@@ -13,15 +13,20 @@
 //! and the server removes that file once done. The server ends once `herdr-core-persist` is gone.
 use std::collections::HashMap;
 use std::io::{self, BufRead, Read, Write};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde_json::{Value, json};
 
 const DATA: u8 = 0;
+const CREDIT: u8 = 1;
 const CLOSE: u8 = 2;
 const RESIZE: u8 = 3;
+
+/// The bytes a channel may hold unread by its viewer: the core reads the PTY only while every
+/// attached channel has credit left, as herdr-core does, so a flood's backlog stays this size.
+const CREDIT_WINDOW: i64 = 64 * 1024;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -93,9 +98,53 @@ struct Core {
     store: Arc<Store>,
     attached: Mutex<HashMap<u32, Arc<Terminal>>>,
     next_channel: AtomicU32,
+    /// Bytes each channel may still send before its viewer returns credit.
+    credit: Mutex<HashMap<u32, i64>>,
+    credit_back: Condvar,
+    /// The connection has ended: nothing will return credit.
+    gone: AtomicBool,
+    /// Where the most bytes any channel held unreturned are recorded, for a test to read.
+    backlog_mark: Option<(std::path::PathBuf, AtomicI64)>,
 }
 
 impl Core {
+    /// Wait until `channel` holds credit, its viewer detaches or the connection ends.
+    fn await_credit(&self, channel: u32) {
+        let mut credit = lock(&self.credit);
+        while self.starved_in(&credit, channel) {
+            credit = self
+                .credit_back
+                .wait(credit)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    fn starved_in(&self, credit: &HashMap<u32, i64>, channel: u32) -> bool {
+        !self.gone.load(Ordering::Relaxed) && credit.get(&channel).is_some_and(|c| *c <= 0)
+    }
+
+    fn starved(&self, channel: u32) -> bool {
+        self.starved_in(&lock(&self.credit), channel)
+    }
+
+    fn spend(&self, channel: u32, len: usize) {
+        if let Some(c) = lock(&self.credit).get_mut(&channel) {
+            *c -= i64::try_from(len).unwrap_or(i64::MAX);
+            if let Some((path, mark)) = &self.backlog_mark {
+                let held = CREDIT_WINDOW - *c;
+                if held > mark.fetch_max(held, Ordering::Relaxed) {
+                    let _ = std::fs::write(path, held.to_string());
+                }
+            }
+        }
+    }
+
+    fn end(&self) {
+        self.gone.store(true, Ordering::Relaxed);
+        let _held = lock(&self.credit);
+        self.credit_back.notify_all();
+    }
+
     fn send(&self, bytes: &[u8]) {
         let mut out = lock(&self.out);
         let _ = out.write_all(bytes).and_then(|()| out.flush());
@@ -231,12 +280,20 @@ impl Core {
         std::thread::spawn(move || {
             let mut buf = [0u8; 8192];
             // A PTY read fails with EIO once the program is gone: any error is the end.
-            while let Ok(n @ 1..) = reader.read(&mut buf) {
+            loop {
+                let viewers = lock(&t.live).channels.clone();
+                for (core, channel) in &viewers {
+                    core.await_credit(*channel);
+                }
+                let Ok(n @ 1..) = reader.read(&mut buf) else {
+                    break;
+                };
                 let chunk = buf.get(..n).unwrap_or_default();
                 answer_pixel_queries(&t, chunk);
                 let mut live = lock(&t.live);
                 live.output.extend_from_slice(chunk);
                 for (core, channel) in &live.channels {
+                    core.spend(*channel, n);
                     core.send(&frame(*channel, DATA, chunk));
                 }
             }
@@ -247,7 +304,23 @@ impl Core {
         let t = terminal.clone();
         std::thread::spawn(move || {
             let status = child.wait();
-            let _ = drained.recv_timeout(std::time::Duration::from_millis(200));
+            // A reader held for credit has not finished: its bytes go ahead of the CLOSE, unless a
+            // kill ended the program, whose output nobody waits for (and whose call holds the
+            // thread that would return the credit).
+            let ended_by_signal = status.as_ref().is_ok_and(|s| s.signal().is_some());
+            loop {
+                let held = lock(&t.live)
+                    .channels
+                    .iter()
+                    .any(|(core, channel)| core.starved(*channel));
+                if held && ended_by_signal {
+                    break;
+                }
+                let waited = drained.recv_timeout(std::time::Duration::from_millis(200));
+                if !(held && matches!(waited, Err(std::sync::mpsc::RecvTimeoutError::Timeout))) {
+                    break;
+                }
+            }
             let exit = match status {
                 Ok(status) if status.signal().is_none() => Exit {
                     code: Some(status.exit_code()),
@@ -332,6 +405,10 @@ impl Core {
         lock(&self.attached).insert(channel, t.clone());
         let mut live = lock(&t.live);
         self.reply(id, Ok(json!({"channel":channel})));
+        lock(&self.credit).insert(
+            channel,
+            CREDIT_WINDOW - i64::try_from(live.output.len()).unwrap_or(i64::MAX),
+        );
         if !live.output.is_empty() {
             self.send(&frame(channel, DATA, &live.output));
         }
@@ -430,6 +507,12 @@ impl Core {
             (DATA, bytes) => {
                 let _ = lock(&t.input).send(bytes.to_vec());
             }
+            (CREDIT, [b0, b1, b2, b3]) => {
+                if let Some(c) = lock(&self.credit).get_mut(&channel) {
+                    *c += i64::from(u32::from_le_bytes([*b0, *b1, *b2, *b3]));
+                }
+                self.credit_back.notify_all();
+            }
             (RESIZE, [c0, c1, r0, r1]) => resize(
                 &t,
                 u16::from_le_bytes([*c0, *c1]).into(),
@@ -440,6 +523,8 @@ impl Core {
                     .channels
                     .retain(|(core, c)| !(std::ptr::eq(Arc::as_ptr(core), self) && *c == channel));
                 lock(&self.attached).remove(&channel);
+                lock(&self.credit).remove(&channel);
+                self.credit_back.notify_all();
             }
             _ => {}
         }
@@ -505,10 +590,12 @@ fn main() -> io::Result<()> {
             let tmp = std::env::var_os("TMPDIR").map(std::path::PathBuf::from);
             match tmp.filter(|t| t.join("herdr-core-persist").exists()) {
                 Some(tmp) => proxy(&tmp),
-                None => serve(
-                    &new_core(Box::new(io::stdout()), Arc::default()),
-                    &mut io::stdin().lock(),
-                ),
+                None => {
+                    let core = new_core(Box::new(io::stdout()), Arc::default());
+                    let ended = serve(&core, &mut io::stdin().lock());
+                    core.end();
+                    ended
+                }
             }
         }
         Some("serve") => {
@@ -522,12 +609,27 @@ fn main() -> io::Result<()> {
     }
 }
 
+/// A test that creates `/tmp/herdr-core-backlog-<session>` finds in it the most bytes a channel of
+/// that session ever held unreturned; the Daemon starts the core with a clean environment, so the
+/// path is fixed.
+fn backlog_mark() -> Option<(std::path::PathBuf, AtomicI64)> {
+    let mut args = std::env::args();
+    args.find(|arg| arg == "--session")?;
+    let session = args.next()?;
+    let path = std::path::Path::new("/tmp").join(format!("herdr-core-backlog-{session}"));
+    path.exists().then_some((path, AtomicI64::new(0)))
+}
+
 fn new_core(out: Box<dyn Write + Send>, store: Arc<Store>) -> Arc<Core> {
     Arc::new(Core {
+        backlog_mark: backlog_mark(),
         out: Mutex::new(out),
         store,
         attached: Mutex::default(),
         next_channel: AtomicU32::new(1),
+        credit: Mutex::default(),
+        credit_back: Condvar::new(),
+        gone: AtomicBool::new(false),
     })
 }
 
@@ -613,6 +715,7 @@ fn listen(tmp: &std::path::Path) -> io::Result<()> {
         let open = open.clone();
         std::thread::spawn(move || {
             let _ = serve(&core, &mut io::BufReader::new(stream));
+            core.end();
             lock(&open).remove(&n);
             // The connection's channels go with it.
             lock(&core.attached).clear();
