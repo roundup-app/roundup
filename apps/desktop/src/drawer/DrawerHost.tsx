@@ -27,6 +27,21 @@ export const DrawerExpandContext = createContext<((host: HTMLElement | undefined
  * An overlay: absolutely positioned over the Shelf, at the window's right edge. The centre narrows by the
  * Drawer's width with the same transition (U430), so the Drawer covers none of it.
  */
+// The focus() forces a style recalculation of the whole window; it waits for the frame that paints the open (R9119a).
+const focusCloseWhenPainted = (host: HTMLElement | undefined, isOpen: () => boolean) => {
+  let pending = true;
+
+  requestAnimationFrame(() => setTimeout(() => {
+    pending = false;
+
+    if (isOpen() && !host?.contains(document.activeElement)) captureFocus()(() => host?.querySelector<HTMLElement>(".close")?.focus({ preventScroll: true }));
+  }));
+
+  return { stayed: (current: HTMLElement | undefined) => pending || (current?.contains(document.activeElement) ?? false) };
+};
+
+const idle = { stayed: (host: HTMLElement | undefined) => host?.contains(document.activeElement) ?? false };
+
 export const DrawerHost = (props: { drawer: DrawerState; reducedMotion: Accessor<boolean> }) => {
   const connected = useContext(ConnectedProjectContext);
   let openingSelection: string | null | undefined;
@@ -76,7 +91,7 @@ export const DrawerHost = (props: { drawer: DrawerState; reducedMotion: Accessor
   let revision = 0;
   let savedFocus: HTMLElement | null = null;
   let savedRegion: HTMLElement | null = null;
-  let openFocusPending = false;
+  let openFocus = idle;
 
   // U40: opening takes the keyboard; closing gives it back to whatever kept it, unless focus left the Drawer on its own.
   createEffect(isOpen, (open, wasOpen) => {
@@ -86,16 +101,10 @@ export const DrawerHost = (props: { drawer: DrawerState; reducedMotion: Accessor
       openingSelection = untrack(() => connected?.rail.selected());
       savedFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       savedRegion = savedFocus?.closest<HTMLElement>("[data-history-region]") ?? null;
-      // The focus() forces a style recalculation of the whole window; it waits for the frame that paints the open (R9119a).
-      openFocusPending = true;
-      requestAnimationFrame(() => setTimeout(() => {
-        openFocusPending = false;
-
-        if (isOpen() && !host?.contains(document.activeElement)) captureFocus()(() => host?.querySelector<HTMLElement>(".close")?.focus({ preventScroll: true }));
-      }));
+      openFocus = focusCloseWhenPainted(host, isOpen);
     } else if (wasOpen && !open) {
-      const stayedInDrawer = openFocusPending || (host?.contains(document.activeElement) ?? false);
-      openFocusPending = false;
+      const stayedInDrawer = openFocus.stayed(host);
+      openFocus = idle;
       const firstRow = savedRegion?.querySelector<HTMLElement>('.todo-row-button, .pad-name, [data-id][role="treeitem"]');
       const toRefocus = savedFocus?.isConnected ? savedFocus : firstRow ?? savedRegion;
 

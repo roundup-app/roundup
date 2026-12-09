@@ -138,8 +138,8 @@ it("u2580a_key_close_and_interrupted_slide_leave_no_stale_content", async () => 
       const button = document.querySelector('.shelf [data-todo] .todo-row-button');
       button.focus();
       button.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', bubbles: true, cancelable: true}));
-      // Interrupt before the pointer slide has completed, in the next browser frame.
-      await new Promise(resolve => requestAnimationFrame(resolve));
+      // Interrupt before the pointer slide has completed, once the Close control holds the keyboard (R9119a).
+      while (document.activeElement !== document.querySelector('.drawer .close')) await new Promise(resolve => requestAnimationFrame(resolve));
       document.querySelector('.drawer .close').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', bubbles: true}));
       return await new Promise(resolve => requestAnimationFrame(() => resolve({
         content: !!document.querySelector('.drawer > :not(.drawer-controls)'),
@@ -181,7 +181,8 @@ it("u2580a_key_close_and_interrupted_slide_leave_no_stale_content", async () => 
     }
 
     await settle();
-    expect(await activate('.shelf [data-todo] .todo-row-button', "Enter")).toMatchObject({ open: true, focus: true });
+    expect(await activate('.shelf [data-todo] .todo-row-button', "Enter")).toMatchObject({ open: true });
+    await browser("wait", "--fn", "document.querySelector('.drawer .close') === document.activeElement");
     await browser("wait", ".todo-detail");
     await evaluate(`(() => { document.querySelector('.drawer').dispatchEvent(new TransitionEvent('transitionend', {propertyName: 'transform'})); return true; })()`);
     expect(await evaluate("!!document.querySelector('.todo-detail')")).toBe(true);
@@ -191,7 +192,8 @@ it("u2580a_key_close_and_interrupted_slide_leave_no_stale_content", async () => 
       return await new Promise(resolve => requestAnimationFrame(() => resolve(!!document.querySelector('.todo-detail'))));
     })()`)).toBe(false); // U7638a: a Todo takes the main area and leaves it with no exit slide.
     // The returned trigger can reopen while the pointer exit is still in flight.
-    expect(await activate('.shelf [data-todo] .todo-row-button', "Enter")).toMatchObject({ open: true, content: true, focus: true });
+    expect(await activate('.shelf [data-todo] .todo-row-button', "Enter")).toMatchObject({ open: true, content: true });
+    await browser("wait", "--fn", "document.querySelector('.drawer .close') === document.activeElement");
     await browser("wait", ".todo-detail");
     await evaluate(`(() => { document.querySelector('.drawer').dispatchEvent(new TransitionEvent('transitionend', {propertyName: 'transform'})); return true; })()`);
     await settle();
