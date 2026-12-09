@@ -460,6 +460,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 
 | Code term | User label | Avoid |
 |---|---|---|
+| Card ask (`CardAsk`, `card_asks`: one of the user's asks that an Agent's moo card lists, with where it is and its proof; apart from an Ask) | same | — |
 | Ask (`ask::Ask`, `Asks`, `SendParams`, `PickParams`) | same | — |
 | Ask submission (`AskSubmission`, `submission`) | same | — |
 | Ask outcome (`AskOutcome`) | same | — |
