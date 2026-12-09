@@ -5,6 +5,7 @@
 use async_trait::async_trait;
 use contracts::links::{LinkSet, LinksEvent};
 use contracts::{Actor, EventData};
+use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -39,6 +40,42 @@ pub(crate) struct Links {
     read: Mutex<HashMap<String, (PathBuf, u64)>>,
 }
 
+/// TR8929c: the transcript and offset an Agent's last links read ended at, kept with the Agent so a
+/// restart reads only after it.
+#[derive(Serialize, Deserialize)]
+struct Cursor {
+    path: PathBuf,
+    offset: u64,
+}
+
+impl Cursor {
+    fn file(dir: &Path, id: &str) -> Option<PathBuf> {
+        id.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            .then(|| dir.join("agents").join(format!("{id}.links.json")))
+    }
+
+    fn load(dir: &Path, id: &str) -> Option<(PathBuf, u64)> {
+        let cursor: Self =
+            serde_json::from_slice(&std::fs::read(Self::file(dir, id)?).ok()?).ok()?;
+        Some((cursor.path, cursor.offset))
+    }
+
+    fn save(dir: &Path, id: &str, path: &Path, offset: u64) {
+        let (Some(file), Ok(value)) = (
+            Self::file(dir, id),
+            serde_json::to_value(Self {
+                path: path.to_owned(),
+                offset,
+            }),
+        ) else {
+            return;
+        };
+        // A cursor that cannot be written only costs the next restart a bounded read.
+        let _ = crate::launch_files::replace_file(&file, &value);
+    }
+}
+
 impl Links {
     pub(crate) fn get(&self, id: &str) -> LinkSet {
         self.sets
@@ -62,13 +99,19 @@ impl Links {
     }
 
     /// The turn text since this Agent's last stop, and the cursor moved past it.
-    fn turn_text(&self, id: &str, path: PathBuf) -> String {
+    fn turn_text(&self, dir: &Path, id: &str, path: PathBuf) -> String {
         let mut read = self.read.lock().unwrap_or_else(|e| e.into_inner());
-        let from = read
-            .get(id)
+        let known = match read.get(id) {
+            Some(known) => Some(known.clone()),
+            None => Cursor::load(dir, id),
+        };
+        let from = known
             .filter(|(known, _)| *known == path)
-            .map_or(0, |(_, offset)| *offset);
+            .map_or(0, |(_, offset)| offset);
         let (text, next) = claude_code::links::turn_text(&path, from);
+        if next != from {
+            Cursor::save(dir, id, &path, next);
+        }
         read.insert(id.to_owned(), (path, next));
         text
     }
@@ -156,9 +199,11 @@ impl Shared {
         tokio::spawn(async move {
             let reader = Arc::clone(&shared);
             let name = id.clone();
-            let Ok(text) =
-                tokio::task::spawn_blocking(move || reader.events.links.turn_text(&name, path))
-                    .await
+            let Ok(text) = tokio::task::spawn_blocking(move || {
+                let dir = reader.rail_view.data_dir.clone();
+                reader.events.links.turn_text(&dir, &name, path)
+            })
+            .await
             else {
                 return;
             };
@@ -203,6 +248,35 @@ impl Shared {
             &name,
             "its links stay as they were",
             cause,
+        );
+    }
+}
+
+#[cfg(test)]
+mod cursor_tests {
+    use super::*;
+
+    fn line(text: &str) -> String {
+        format!("{{\"message\":{{\"content\":\"{text}\"}}}}\n")
+    }
+
+    #[test]
+    fn tr8929c_a_restart_reads_links_text_only_after_the_stored_offset() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("agents")).unwrap();
+        let path = dir.path().join("record.jsonl");
+        std::fs::write(&path, line("one")).unwrap();
+        assert_eq!(
+            Links::default().turn_text(dir.path(), "00000001-aaaa", path.clone()),
+            "one\n"
+        );
+
+        let mut grown = std::fs::read(&path).unwrap();
+        grown.extend(line("two").bytes());
+        std::fs::write(&path, grown).unwrap();
+        assert_eq!(
+            Links::default().turn_text(dir.path(), "00000001-aaaa", path),
+            "two\n"
         );
     }
 }
