@@ -275,7 +275,6 @@ export const RailRowView = (props: {
   const level = createMemo(() => alertLevel(props.topology, props.row.node));
   const multiple = createMemo(() => props.multiple);
   const tabbable = createMemo(() => props.tabbable);
-  const rootDivider = createMemo(() => props.rootDivider ?? false);
   const pending = createMemo<"true" | undefined>(() => connected.rail.pendingOf(props.row.node.id) ? "true" : undefined);
 
   const queuedBadge = () => {
@@ -287,7 +286,7 @@ export const RailRowView = (props: {
   const reveal = createRowReveal(() => props.selected);
 
   const rowProps = () => ({
-    class: rootDivider() ? "rail-row row-wash rail-root-divider" : "rail-row row-wash", "data-id": props.row.node.id,
+    class: props.rootDivider ? "rail-row row-wash rail-root-divider" : "rail-row row-wash", "data-id": props.row.node.id,
     title: !props.editing ? cutName.title() : undefined,
     "data-multiple": multiple() ? "true" : undefined,
     "data-mode": isMode(props.row.node) ? "true" : undefined,
