@@ -599,10 +599,12 @@ impl Shared {
     /// A8473e, ATE1: the cause a failed resume's end record names: the ack timeout's evidence, else
     /// the step's.
     fn start_end_cause(&self, id: &str, err: &RpcError) -> String {
-        err.message.split_once(TIMEOUT_EVIDENCE).map_or_else(
-            || format!("{id}: resume rolled back: {}", err.message),
-            |(_, evidence)| evidence.to_owned(),
-        )
+        err.message
+            .split_once(ack_timeout::TIMEOUT_EVIDENCE)
+            .map_or_else(
+                || format!("{id}: resume rolled back: {}", err.message),
+                |(_, evidence)| evidence.to_owned(),
+            )
     }
 
     /// A8473e: the new Attempt of a resume that did not start ends with a record of its own;
