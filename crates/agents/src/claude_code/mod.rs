@@ -397,7 +397,7 @@ impl ClaudeCode {
     }
 
     /// DCL5: a Signal or title is activity, so it ends a stall the clock told.
-    fn unstall(&mut self) -> Option<Status> {
+    fn clear_stall(&mut self) -> Option<Status> {
         let stalled = self
             .status
             .as_ref()
@@ -745,12 +745,12 @@ impl ClaudeCode {
             }
             Observation::Signal(payload) => {
                 self.active_at = (self.clock)();
-                let ended = self.unstall();
+                let ended = self.clear_stall();
                 self.signal(&payload, &mut completion_changed).or(ended)
             }
             Observation::Title(title) => {
                 self.active_at = (self.clock)();
-                let ended = self.unstall();
+                let ended = self.clear_stall();
                 self.retitle(&title).or(ended)
             }
             Observation::Program(_) if self.waiting.is_some() => None,
