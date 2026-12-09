@@ -8,7 +8,7 @@ IC8900e: each `interval(`, `interval_at(`, `sleep(` and `sleep_until(` outside t
 | `crates/rupd/src/phone/mod.rs` | 2 s view, 500 ms recheck, while a phone is paired | not yet: `rail.changed` (#8881) |
 | `crates/rupd/src/ci.rs` | 500 ms while a CI step runs | not yet: the step's output change, repair 5 s |
 | `crates/rupd/src/main.rs` | 5 s sweep of the helper registry | none: a helper's death has no event |
-| `crates/rupd/src/idle_end.rs` | 15 s | none: the pass is the signal, it reads memory only |
+| `crates/rupd/src/idle_end.rs` | 15 s idle end; 5 s Resource push while an Agent works | AgentStatus working wakes the 5 s push; none for idle end (reads memory only) |
 | `crates/rupd/src/extensions/lease.rs` | 5 s | none: a lease expires by time |
 | `crates/rupd/src/machines.rs` | 60 s | none: a Machine's reachability has no event |
 | `crates/rupd/src/hot.rs` | 5 s read, 3 s sample | none: runs only while a profile is requested |

@@ -205,6 +205,42 @@ pub(crate) enum Orphan {
     PadHome(String),
 }
 
+/// RE9260: Worktree paths keyed by node id from a Rail snapshot.
+fn worktrees_of(
+    nodes: &[contracts::agent::RailNode],
+) -> std::collections::HashMap<String, std::path::PathBuf> {
+    nodes
+        .iter()
+        .filter_map(|node| {
+            let worktree = node.worktree()?;
+            Some((
+                node.base.id.clone(),
+                std::path::PathBuf::from(worktree.path),
+            ))
+        })
+        .collect()
+}
+
+/// RE9260: the subset of `running` whose Rail status is `working`.
+fn working_in(
+    running: &[(String, u32)],
+    nodes: &[contracts::agent::RailNode],
+) -> Vec<(String, u32)> {
+    let working: std::collections::HashSet<&str> = nodes
+        .iter()
+        .filter(|node| {
+            node.status()
+                .is_some_and(|status| status.kind == contracts::Kind::Working)
+        })
+        .map(|node| node.base.id.as_str())
+        .collect();
+    running
+        .iter()
+        .filter(|(id, _)| working.contains(id.as_str()))
+        .cloned()
+        .collect()
+}
+
 /// Every Todo Home, then every Todo owner in id order, then every Pad Home that names a node
 /// not on the Rail.
 pub(crate) fn orphans(
@@ -279,55 +315,78 @@ impl Daemon {
         Ok(())
     }
 
-    /// D8, RE9131: the Resource use of one running Agent, walking only its Worktree. The Rail is
-    /// read as the Daemon, so the call changes nothing and logs no Touch.
+    /// D8, RE9131, RE9260: the Resource use of one running Agent, reading only its process tree
+    /// and walking only its Worktree. The Rail is read as the Daemon, so the call changes nothing
+    /// and logs no Touch.
     async fn project_resources(
         &self,
         _conn: &mut Conn,
         params: contracts::agent::NodeId,
     ) -> Result<contracts::project::AgentResources, RpcError> {
+        let Some(pid) = self
+            .agents
+            .running_programs()
+            .into_iter()
+            .find_map(|(id, pid)| (id == params.id).then_some(pid))
+        else {
+            return Err(RpcError::not_found("a running Agent"));
+        };
+        let nodes = self.rail().await?;
+        let worktrees = worktrees_of(&nodes);
         let now = self
-            .sample_resources(resources::DiskRead::Walk(&params.id))
-            .await?;
-        self.resources.changed(&now);
-        now.agents
+            .resources
+            .sample(
+                &[(params.id.clone(), pid)],
+                &worktrees,
+                resources::DiskRead::Walk(&params.id),
+            )
+            .await;
+        let agent = now
+            .agents
             .into_iter()
             .find(|agent| agent.id == params.id)
-            .ok_or_else(|| RpcError::not_found("a running Agent"))
+            .ok_or_else(|| RpcError::not_found("a running Agent"))?;
+        self.resources.record(&agent);
+        Ok(agent)
     }
 
-    /// RE9023: sample, then push `agent.resourcesChanged` for each Agent whose numbers moved
-    /// since last seen. Runs only while an Agent's program is running.
+    /// RE9260: whether any running Agent currently has status `working`.
+    pub(crate) fn has_working_agent(&self) -> bool {
+        let running = self.agents.running_programs();
+        if running.is_empty() {
+            return false;
+        }
+        let Ok(nodes) = self.rail.tree() else {
+            return false;
+        };
+        !working_in(&running, &nodes).is_empty()
+    }
+
+    /// RE9023, RE9260: sample working Agents only, then push `agent.resourcesChanged` for each
+    /// whose numbers moved since last seen. Reads no process while every Agent is idle.
     pub(crate) async fn push_resource_changes(&self) {
-        if self.agents.running_programs().is_empty() {
+        let running = self.agents.running_programs();
+        if running.is_empty() {
             return;
         }
-        let Ok(now) = self.sample_resources(resources::DiskRead::AsWalked).await else {
+        let Ok(nodes) = self.rail().await else {
             return;
         };
+        let working = working_in(&running, &nodes);
+        if working.is_empty() {
+            return;
+        }
+        let worktrees = worktrees_of(&nodes);
+        let now = self
+            .resources
+            .sample(&working, &worktrees, resources::DiskRead::AsWalked)
+            .await;
         for id in self.resources.changed(&now) {
             self.bus.emit(
                 contracts::Actor::daemon(),
                 contracts::EventData::AgentResourcesChanged(contracts::agent::NodeId { id }),
             );
         }
-    }
-
-    async fn sample_resources(
-        &self,
-        disk: resources::DiskRead<'_>,
-    ) -> Result<resources::Resources, RpcError> {
-        let worktrees = self
-            .rail()
-            .await?
-            .into_iter()
-            .filter_map(|node| {
-                let worktree = node.worktree()?;
-                Some((node.base.id, std::path::PathBuf::from(worktree.path)))
-            })
-            .collect();
-        let running = self.agents.running_programs();
-        Ok(self.resources.sample(&running, &worktrees, disk).await)
     }
 
     async fn rail(&self) -> Result<Vec<contracts::agent::RailNode>, RpcError> {
