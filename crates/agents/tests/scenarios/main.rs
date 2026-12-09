@@ -12,6 +12,7 @@ mod a8473e;
 mod a8473g;
 mod c7684_repeat_scan;
 mod c7704_spots;
+mod card_asks;
 mod common;
 mod cp_call_paths;
 mod cr8718;

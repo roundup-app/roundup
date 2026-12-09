@@ -434,6 +434,7 @@ pub use handoff::note_ask;
 mod import_work;
 mod jobs;
 pub use jobs::{IDLE_END_AFTER, IdleWatch, JobStop, OpenJob};
+mod card_asks;
 mod clear;
 mod model_wiring;
 mod offshoot;
