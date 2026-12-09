@@ -770,15 +770,6 @@ fn deferred_digests_in(
 }
 
 impl Messages {
-    /// DTC2: the pending digests that wait for a Message to ride with, so that Message may be
-    /// sent without waiting for them.
-    pub async fn deferred_digests(&self) -> Result<HashSet<u32>, Error> {
-        let store = lock(&self.inner.store);
-        let pending = store.pending_all()?;
-        let payloads = store.payloads(&pending)?;
-        deferred_digests_in(&store, &pending, &payloads)
-    }
-
     /// B21, B22: accepts one change of the Subagent's entry. `subagent` is its stable Rail id,
     /// not its mutable display name. Waiting changes compact to the newest entry per id while
     /// retaining their weight. A stopped Door waits until a successful start; a removed Door's
@@ -794,26 +785,9 @@ impl Messages {
         pushes::push(&self.inner, meta, subagent, entry, waking).await
     }
 
-    /// B21: pushes every change `seen` finds between its told book and `from`. One comparison runs
-    /// at a time and returns only once its pushes are stored, so a caller that compares after
-    /// another's `changed` has taken a change waits for that change to be stored (DTC3: the digest
-    /// of the Job's last turn is stored before the Wake request that report fires is written).
-    pub async fn push_changes(
-        &self,
-        seen: &crate::digest::Seen,
-        from: &crate::digest::Sources<'_>,
-    ) {
-        let _one = self.inner.comparing.lock().await;
-        for push in seen.changed(from) {
-            // Messages owns waiting and retry weights; releasing Seen here would count a refusal
-            // again as a new change when the next comparison runs.
-            self.push_digest(&push.meta, push.subagent(), &push.entry, push.waking)
-                .await;
-        }
-    }
-
-    /// RC8901h: [`Messages::push_changes`] over a full [`crate::digest::DigestState`] (startup,
-    /// lag recovery and Wake fire).
+    /// B21, RC8901h: pushes every change `seen` finds between its told book and `state` (startup,
+    /// lag recovery and Wake fire). One comparison runs at a time and returns only once its pushes
+    /// are stored (DTC3).
     pub async fn push_changes_state(
         &self,
         seen: &crate::digest::Seen,
@@ -892,7 +866,8 @@ impl Messages {
 
     /// DTC2: `waiting_counts` without the quiet notes, which wait for a Message the Door takes
     /// and so cannot be waited on by the Message that settles a Workstream.
-    pub async fn waiting_counts_unquiet(&self) -> Result<HashMap<String, u32>, Error> {
+    #[cfg(test)]
+    pub(crate) async fn waiting_counts_unquiet(&self) -> Result<HashMap<String, u32>, Error> {
         waiting_counts(&self.inner, false).await
     }
 }

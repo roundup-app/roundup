@@ -177,16 +177,28 @@ pub(crate) async fn settle_doors(
             let ids: Vec<&str> = std::iter::once(door.id.as_str())
                 .chain(children.iter().map(|c| c.id.as_str()))
                 .collect();
-            if messages
-                .has_non_deferred_pending(&ids)
-                .await
-                .unwrap_or(false)
-            {
-                continue;
+            match messages.has_non_deferred_pending(&ids).await {
+                Ok(true) => continue,
+                Ok(false) => {}
+                Err(err) => {
+                    log::warn!(
+                        "settlement could not read pending Messages for {}: {err}",
+                        door.id
+                    );
+                    continue;
+                }
             }
         }
-        if messages.waiting_count_unquiet(&door.id).await.unwrap_or(0) > 0 {
-            continue;
+        match messages.waiting_count_unquiet(&door.id).await {
+            Ok(0) => {}
+            Ok(_) => continue,
+            Err(err) => {
+                log::warn!(
+                    "settlement could not read waiting count for {}: {err}",
+                    door.id
+                );
+                continue;
+            }
         }
         let last = children
             .iter()

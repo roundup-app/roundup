@@ -415,13 +415,13 @@ impl Seen {
     }
 
     /// RC8901h: full comparison over [`DigestState`] (startup and lag recovery).
-    pub fn changed_state(&self, state: &DigestState) -> Vec<Push> {
+    pub(crate) fn changed_state(&self, state: &DigestState) -> Vec<Push> {
         self.changed_view(state)
     }
 
     /// RC8901h: compare only `children` and farewell only `removed` `(door, child)` pairs, in O(1)
     /// per event, without scanning unrelated children or `door_told` keys.
-    pub fn changed_for(
+    pub(crate) fn changed_for(
         &self,
         state: &DigestState,
         children: &[&str],
