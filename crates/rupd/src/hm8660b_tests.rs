@@ -70,11 +70,11 @@ async fn hm8660b_a_hot_read_answers_while_a_write_is_held() {
     }
 
     let (locked, release) = std::sync::mpsc::channel::<()>();
-    let (held, ready) = std::sync::mpsc::channel::<()>();
+    let (blocked, ready) = std::sync::mpsc::channel::<()>();
     let writer = std::thread::spawn(move || {
         let db = rusqlite::Connection::open(path).unwrap();
         db.execute_batch("BEGIN IMMEDIATE").unwrap();
-        held.send(()).unwrap();
+        blocked.send(()).unwrap();
         let _ = release.recv_timeout(Duration::from_secs(5));
         db.execute_batch("COMMIT").unwrap();
     });
@@ -90,7 +90,7 @@ async fn hm8660b_a_hot_read_answers_while_a_write_is_held() {
             agent.request(method, params(method, &id)),
         )
         .await
-        .unwrap_or_else(|_| panic!("{method} waited on the held write"))
+        .unwrap_or_else(|_| panic!("{method} waited on the blocked write"))
         .ok();
     }
     let _ = locked.send(());

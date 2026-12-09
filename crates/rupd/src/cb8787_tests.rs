@@ -231,13 +231,13 @@ mod reads {
 
     /// HM8660: methods the `is_read` filter does not match and `GUARDED` leaves out, each with the
     /// `hm8660b_a_hot_read_answers_while_a_write_is_held` case that holds its 100 ms.
-    const HELD: &[(&str, &str)] = &[
+    const BLOCKED: &[(&str, &str)] = &[
         ("pad.delete", "pad.delete"),
         ("message.reconcileWork", "message.reconcileWork"),
         ("agent.printedCommands", "agent.printedCommands"),
     ];
 
-    /// The methods HM8660b holds, each of which must be in `GUARDED`, `EXEMPT` or `HELD`.
+    /// The methods HM8660b holds, each of which must be in `GUARDED`, `EXEMPT` or `BLOCKED`.
     const HM8660B: &[&str] = &[
         "rail.tree",
         "agent.signal",
@@ -287,19 +287,19 @@ mod reads {
             .filter(|name| {
                 !GUARDED.iter().any(|(guarded, _)| guarded == *name)
                     && !EXEMPT.iter().any(|(exempt, _)| exempt == *name)
-                    && !HELD.iter().any(|(held, _)| held == *name)
+                    && !BLOCKED.iter().any(|(blocked, _)| blocked == *name)
             })
             .collect();
         assert!(
             unlisted.is_empty(),
             "a hot read is in no list: {unlisted:?}"
         );
-        for (method, case) in HELD {
-            assert!(HM8660B.contains(method), "{method} is held but not hot");
+        for (method, case) in BLOCKED {
+            assert!(HM8660B.contains(method), "{method} is blocked but not hot");
             assert_eq!(method, case);
             assert!(
                 !GUARDED.iter().any(|(guarded, _)| guarded == method),
-                "{method} is held and guarded"
+                "{method} is blocked and guarded"
             );
         }
     }

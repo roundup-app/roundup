@@ -640,10 +640,10 @@ async fn flush_locked(inner: &Arc<Inner>) -> Option<i64> {
             slot.sent.pop_back();
             let newer = std::mem::replace(&mut slot.waiting, taken);
             for (id, entry, weight) in newer {
-                match slot.waiting.iter_mut().find(|(held, _, _)| *held == id) {
-                    Some(held) => {
-                        held.1 = entry;
-                        held.2 += weight;
+                match slot.waiting.iter_mut().find(|(queued, _, _)| *queued == id) {
+                    Some(queued) => {
+                        queued.1 = entry;
+                        queued.2 += weight;
                     }
                     None => slot.waiting.push((id, entry, weight)),
                 }
