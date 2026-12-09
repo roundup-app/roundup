@@ -1,0 +1,47 @@
+.agents/moo/hold/skills · From /tmp/roundup-agy/.agents/moo/hold
+› grasp: Build a walkthrough the user works through until they can pass a quiz on it. Use when the user needs to understand something deeply and be quizzed on it.
+  land: Build a stepped deck an audience works through until one thing of it stays with them. Use when the user needs an audience to come away holding one thing.
+  learn: Help the user understand something well enough to explain it. Use when the user needs to understand something and it is not yet clear what kind of understanding they need.
+  toy: Build a world the human drives until how a thing behaves is intuitive. Use when the user needs to hold how something behaves and reading has not made it intuitive.
+
+.agents/moo/hope/skills · From /tmp/roundup-agy/.agents/moo/hope
+  anchor: Rewrite a rule so anyone applies it the same way. Use when a stated rule or claim takes the reader's judgment to apply.
+  clarify: Turn words with two readings into one confirmed ask. Use when the user's words admit two readings that would build different things.
+  compose: Plan the skills an ask needs, invoke each as its condition arrives. Use when the ask has multiple aspects that different skills carry, or the user named multiple skills.
+  consult: Bring how named experts would think about the question. Use when the user wants expert thinking on a tradeoff, choice, or stuck problem — not a verdict.
+  deepen: Hold an ask to the bar a top professional in its field would set — a deeper ask, never a bigger one. Use when an ask is clear but nothing yet names the sources, methods, target, or outside check the work will meet.
+  dig: Gain an insight into a subject by building a way to work it and using that on the real problem. Use when the work needs an understanding of the subject that no source in reach holds — answers keep coming without a why, or the problem stays hard in the form it is written in.
+  dissolve: Find a design that keeps both sides of a trade-off. Use when a trade-off is taken as forced — getting one thing is said to mean giving up another.
+  draft: Build the thing the user can't specify, choices surfaced. Use when the user needs something to react to before they can choose.
+  elicit: Draw out what the user holds but can't say. Use when the user knows something they cannot yet express.
+  explain: Show one settled thing so the user holds it. Use when the user does not hold something already settled.
+  freeze: Freeze the state the work reads into one snapshot. Use when the work depends on the current state of a service, database, queue, third party, or live logs, or reads a repo tree that moves while the work runs.
+  full: Run the full hope pipeline — intent, shape, target, freeze as needed — then execute
+  intent: Turn a rough ask into a clear work order. Use when the ask is rough, unspoken, or double-readable — before planning or building.
+  interrogate: Make the user defend a proposal they committed to. Use when a proposal is committed but its decisions are undefended.
+  inversion: Find the route to guaranteed failure, negate it. Use when a goal keeps not being reached head-on.
+  judge: One committed verdict on something that exists, cited. Use when something exists and a claim about it needs a verdict.
+  readback: Have a fresh reader restate what the agent wrote, and fix the text where the restatement goes wrong. Use when the agent wrote text that a reader who never saw the chat will act on — an order for another agent, a work order, a memory, a Pad.
+  reduce: Re-derive something written into the shortest version that still covers everything. Use when something already written should get shorter and nothing it covers can be lost.
+  reframe: Restate a problem off the framing it arrived in. Use when a framing came by default, not by choice — every option inside it loses, or an ask names a step or an artifact and leaves the outcome it serves unnamed.
+  router: Spawn agents and verify their output — route work, never do it. Use when the work splits into pieces agents can carry and the session should route and check, not execute.
+  shape: Decide the technical path once the ask is clear. Use when the WHAT is confirmed but more than one way to build it remains — architecture, technology, design.
+  shift: Restate the problem in a distant domain's terms. Use when a problem circles inside its own vocabulary.
+  target: Define how unsupervised work is judged before it runs. Use when work will run without a human watching, optimizing toward something.
+  widen: Assemble cases from context, induce the widest sound rule. Use when a real case shows a class no rule yet decides, or a rule decides only the cases it came from.
+
+.agents/moo/hunch/skills · From /tmp/roundup-agy/.agents/moo/hunch
+  brief: Brief finished work so whoever decides on it knows in ten seconds what it does, how big it is and where it lands. Use when someone must decide on work they did not watch being made.
+  complain: Surfaces what the agent would change and kept to itself — a decision it would make differently, effort it saw wasted, a better route to the goal, a fact the user lacks, friction in the tools, permissions, setup or docs the work ran on, the cheap always-on signal that would have shown...
+  dream: Check this project's memory notes against the repo, fix the ones that went false, and tidy the index, as one git commit you can revert. Checks only notes that are new or name a changed file; pass `all` to check every note. Costs one Sonnet call per 15 notes, plus one.
+  fly: Fly one thought to its destination across concurrent agents, on whatever the project and harness already have. Lands only when the user has accounted for every detail, never on an agent's say-so.
+  pin: Pins the settled card facts a task depends on, word for word, and the link of the draft the user approved into the prompt for another agent. Use when writing the prompt or order for another agent, a Claude Code subagent (the Agent tool) or a roundup agent_spawn order.
+  smooth: Count what slowed the agents down in this project, from their transcripts, the commits the person reverted and their review comments, over the last day, week or month (default day), and leave one fix for the friction that recurred most, on a smooth/<date> branch you keep or drop. Run i...
+  statechart: Model a flow that moves between states in TLA+, check the rules its reader agrees to with the everystate model checker over every order of events, and chart it in the reader's words with the shortest path to each rule that breaks. Use when a flow, protocol, retry loop or state mach...
+
+.agents/moo/sound/skills · From /tmp/roundup-agy/.agents/moo/sound
+  find: Use when you or the user are about to pick a tool, library, framework, CLI or app for a need, before naming one from memory, or when asked to find one.
+  prime: Use in a repo that has sound taste rules installed (a `.claude/sound/` directory), before writing or editing code — at the start of a coding task, and again when the work reaches a surface it was not planned to touch.
+  review: Use when reviewing a staged diff or a commit range for soundness against the project's taste rules, or sweeping a path's tests or comments against them, including a pre-commit pass, an explicit "sound review", or a request to prune or audit tests or comments.
+  setup: Use when installing or refreshing sound taste rules in a project — an explicit "sound setup", starting work in a repo with no .claude/sound/, or a taste-not-defined nudge. Also use to re-run after a stack change (new framework, new package in a monorepo).
+  stack: Find a tool for each step this project still does by hand, and write the picks into CLAUDE.md under `## Tools` for you to review in the diff.

@@ -5,26 +5,33 @@
     clippy::indexing_slicing
 )]
 use agents::claude_code::plugins;
+use agents::plugins::PLUGINS;
 
 #[test]
 fn q11_materializes_complete_pinned_plugins_offline() {
     let data = tempfile::tempdir().unwrap();
     let bundle = plugins::materialize(data.path()).unwrap();
-    for (path, name, version) in bundle
-        .directories()
-        .iter()
-        .zip([("hope", "14.2.0"), ("hunch", "0.38.0"), ("hold", "3.2.0")])
-        .map(|(path, (name, version))| (path, name, version))
-    {
-        let manifest: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(path.join(".claude-plugin/plugin.json")).unwrap(),
-        )
-        .unwrap();
-        assert_eq!(manifest["name"], name);
-        assert_eq!(manifest["version"], version);
+    for (path, &(name, version)) in bundle.directories().iter().zip(&PLUGINS) {
+        for rel in [
+            ".claude-plugin/plugin.json",
+            ".antigravity-plugin/plugin.json",
+        ] {
+            let manifest: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(path.join(rel)).unwrap()).unwrap();
+            assert_eq!(manifest["name"], name, "{rel}");
+            assert_eq!(manifest["version"], version, "{rel}");
+        }
     }
     assert!(bundle.directories()[0].join("hooks/judge.sh").is_file());
     assert!(bundle.directories()[1].join("hooks/index.tsx").is_file());
+    assert!(bundle.directories()[0].join("hooks.json").is_file());
+    assert!(bundle.directories()[1].join("hooks.json").is_file());
+    assert!(bundle.directories()[2].join("rules/AGENTS.md").is_file());
+    assert!(
+        bundle.directories()[3]
+            .join("skills/prime/SKILL.md")
+            .is_file()
+    );
 }
 
 #[tokio::test]
@@ -43,7 +50,7 @@ async fn q11_real_claude_loads_packaged_hook_dependencies() {
         .get_args()
         .map(|arg| arg.to_str().unwrap())
         .collect();
-    assert_eq!(args.len(), 6);
+    assert_eq!(args.len(), bundle.directories().len() * 2);
     for (pair, directory) in args.as_chunks::<2>().0.iter().zip(bundle.directories()) {
         assert_eq!(pair[0], "--plugin-dir");
         assert_eq!(pair[1], directory.to_str().unwrap());
@@ -64,7 +71,7 @@ fn q11_every_asset_matches_pinned_provenance_and_source_bytes() {
     let bundle = plugins::materialize(data.path()).unwrap();
     let root = bundle.directories()[0].parent().unwrap();
     let inventory = include_str!("../assets/plugins/inventory.tsv");
-    let mut counts = [0; 3];
+    let mut counts = [0; 4];
     for row in inventory.lines().skip(1) {
         let columns: Vec<_> = row.split('\t').collect();
         let path = root.join(columns[0]);
@@ -79,14 +86,14 @@ fn q11_every_asset_matches_pinned_provenance_and_source_bytes() {
             std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
             u32::from_str_radix(columns[1], 8).unwrap()
         );
-        for (index, name) in ["hope/", "hunch/", "hold/"].iter().enumerate() {
+        for (index, name) in ["hope/", "hunch/", "hold/", "sound/"].iter().enumerate() {
             if columns[0].starts_with(name) {
                 counts[index] += 1;
             }
         }
     }
-    assert_eq!(counts, [131, 58, 8]);
-    assert_eq!(inventory.lines().count(), 199);
+    assert_eq!(counts, [150, 74, 10, 311]);
+    assert_eq!(inventory.lines().count(), 547);
 }
 
 #[test]
