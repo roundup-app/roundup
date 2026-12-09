@@ -3,7 +3,8 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::indexing_slicing
+    clippy::indexing_slicing,
+    clippy::disallowed_methods // a test reads its own HOME and PATH
 )]
 
 #[path = "support/rupd_harness.rs"]
