@@ -78,7 +78,8 @@ impl Shared {
     /// OC8788d: Agent `id`'s transcript changed; send its printed commands when they differ from
     /// the last list sent. The read starts where the last one ended.
     pub(super) fn publish_printed(&self, id: &str, path: &std::path::Path) {
-        if let Ok(Some((commands, read_at))) = self.rail_view.launcher.printed_changed_at(path) {
+        if let Ok(Some((commands, read_at))) = self.rail_view.launcher.printed_changed_at(id, path)
+        {
             self.bus.emit(
                 Actor::daemon(),
                 EventData::AgentPrintedCommands(Box::new(contracts::agent::PrintedCommandsEvent {

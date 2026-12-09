@@ -212,7 +212,7 @@ fn tr8929d_a_thousand_appended_lines_equal_a_fresh_full_read() {
         f.append(n, &reply(line as u64 + 2, &text));
         if line % 4 == 0 {
             f.overview(n);
-            f.launcher.printed_changed_at(&f.path(n)).unwrap();
+            f.launcher.printed_changed_at(&id(n), &f.path(n)).unwrap();
         }
     }
     let fresh = fixture_over(&f);
@@ -251,7 +251,11 @@ fn tr8929e_a_copy_carries_the_time_of_its_read() {
     let secs = |at: SystemTime| at.duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
     let sent = f.launcher.read_overview(&f.cwd, &id(1)).unwrap();
     assert_eq!(sent.read_at, Some(secs(overview)));
-    let (_, told) = f.launcher.printed_changed_at(&f.path(1)).unwrap().unwrap();
+    let (_, told) = f
+        .launcher
+        .printed_changed_at(&id(1), &f.path(1))
+        .unwrap()
+        .unwrap();
     assert_eq!(told, Some(secs(printed)));
 }
 
