@@ -302,7 +302,7 @@ impl Agents {
         role: Role,
         kind: NodeKind,
     ) -> Result<RailNode, RpcError> {
-        let size = terminal::window(cols.unwrap_or(80), rows.unwrap_or(24))?;
+        let size = self.terminal_size(cols, rows)?;
         models::check_engine(engine.as_deref())?;
         models::check_permissions(&ctx.actor, permission_mode)?;
         let _lifecycle = self.shared.door_lifecycle.read().await;
@@ -357,13 +357,7 @@ impl Agents {
                 )?;
             }
             return self
-                .resume_saved(
-                    ctx,
-                    id,
-                    START_DOOR_ACK_BOUND,
-                    permission_mode,
-                    (size.cols, size.rows),
-                )
+                .resume_saved(ctx, id, START_DOOR_ACK_BOUND, permission_mode, size)
                 .await;
         }
         // LP8753a: a program the core lists live for this node is its run; none starts beside it.
@@ -429,7 +423,7 @@ impl Agents {
                     origin: Origin::Fresh,
                     attach: Attach::Now,
                     permission: permission_mode.into(),
-                    size: (size.cols, size.rows),
+                    size,
                     branch: None,
                     prompt: None,
                 },

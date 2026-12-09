@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::Launcher;
+use super::overview_cache::epoch_secs;
 use rpc::RpcError;
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -106,6 +107,9 @@ pub(super) struct PrintedCache {
     parsed: AtomicUsize,
 }
 
+/// A printed-command list with the second it was read.
+type ReadList = (Vec<String>, Option<u64>);
+
 impl Seen {
     /// TR8929c: where the Agent keeps what its last read left, so a restart parses only after it.
     fn path(dir: &Path, id: &str) -> Option<PathBuf> {
@@ -204,16 +208,17 @@ impl PrintedCache {
             .and_then(|seen| seen.read_at)
     }
 
-    /// OC8788d: the list when it differs from the last one this returned, else none.
+    /// OC8788d: the list, and the time of its read, when it differs from the last one this
+    /// returned, else none.
     fn changed(
         &self,
         stored: Option<(&Path, &str)>,
         path: &Path,
-    ) -> Result<Option<Vec<String>>, RpcError> {
+    ) -> Result<Option<ReadList>, RpcError> {
         self.advance(stored, path, |seen| {
             (seen.told != seen.commands).then(|| {
                 seen.told = seen.commands.clone();
-                seen.commands.clone()
+                (seen.commands.clone(), seen.read_at.map(epoch_secs))
             })
         })
     }
@@ -239,6 +244,20 @@ impl Launcher {
             .read(dir.as_deref().map(|dir| (dir, id)), &path)
     }
 
+    /// TR8929e: as `printed_commands`, with the time of the read, in seconds since the Unix epoch.
+    pub fn printed_commands_read(
+        &self,
+        cwd: &Path,
+        id: &str,
+    ) -> Result<(Vec<String>, Option<u64>), RpcError> {
+        let dir = self.rup_dir();
+        let path = self.printed.path_of(self, cwd, id)?;
+        let commands = self
+            .printed
+            .read(dir.as_deref().map(|dir| (dir, id)), &path)?;
+        Ok((commands, self.printed.read_at(&path).map(epoch_secs)))
+    }
+
     /// The commands of the record at `path`, read on from where the last read of it ended.
     pub fn printed_commands_at(&self, path: &Path) -> Result<Vec<String>, RpcError> {
         self.printed.read(None, path)
@@ -251,11 +270,7 @@ impl Launcher {
 
     /// OC8788d: the commands of the record at `path` when they differ from the last list this
     /// returned for it, else none. The read's offset is kept with Agent `id`.
-    pub fn printed_changed_at(
-        &self,
-        id: &str,
-        path: &Path,
-    ) -> Result<Option<Vec<String>>, RpcError> {
+    pub fn printed_changed_at(&self, id: &str, path: &Path) -> Result<Option<ReadList>, RpcError> {
         let dir = self.rup_dir();
         self.printed
             .changed(dir.as_deref().map(|dir| (dir, id)), path)
@@ -352,7 +367,7 @@ mod tests {
         let cache = PrintedCache::default();
         std::fs::write(&path, record("```sh\none\n```")).unwrap();
         assert_eq!(
-            cache.changed(None, &path).unwrap(),
+            cache.changed(None, &path).unwrap().map(|(list, _)| list),
             Some(vec!["one".to_owned()])
         );
         assert_eq!(cache.changed(None, &path).unwrap(), None);
@@ -365,7 +380,7 @@ mod tests {
         grown.extend(record("```sh\ntwo\n```"));
         std::fs::write(&path, grown).unwrap();
         assert_eq!(
-            cache.changed(None, &path).unwrap(),
+            cache.changed(None, &path).unwrap().map(|(list, _)| list),
             Some(vec!["one".to_owned(), "two".to_owned()])
         );
     }

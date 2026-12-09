@@ -14,6 +14,12 @@ use serde_json::Value;
 use std::sync::Arc;
 
 use super::Launcher;
+
+/// TR8929e: a read time as the contract carries it, in seconds since the Unix epoch.
+pub(super) fn epoch_secs(time: SystemTime) -> u64 {
+    time.duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
 use super::conversation::at;
 use super::conversation::{context_limit, context_parts, measured_parts, merge_cards};
 
@@ -106,6 +112,7 @@ impl Fold {
                 .zip(self.measured.clone())
                 .and_then(|(used, parts)| context_parts(used, parts)),
             card: (card != ConversationCard::default()).then_some(card),
+            read_at: None,
         }
     }
 }
@@ -317,7 +324,10 @@ impl Launcher {
                 if let (true, Some(dir)) = (parsed > 0, dir.as_deref()) {
                     Stored::save(dir, id, &entry);
                 }
-                entry.overview = Some(entry.fold.overview(id));
+                entry.overview = Some(ConversationOverview {
+                    read_at: entry.read_at.map(epoch_secs),
+                    ..entry.fold.overview(id)
+                });
             }
             _ => {
                 entry.reset();

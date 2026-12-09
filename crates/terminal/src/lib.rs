@@ -35,7 +35,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 use tokio::sync::mpsc::{Sender as InputSender, error::TrySendError};
@@ -222,6 +222,9 @@ struct Shared {
     /// PS5: whether `ESC ] 7501 ; ? ST` gets its reply. Off until the daemon reads the records (#5229): a
     /// program that sees the reply stops moving its title, which the Daemon's interrupt ack reads.
     answer_status_query: AtomicBool,
+    /// TS9271: the App's most recent `terminal.resize` dimensions for this Project, packed as
+    /// `(cols << 16) | rows`; `0` until the App resizes a Terminal.
+    last_size: AtomicU32,
 }
 
 impl Shared {
@@ -339,6 +342,7 @@ impl Terminals {
                 scheme: Mutex::new(None),
                 status: broadcast::channel(EVENT_BACKLOG).0,
                 answer_status_query: AtomicBool::new(false),
+                last_size: AtomicU32::new(0),
             }),
             integration_dir: dir.join("shell-integration"),
             next: AtomicU64::new(1),
@@ -510,6 +514,24 @@ impl Terminals {
     /// Tell a running Terminal its window is now `cols` x `rows`. `NOT_FOUND` as for [`Terminals::write`].
     pub async fn resize(&self, id: &str, cols: u16, rows: u16) -> Result<(), RpcError> {
         Ok(self.resize_in(id, cols, rows).await?)
+    }
+
+    /// TS9271: remember `size` as the App's most recent `terminal.resize` for this Project.
+    pub fn remember_size(&self, size: Size) {
+        let packed = (u32::from(size.cols) << 16) | u32::from(size.rows);
+        self.shared.last_size.store(packed, Ordering::Relaxed);
+    }
+
+    /// TS9271: the App's most recent `terminal.resize` for this Project, or `None` before any.
+    pub fn last_size(&self) -> Option<Size> {
+        let packed = self.shared.last_size.load(Ordering::Relaxed);
+        if packed == 0 {
+            return None;
+        }
+        Some(Size {
+            cols: (packed >> 16) as u16,
+            rows: packed as u16,
+        })
     }
 
     async fn resize_in(&self, id: &str, cols: u16, rows: u16) -> Result<(), Error> {
@@ -914,7 +936,7 @@ fn parse_terminal_number(id: &str) -> Result<u64, Error> {
 }
 
 /// A validated Terminal size.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Size {
     pub cols: u16,
     pub rows: u16,

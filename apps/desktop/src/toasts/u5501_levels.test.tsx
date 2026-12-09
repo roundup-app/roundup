@@ -12,14 +12,14 @@ it("u5501_levels_override_only_their_channels", async () => {
   const { app, sounds, setFront, connected } = await mountToasts([
     agent("all", "working", "busy", { alert_level: "all" }),
     agent("quiet", "working", "busy", { alert_level: "quiet" }),
-    agent("default", "working", "busy"),
+    agent("default", "blocked", "busy"),
   ], { front: false });
 
   app.emit(status("all", "idle"));
   app.emit(status("quiet", "needs-you"));
   app.emit(status("default", "idle"));
   await vi.advanceTimersByTimeAsync(0);
-  expect(app.stateAlerts).toEqual([{ agent: "all", title: "all", body: "Idle", alert: true, sound: true }]);
+  expect(app.stateAlerts).toEqual([{ agent: "all", title: "all", body: "Done", alert: true, sound: true }]);
   expect(sounds).toEqual([]);
   app.emit(status("all", "done"));
   await vi.advanceTimersByTimeAsync(4999);

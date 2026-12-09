@@ -7,6 +7,14 @@ impl Agents {
     /// U7889a: what Agent `id` printed as shell commands, read from its conversation record; none
     /// while it has no saved conversation.
     pub(super) fn printed_commands(&self, id: &str) -> Result<Vec<String>, RpcError> {
+        self.printed_commands_read(id).map(|(commands, _)| commands)
+    }
+
+    /// TR8929e: as `printed_commands`, with the time of the read behind them.
+    pub(super) fn printed_commands_read(
+        &self,
+        id: &str,
+    ) -> Result<(Vec<String>, Option<u64>), RpcError> {
         let saved = self
             .shared
             .rail()
@@ -14,8 +22,8 @@ impl Agents {
         match saved {
             Some((conversation, cwd)) => self
                 .launcher
-                .printed_commands(std::path::Path::new(&cwd), &conversation),
-            None => Ok(Vec::new()),
+                .printed_commands_read(std::path::Path::new(&cwd), &conversation),
+            None => Ok((Vec::new(), None)),
         }
     }
 
@@ -51,7 +59,13 @@ impl Agents {
                     .unwrap_or_else(|| self.project_dir().to_string_lossy().into_owned());
                 let shell = self.shared.shell.clone();
                 let opened = terminals
-                    .spawn_shell_owned(&cwd, &shell, &id, BTreeMap::new(), (80, 24))
+                    .spawn_shell_owned(
+                        &cwd,
+                        &shell,
+                        &id,
+                        BTreeMap::new(),
+                        self.default_terminal_size(),
+                    )
                     .await?;
                 opened.id
             }
@@ -70,12 +84,14 @@ impl Shared {
     /// OC8788d: Agent `id`'s transcript changed; send its printed commands when they differ from
     /// the last list sent. The read starts where the last one ended.
     pub(super) fn publish_printed(&self, id: &str, path: &std::path::Path) {
-        if let Ok(Some(commands)) = self.rail_view.launcher.printed_changed_at(id, path) {
+        if let Ok(Some((commands, read_at))) = self.rail_view.launcher.printed_changed_at(id, path)
+        {
             self.bus.emit(
                 Actor::daemon(),
                 EventData::AgentPrintedCommands(Box::new(contracts::agent::PrintedCommandsEvent {
                     id: id.to_owned(),
                     commands,
+                    read_at,
                 })),
             );
         }

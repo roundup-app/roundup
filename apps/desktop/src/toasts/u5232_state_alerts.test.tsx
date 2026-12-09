@@ -27,7 +27,7 @@ describe("u5232 each choice follows the state", () => {
   it("u5232a_routine_progress_raises_nothing_by_default", async () => {
     const { app, sounds } = await mountToasts(tree(), { front: false });
 
-    for (const kind of ["working", "blocked", "done"] as const) app.emit(status("a", kind));
+    for (const kind of ["working", "blocked"] as const) app.emit(status("a", kind));
     await settle();
 
     expect(app.stateAlerts).toEqual([]);

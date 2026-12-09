@@ -31,7 +31,7 @@ it("u5232a_defaults_equal_todays_behaviour", () => {
   const { stateAlerts } = appSettings();
 
   expect(Object.entries(stateAlerts).flatMap(([state, row]) => Object.entries(row).filter(([, on]) => on).map(([choice]) => `${state} ${choice}`)).sort())
-    .toEqual(["error sound", "needs-you alert", "needs-you badge", "needs-you sound"]);
+    .toEqual(["done alert", "error sound", "needs-you alert", "needs-you badge", "needs-you sound"]);
 });
 
 it("u5232b_the_group_lists_five_states_with_three_switches", async () => {
@@ -70,7 +70,7 @@ it("u5232b_an_invalid_field_falls_back_alone", () => {
 
   const { stateAlerts } = appSettings();
 
-  expect(stateAlerts.done).toEqual({ alert: false, sound: true, badge: false });
+  expect(stateAlerts.done).toEqual({ alert: true, sound: true, badge: false });
   expect(stateAlerts.working).toEqual({ alert: false, sound: false, badge: false });
   expect(stateAlerts["needs-you"]).toEqual({ alert: true, sound: true, badge: true });
 });
@@ -101,7 +101,7 @@ it("u7259_a_fresh_app_has_dock_badge_off_for_error_and_alert_on_for_needs_you", 
   expect(on("Error Dock badge")).toBe("false");
   expect(on("Needs you Dock badge")).toBe("true");
   expect(on("Needs you Alert")).toBe("true");
-  expect(on("Done Alert")).toBe("false");
+  expect(on("Done Alert")).toBe("true");
 });
 
 it("u7259_an_agent_entering_error_leaves_the_badge_and_turning_the_switch_on_counts_it", async () => {

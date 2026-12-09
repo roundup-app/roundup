@@ -212,8 +212,8 @@ impl Agents {
         if ctx.actor.kind == contracts::ActorKind::Agent {
             return Err(RpcError::forbidden("only the user reads printed commands"));
         }
-        self.printed_commands(&p.id)
-            .map(|commands| contracts::agent::PrintedCommands { commands })
+        self.printed_commands_read(&p.id)
+            .map(|(commands, read_at)| contracts::agent::PrintedCommands { commands, read_at })
     }
 
     async fn agent_run_printed(

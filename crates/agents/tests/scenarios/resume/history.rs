@@ -43,8 +43,16 @@ async fn a2681a_closed_node_has_identity_without_history_path() {
         .iter()
         .find(|n| n["id"] == node.id)
         .unwrap();
+    let mut overview = node["overview"].clone();
+    assert!(
+        overview
+            .as_object_mut()
+            .unwrap()
+            .remove("read_at")
+            .is_some()
+    );
     assert_eq!(
-        node["overview"],
+        overview,
         json!({"program": "Claude Code", "id": CONVERSATION, "name": "A conversation"})
     );
     assert!(!tree.to_string().contains(path.to_str().unwrap()));

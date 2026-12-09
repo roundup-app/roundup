@@ -36,6 +36,10 @@ impl Terminals {
     }
 
     pub(super) async fn kill_in(&self, id: &str) -> Result<(), Error> {
+        self.kill_within(id, KILL_WAIT).await
+    }
+
+    async fn kill_within(&self, id: &str, wait: Duration) -> Result<(), Error> {
         let handle = self.running(id)?;
         // X9: a program that has ended is gone, whether or not its exit has been reported yet.
         if *handle.ended.borrow() {
@@ -61,11 +65,29 @@ impl Terminals {
             }
         }
         let mut ended = handle.ended.clone();
-        tokio::time::timeout(KILL_WAIT, ended.wait_for(|ended| *ended))
-            .await
-            .map_err(|_| Error::internal("the program did not stop"))?
-            .map_err(Error::internal)?;
-        Ok(())
+        match tokio::time::timeout(wait, ended.wait_for(|ended| *ended)).await {
+            Ok(result) => {
+                result.map_err(Error::internal)?;
+                Ok(())
+            }
+            Err(_) => {
+                // TK9257: a program still flooding must not keep its feed from yielding.
+                self.shared.mark_stopping(number, false);
+                Err(Error::internal("the program did not stop"))
+            }
+        }
+    }
+
+    /// TK9257: `kill` with a shortened wait.
+    #[cfg(feature = "test-support")]
+    pub async fn kill_within_for_test(&self, id: &str, wait: Duration) -> Result<(), RpcError> {
+        Ok(self.kill_within(id, wait).await?)
+    }
+
+    /// TK9257: whether the Terminal's feed is marked stopping.
+    #[cfg(feature = "test-support")]
+    pub fn is_stopping_for_test(&self, id: &str) -> bool {
+        parse_terminal_number(id).is_ok_and(|number| self.shared.is_stopping(number))
     }
 
     /// Whether Terminal `id`'s program has ended, which can be before the Terminal is exited: a
