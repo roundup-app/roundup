@@ -6,7 +6,8 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use agents::claude_code::{steer_bytes, write_submitted};
+use agents::claude_code::steer_bytes;
+use agents::claude_code::submit::write_submitted;
 use contracts::terminal::SpawnParams;
 use rpc::Bus;
 use terminal::Terminals;
