@@ -28,7 +28,7 @@ import { createTokenLists } from "./tokenLists";
 import { KeyChip } from "../keys/KeyChip";
 import { askGuess } from "../state/askGuess";
 import { createSuggestions } from "./suggest";
-import { createModeList, watchAsks } from "./modeAsks";
+import { createModeList, watchPanelAsks } from "./modeAsks";
 import { Mentions } from "../ui/Mentions";
 import { KindGlyph } from "../ink/KindGlyph";
 import { errorCause, shownKind } from "../ink/FailureLine";
@@ -228,7 +228,7 @@ export const AskBar = () => {
   };
 
   watchPlaced(connected, { close, open });
-  watchAsks(connected.panels.asking, { open, text, setText, current, drafts, field: () => field, setCaret });
+  watchPanelAsks(connected.panels, { open, text, setText, current, drafts, field: () => field, setCaret });
 
   registerKeys({ kind: "app" }, [{
     action: CHORDS["ask.open"],

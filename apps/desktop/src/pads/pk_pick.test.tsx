@@ -1,0 +1,227 @@
+import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { mountAskBar, input, press } from "../ask/askFixture";
+import { ConnectedProjectContext } from "../state/connectedProject";
+import { ToastHost } from "../testing/toastHost";
+import PadRichEditor from "./PadRichEditor";
+import type { PadEditorHandle } from "./PadRichEditor";
+import type { MermaidApi } from "./mermaidBlock";
+import { bundledRenderers, useRenderers } from "./visualKinds";
+import { readPick } from "./pickBlock";
+
+Range.prototype.getClientRects ??= () => document.body.getClientRects();
+
+Range.prototype.getBoundingClientRect ??= () => new DOMRect();
+
+const fake: MermaidApi = {
+  initialize: () => {},
+  parse: async () => {},
+  render: async (_id, text) => ({ svg: `<svg data-source="${text.length}"><text>drawn</text></svg>` }),
+};
+
+beforeEach(() => {
+  useRenderers({ ...bundledRenderers, mermaid: async () => fake });
+});
+
+afterEach(() => {
+  cleanup();
+  useRenderers(bundledRenderers);
+});
+
+
+const option = (caption: string, content: string) => `--- ${caption}\n${content}\n`;
+
+const flow = "````mermaid\ngraph TD\nA-->B\n````";
+
+const table = "| a | b |\n|---|---|\n| 1 | 2 |";
+
+const code = "````ts\nconst x = 1;\n````";
+
+const block = (agent: string | null, ...options: string[]) => `\`\`\`\`\`pick\n${agent ? `agent: ${agent}\n` : ""}${options.join("")}\`\`\`\`\`\n`;
+
+const three = (agent: string | null = "docs") => block(agent, option("Flow", flow), option("Grid", table), option("Plain", code));
+
+const mountPad = async (source: string) => {
+  const mounted = await mountAskBar();
+  const writes = { change: 0, text: 0 };
+  let editor: PadEditorHandle | undefined;
+
+  render(() => <ToastHost><ConnectedProjectContext value={mounted.connected}>
+    <PadRichEditor item="pad" label="Body" text={`before\n\n${source}\nafter\n`} readonly={false} autofocus={false} onChange={() => { writes.change++; }} onText={() => { writes.text++; }} onBlur={() => {}} onReady={(ready) => { editor = ready; }} />
+  </ConnectedProjectContext></ToastHost>);
+  await waitFor(() => expect(editor).toBeDefined());
+
+  if (!editor) throw new Error("no editor");
+  await waitFor(() => expect(document.querySelector(".visual-pick")).not.toBeNull());
+
+  return { ...mounted, writes, editor, source: `before\n\n${source}\nafter\n` };
+};
+
+const options = () => [...document.querySelectorAll<HTMLElement>(".pick-option")];
+
+const at = (index: number) => {
+  const found = options()[index];
+
+  if (!found) throw new Error(`no option ${index}`);
+
+  return found;
+};
+
+const sent = (app: { calls: { method: string; params: unknown }[] }) => app.calls.filter((call) => call.method === "ask.send").map((call) => call.params);
+
+it("pk1_a_pick_block_draws_its_options_in_order_with_letters_and_captions", async () => {
+  await mountPad(three());
+
+  expect(options().map((each) => [each.querySelector(".pick-letter")?.textContent, each.querySelector(".pick-caption")?.textContent])).toEqual([["A", "Flow"], ["B", "Grid"], ["C", "Plain"]]);
+  await waitFor(() => expect(options()[0]?.querySelector("svg")).not.toBeNull());
+  expect(options()[1]?.querySelector("table.pick-table td")).not.toBeNull();
+  expect(options()[2]?.querySelector("pre")).not.toBeNull();
+  expect(document.querySelector("[role=tablist]")).toBeNull();
+});
+
+it("pk1_a_block_outside_2_to_6_options_shows_source_and_one_error", async () => {
+  await mountPad(block("docs", option("Only", code)));
+
+  expect(document.querySelectorAll(".visual-pick .visual-error")).toHaveLength(1);
+  expect(document.querySelector(".pick-option")).toBeNull();
+  expect(readPick("--- x\n")).toEqual({ error: expect.stringContaining("holds 1") });
+  expect(readPick("--- a\nplain words\n--- b\n" + code)).toEqual({ error: expect.stringContaining("option A") });
+  expect(readPick("--- \n" + code + "\n--- b\n" + code)).toEqual({ error: expect.stringContaining("option A has no caption") });
+  expect(readPick(["a", "b", "c", "d", "e", "f", "g"].map((caption) => option(caption, code)).join(""))).toEqual({ error: expect.stringContaining("7") });
+});
+
+it("pk1_agent_text_in_a_caption_runs_nothing", async () => {
+  await mountPad(block("docs", option("<img src=x onerror=window.hit=1>", code), option("<script>window.hit=1</script>", code)));
+
+  expect(document.querySelectorAll(".pick-caption")).toHaveLength(2);
+  expect(document.querySelector(".visual-pick img, .visual-pick script")).toBeNull();
+  expect("hit" in window).toBe(false);
+});
+
+it("pk1_selecting_writes_nothing_and_the_source_stays_byte_exact", async () => {
+  const { writes, editor, source } = await mountPad(three());
+  const before = editor.getText();
+
+  fireEvent.click(at(1));
+  fireEvent.click(at(1));
+  fireEvent.keyDown(at(1), { key: "Escape" });
+
+  expect(writes).toEqual({ change: 0, text: 0 });
+  expect(editor.getText()).toBe(before);
+  expect(before).toBe(source);
+});
+
+it("pk2_a_click_selects_one_option_and_a_second_click_picks_it", async () => {
+  await mountPad(three());
+  fireEvent.click(at(2));
+
+  expect(options().map((each) => each.getAttribute("aria-pressed"))).toEqual(["false", "false", "true"]);
+  fireEvent.click(at(0));
+  expect(options().map((each) => each.getAttribute("aria-pressed"))).toEqual(["true", "false", "false"]);
+  expect(document.querySelector(".is-picked")).toBeNull();
+  fireEvent.click(at(0));
+  expect(options()[0]?.classList.contains("is-picked")).toBe(true);
+});
+
+it("pk2_enter_on_the_selected_option_picks_it", async () => {
+  await mountPad(three());
+  fireEvent.keyDown(at(1), { key: "Enter" });
+  expect(options()[1]?.getAttribute("aria-pressed")).toBe("true");
+  expect(document.querySelector(".is-picked")).toBeNull();
+  fireEvent.keyDown(at(1), { key: "Enter" });
+  expect(options()[1]?.classList.contains("is-picked")).toBe(true);
+});
+
+it("pk2_selecting_leaves_every_other_element_where_it_was", async () => {
+  await mountPad(three());
+  const row = at(0).parentElement ?? document.body;
+  const before = [...row.children];
+  const around = [...(row.closest(".visual-block")?.parentElement?.children ?? [])];
+
+  fireEvent.click(at(2));
+
+  expect([...row.children]).toEqual(before);
+  expect([...(row.closest(".visual-block")?.parentElement?.children ?? [])]).toEqual(around);
+});
+
+it("pk2_esc_clears_the_selection", async () => {
+  await mountPad(three());
+  fireEvent.click(at(1));
+  fireEvent.keyDown(at(1), { key: "Escape" });
+  expect(options().every((each) => each.getAttribute("aria-pressed") === "false")).toBe(true);
+
+  fireEvent.click(at(1));
+  fireEvent.pointerDown(document.body);
+  expect(options().every((each) => each.getAttribute("aria-pressed") === "false")).toBe(true);
+});
+
+it("pk2_the_options_are_buttons_with_a_pressed_state", async () => {
+  await mountPad(three());
+  const buttons = options();
+
+  expect(buttons.every((each) => each.getAttribute("role") === "button" && each.tabIndex === 0 && each.hasAttribute("aria-pressed"))).toBe(true);
+  at(0).focus();
+  fireEvent.keyDown(at(0), { key: "ArrowRight" });
+  expect(document.activeElement).toBe(buttons[1]);
+});
+
+it("pk3_a_pick_opens_the_ask_bar_filled_with_the_agent_and_the_letter", async () => {
+  await mountPad(three());
+  fireEvent.click(at(2));
+  fireEvent.click(at(2));
+
+  await waitFor(() => expect(input()?.value).toBe("@docs picked C: "));
+  expect(document.activeElement).toBe(input());
+  expect(input()?.selectionStart).toBe("@docs picked C: ".length);
+});
+
+it("pk3_a_pick_sends_nothing_until_enter", async () => {
+  const { app } = await mountPad(three());
+
+  fireEvent.click(at(1));
+  fireEvent.click(at(1));
+  await waitFor(() => expect(input()?.value).toBe("@docs picked B: "));
+  fireEvent.click(at(0));
+  fireEvent.click(at(0));
+  await waitFor(() => expect(input()?.value).toBe("@docs picked A: "));
+  expect(sent(app)).toEqual([]);
+});
+
+it("pk3_enter_sends_one_ask_with_the_pick_and_the_words", async () => {
+  const { app } = await mountPad(three());
+
+  app.handlers["ask.send"] = () => ({ id: "a1", text: "", at: 0n, parts: [] });
+  fireEvent.click(at(2));
+  fireEvent.click(at(2));
+  await waitFor(() => expect(input()?.value).toBe("@docs picked C: "));
+  fireEvent.input(input() ?? document.body, { target: { value: "@docs picked C: shorter" } });
+  press("Enter");
+
+  await waitFor(() => expect(sent(app)).toHaveLength(1));
+  expect(sent(app)[0]).toMatchObject({ text: "@docs picked C: shorter" });
+});
+
+it("pk3_a_block_with_no_agent_line_fills_the_letter_alone", async () => {
+  await mountPad(three(null));
+  fireEvent.click(at(0));
+  fireEvent.click(at(0));
+  await waitFor(() => expect(input()?.value).toBe("picked A: "));
+});
+
+it("pk5_a_changed_block_shows_the_new_options_with_no_selection", async () => {
+  const mounted = await mountPad(three());
+
+  fireEvent.click(at(1));
+  mounted.editor.setText(`before\n\n${block("docs", option("New A", code), option("New B", code))}\nafter\n`);
+  await waitFor(() => expect(options().map((each) => each.querySelector(".pick-caption")?.textContent)).toEqual(["New A", "New B"]));
+  expect(options().every((each) => each.getAttribute("aria-pressed") === "false")).toBe(true);
+});
+
+it("pk6_a_pick_block_raises_no_toast_alert_or_badge", async () => {
+  await mountPad(three());
+  fireEvent.click(at(1));
+  fireEvent.click(at(1));
+  await waitFor(() => expect(input()?.value).toBe("@docs picked B: "));
+
+  expect(document.querySelector("[role=alert]:not([data-ui-sdk-announcer]), [data-toast], .toast, [data-unseen]")).toBeNull();
+});

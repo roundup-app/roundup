@@ -17,7 +17,7 @@ export const createModeList = (connected: { app: Pick<AppSeam, "rpc">; rail: { n
 type Selection = { start: number; end: number; direction: "none" };
 
 /** EP20: a panel's ask button puts `prefix` at the start of the bar's text, keeping a draft, and the caret after it. */
-export const watchAsks = (asking: Accessor<{ mode: string; item: string } | null>, bar: {
+const watchAsks = (asking: Accessor<{ mode: string; item: string } | null>, bar: {
   open: () => void;
   text: () => string;
   setText: (value: string) => void;
@@ -49,3 +49,40 @@ export const watchAsks = (asking: Accessor<{ mode: string; item: string } | null
     }
   });
 });
+
+/** PK3: a pick puts its text in the bar and the caret after it; an earlier pick's text is replaced, the user's own words stay after it. */
+const watchFills = (filling: Accessor<{ text: string } | null>, bar: {
+  open: () => void;
+  text: () => string;
+  setText: (value: string) => void;
+  field: () => HTMLTextAreaElement | undefined;
+  setCaret: (at: number) => void;
+}): void => {
+  let last = "";
+
+  createEffect(filling, request => {
+    if (!request) return;
+    const kept = last !== "" && bar.text().startsWith(last) ? bar.text().slice(last.length) : bar.text();
+
+    last = request.text;
+    bar.open();
+    bar.setText(request.text + kept);
+
+    queueMicrotask(() => {
+      flush();
+      const field = bar.field();
+
+      if (field?.isConnected) {
+        field.focus({ preventScroll: true });
+        field.setSelectionRange(request.text.length, request.text.length);
+        bar.setCaret(request.text.length);
+      }
+    });
+  });
+};
+
+/** EP20, PK3: what a panel's ask button or a Pad's pick puts in the Ask bar. */
+export const watchPanelAsks = (panels: { asking: Accessor<{ mode: string; item: string } | null>; filling: Accessor<{ text: string } | null> }, bar: Parameters<typeof watchAsks>[1]): void => {
+  watchAsks(panels.asking, bar);
+  watchFills(panels.filling, bar);
+};

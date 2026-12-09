@@ -1,0 +1,93 @@
+/* PK1, PK2: small multiples. The row's height is its cells'; a selected cell grows by transform, which moves nothing else. */
+.visual-pick .pick-row {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--space-3);
+}
+
+.pick-option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  overflow: hidden;
+  background: var(--ground);
+  border: var(--hairline-width) solid var(--hairline);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  transform-origin: 50% 0;
+  transition: transform var(--duration-instant) var(--easing-out), border-color var(--duration-instant) var(--easing-out);
+}
+
+.pick-option:first-child {
+  transform-origin: 0 0;
+}
+
+.pick-option:last-child {
+  transform-origin: 100% 0;
+}
+
+.pick-option.is-selected {
+  z-index: 1;
+  border-color: var(--accent);
+  transform: scale(1.25);
+}
+
+.pick-option.is-picked {
+  background: var(--selected);
+}
+
+.pick-option:focus-visible {
+  border-color: var(--text);
+}
+
+.pick-letter {
+  color: var(--accent);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.pick-caption {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-small);
+}
+
+.pick-content {
+  min-width: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pick-content .visual-block {
+  margin: 0;
+}
+
+.pick-content .visual-drawing-frame {
+  height: var(--pad-chart-height);
+}
+
+.pick-content pre,
+.pick-table {
+  font-size: var(--text-small);
+}
+
+.pick-table {
+  border-collapse: collapse;
+}
+
+.pick-table :is(th, td) {
+  padding: var(--space-1) var(--space-2);
+  border: var(--hairline-width) solid var(--hairline);
+  text-align: left;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pick-option {
+    transition-duration: var(--duration-reduced);
+  }
+}
