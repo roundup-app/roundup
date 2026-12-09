@@ -17,7 +17,7 @@ file. What it does comes from the environment, so one script serves every scenar
                            Message, which reaches the inbox or the Terminal by how soon the Channel is found, is never held
   FAKE_CLAUDE_CHILD_PROCESS / FAKE_CLAUDE_DOOR_PROCESS
                            JSON argv (H21): started as a child of this process, with the environment of the `--settings`
-                           file added, by a run with no `--tools` in its argv / with it; a process below `claude`
+                           file added, by a run whose settings do not / do allow `mcp__roundup__agent_spawn` (a Door); a process below `claude`
   FAKE_CLAUDE_NO_TRANSCRIPT  set: SessionStart saves no transcript, as for a session Claude Code ends before its first prompt
   FAKE_CLAUDE_HELD_START   a file path (A32): created when HOLD_START blocks before SessionStart
   FAKE_CLAUDE_LAUNCH_LOG   a file path (A36, A37): each start appends one JSON line {"argv", "env"}: the arguments it was
@@ -381,9 +381,11 @@ if "FAKE_CLAUDE_LAUNCH_LOG" in os.environ:
 if "FAKE_CLAUDE_RUN" in os.environ:
     run_commands()
 stray = [subprocess.Popen(["sh", os.environ["FAKE_CLAUDE_STRAY"]])] if "FAKE_CLAUDE_STRAY" in os.environ else []
-process = os.environ.get("FAKE_CLAUDE_DOOR_PROCESS" if "--tools" in sys.argv else "FAKE_CLAUDE_CHILD_PROCESS")
+settings = json.load(open(flag("--settings"))) if "--settings" in sys.argv else {}
+is_door = "mcp__roundup__agent_spawn" in settings.get("permissions", {}).get("allow", [])
+process = os.environ.get("FAKE_CLAUDE_DOOR_PROCESS" if is_door else "FAKE_CLAUDE_CHILD_PROCESS")
 if process:
-    settings_env = json.load(open(flag("--settings"))).get("env", {})
+    settings_env = settings.get("env", {})
     stray.append(subprocess.Popen(json.loads(process), env={**os.environ, **settings_env}))
 if "FAKE_CLAUDE_MCP_STRAY" in os.environ:
     stray.append(play_mcp_stray(os.environ["FAKE_CLAUDE_MCP_STRAY"]))

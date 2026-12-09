@@ -285,12 +285,12 @@ async fn a36_each_role_runs_on_its_project_pair() {
     let launches = run.launches_after(2);
     let door_launch = launches
         .iter()
-        .find(|l| l["argv"].to_string().contains("--tools"))
+        .find(|l| argv_has(l, "--model", "opus"))
         .unwrap();
     assert!(argv_has(door_launch, "--model", "opus") && argv_has(door_launch, "--effort", "high"));
     let rest: Vec<&Value> = launches
         .iter()
-        .filter(|l| !l["argv"].to_string().contains("--tools"))
+        .filter(|l| !argv_has(l, "--model", "opus"))
         .collect();
     assert!(
         rest.iter()
