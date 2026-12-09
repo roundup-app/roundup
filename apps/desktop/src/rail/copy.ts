@@ -21,6 +21,7 @@ const adoptRefusals = new Map([
 
 export const copy = {
   opening: "Opening…",
+  asksHand: "✋",
   openAsks: (count: number) => `${count} open ${count === 1 ? "ask" : "asks"}`,
   blocked: sharedCopy.blocked,
   retrying: sharedCopy.retrying,

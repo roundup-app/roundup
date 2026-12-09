@@ -21,5 +21,5 @@ export const AsksHand = (props: { node: RailNode; topology: RailTopology }) => {
     else drawer.open(() => <AsksDrawer id={props.node.id} />, activationSource(event), { kind, project: project.path });
   };
 
-  return <Show when={count()}>{shown => <button type="button" class="asks-hand" data-no-drag="" data-count={shown()} aria-label={copy.openAsks(shown())} onClick={toggle}><span aria-hidden="true">✋</span> {shown()}</button>}</Show>;
+  return <Show when={count()}>{shown => <button type="button" class="asks-hand" data-no-drag="" data-count={shown()} aria-label={copy.openAsks(shown())} onClick={toggle}><span aria-hidden="true">{copy.asksHand}</span> {shown()}</button>}</Show>;
 };
