@@ -271,7 +271,7 @@ impl Daemon {
     /// and keep its remote refs fresh.
     pub fn keep_spares(&self) {
         let agents = Arc::clone(&self.agents);
-        agents.keep_fresh();
+        agents.refresh_on_open();
         tokio::spawn(async move { agents.keep_spares().await });
     }
 
