@@ -68,6 +68,7 @@ mod open;
 mod output;
 mod owner_told;
 mod phone;
+mod card_asks;
 mod pr_checks;
 mod program_status;
 mod queue;

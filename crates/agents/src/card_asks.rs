@@ -63,6 +63,11 @@ fn numbers(text: &str) -> Vec<u32> {
     found
 }
 
+/// The numbers of the Project's repository that `ask`'s `where` names.
+pub(crate) fn named(ask: &CardAsk) -> Vec<u32> {
+    ask.where_.as_deref().map(numbers).unwrap_or_default()
+}
+
 /// A8666b: `ask`'s state: done with a non-empty proof, or when it names numbers and every one read `true` (done).
 pub(crate) fn state(
     ask: &CardAsk,
@@ -72,7 +77,7 @@ pub(crate) fn state(
     if ask.proof.as_deref().is_some_and(|proof| !proof.is_empty()) {
         return Done;
     }
-    let named = ask.where_.as_deref().map(numbers).unwrap_or_default();
+    let named = named(ask);
     if !named.is_empty() && named.iter().all(|n| reads.get(n) == Some(&true)) {
         Done
     } else {

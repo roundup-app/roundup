@@ -42,6 +42,8 @@ pub struct Rail {
     tree_capacity: std::cell::Cell<usize>,
     /// A8666b: whether each number a Card ask names has finished, as last read; empty until the first read.
     reads: std::collections::BTreeMap<u32, bool>,
+    /// A8666b: woken when a row's Card ask list changes, for the Daemon's one timer to read at once.
+    card_changed: std::sync::Arc<tokio::sync::Notify>,
 }
 
 pub(super) struct ClosedPreparation {
@@ -73,6 +75,7 @@ impl Rail {
             db,
             tree_capacity: Default::default(),
             reads: Default::default(),
+            card_changed: Default::default(),
         })
     }
 
