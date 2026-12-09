@@ -10,6 +10,8 @@ import { railCommand } from "../rail/railCommands";
 import { isMode } from "../rail/layout";
 import { isYolo } from "../state/doorNode";
 import { useConnectedProject } from "../state/connectedProject";
+import { railAge } from "../shelf/Age";
+import { useDisplayNow } from "../state/clock";
 import { copy } from "./copy";
 
 /** U7191i: a stopped Agent's saved conversation id, with Copy, Fork and Restart, in the Pane's top inset. */
@@ -19,20 +21,23 @@ export const StoppedBar = (props: { selected: () => RailNode | null }) => {
   /** A stopped Agent whose saved conversation the Daemon names. */
   const stopped = createMemo(() => {
     const node = props.selected();
-    const id = node?.kind === "agent" ? node.overview?.id : undefined;
+    const overview = node?.kind === "agent" ? node.overview : undefined;
 
-    return node && id !== undefined && rail.exitOf(node) !== null ? { node, id } : null;
+    return node && overview !== undefined && rail.exitOf(node) !== null ? { node, id: overview.id, readAt: overview.read_at } : null;
   });
 
-  return <Show when={stopped()}>{(s) => <Bar node={s().node} id={s().id} />}</Show>;
+  return <Show when={stopped()}>{(s) => <Bar node={s().node} id={s().id} readAt={s().readAt} />}</Show>;
 };
 
-const Bar = (props: { node: RailNode; id: string }) => {
+const Bar = (props: { node: RailNode; id: string; readAt: number | undefined }) => {
   const { app, rail } = useConnectedProject();
   const failed = (message: string, item?: string) => { rail.commandFailure.show(message, item ?? null, "pane"); };
 
   const { restart } = createAgentRestart(app, rail, failed);
   const mode = createModeRestart(app, rail, () => {});
+  // TR8929e: the overview copy names how old its read is.
+  const now = useDisplayNow(() => true);
+  const idTip = () => props.readAt === undefined ? props.id : `${props.id} · ${copy.readAgo(railAge(props.readAt * 1000, now()))}`;
 
   /** One `agent.offshoot`; the new row, placed after this one, is selected once the Daemon answers. */
   const fork = async () => {
@@ -48,7 +53,7 @@ const Bar = (props: { node: RailNode; id: string }) => {
 
   return (
     <div class="stopped-bar" role="group" aria-label={copy.conversationBar}>
-      <Tip kind="changing" text={props.id}>
+      <Tip kind="changing" text={idTip()}>
         {(trigger) => <span {...trigger()} class="stopped-bar-id">{copy.conversationId(props.id)}</span>}
       </Tip>
       <CopyButton data-button="quiet" app={app} text={props.id} identity={props.node.id} onFailure={error => { failed(clipboardFailure("copy", error), props.node.id); }}>{copy.copy}</CopyButton>

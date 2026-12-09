@@ -27,6 +27,7 @@ fn a2681a_contract_omits_unavailable_parts() {
             intent: Some("Keep intent".into()),
             ..Default::default()
         }),
+        read_at: None,
     };
     assert_eq!(
         serde_json::to_value(overview).unwrap(),
@@ -49,6 +50,7 @@ fn a2681d_contract_omits_absent_parts() {
             tokens: 4,
         }]),
         card: None,
+        read_at: None,
     };
     assert_eq!(
         serde_json::to_value(&overview).unwrap()["context_parts"],

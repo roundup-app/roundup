@@ -11,6 +11,8 @@ mod call_paths;
 pub use call_paths::*;
 mod owned;
 pub use owned::*;
+mod printed;
+pub use printed::{PrintedCommands, PrintedCommandsEvent};
 mod changed;
 pub use changed::*;
 mod comparison;
@@ -455,6 +457,10 @@ pub struct ConversationOverview {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = ConversationCard)]
     pub card: Option<ConversationCard>,
+    /// TR8929e: when, in seconds since the Unix epoch, the Daemon read the transcript this copy comes from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = specta_typescript::Number)]
+    pub read_at: Option<u64>,
 }
 
 /// A2681d: one measured part of the context.
@@ -663,19 +669,6 @@ pub struct RunParams {
     #[serde(default)]
     #[specta(optional, type = String)]
     pub cwd: Option<String>,
-}
-
-/// U7889a: the shell commands an Agent printed, in the order it printed them, each once.
-#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
-pub struct PrintedCommands {
-    pub commands: Vec<String>,
-}
-
-/// OC8788e: the printed commands of one Agent, sent when the list changes.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
-pub struct PrintedCommandsEvent {
-    pub id: String,
-    pub commands: Vec<String>,
 }
 
 /// U7889c: run one of `id`'s printed commands in a shell the Agent owns.

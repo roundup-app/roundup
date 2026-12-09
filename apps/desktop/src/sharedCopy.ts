@@ -181,6 +181,7 @@ export const copy = {
   assign: word.assign,
   assignTodo: word.assign,
   overview: "Overview",
+  readAgo: (age: string) => `Read ${age} ago`,
   rail: "Rail",
   doneCount: " done",
   foldLabel: (count: number, fold: "internal" | "idle") => `${count}${fold === "internal" ? " internal" : " idle"}`,

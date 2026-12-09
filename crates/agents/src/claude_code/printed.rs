@@ -4,6 +4,7 @@
 use serde_json::Value;
 
 use super::Launcher;
+use super::overview_cache::epoch_secs;
 use rpc::RpcError;
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -166,12 +167,13 @@ impl PrintedCache {
             .and_then(|seen| seen.read_at)
     }
 
-    /// OC8788d: the list when it differs from the last one this returned, else none.
-    fn changed(&self, path: &Path) -> Result<Option<Vec<String>>, RpcError> {
+    /// OC8788d: the list, and the time of its read, when it differs from the last one this
+    /// returned, else none.
+    fn changed(&self, path: &Path) -> Result<Option<(Vec<String>, Option<u64>)>, RpcError> {
         self.advance(path, |seen| {
             (seen.told != seen.commands).then(|| {
                 seen.told = seen.commands.clone();
-                seen.commands.clone()
+                (seen.commands.clone(), seen.read_at.map(epoch_secs))
             })
         })
     }
@@ -194,6 +196,17 @@ impl Launcher {
         self.printed.read(&self.printed.path_of(self, cwd, id)?)
     }
 
+    /// TR8929e: as `printed_commands`, with the time of the read, in seconds since the Unix epoch.
+    pub fn printed_commands_read(
+        &self,
+        cwd: &Path,
+        id: &str,
+    ) -> Result<(Vec<String>, Option<u64>), RpcError> {
+        let path = self.printed.path_of(self, cwd, id)?;
+        let commands = self.printed.read(&path)?;
+        Ok((commands, self.printed.read_at(&path).map(epoch_secs)))
+    }
+
     /// The commands of the record at `path`, read on from where the last read of it ended.
     pub fn printed_commands_at(&self, path: &Path) -> Result<Vec<String>, RpcError> {
         self.printed.read(path)
@@ -206,7 +219,10 @@ impl Launcher {
 
     /// OC8788d: the commands of the record at `path` when they differ from the last list this
     /// returned for it, else none.
-    pub fn printed_changed_at(&self, path: &Path) -> Result<Option<Vec<String>>, RpcError> {
+    pub fn printed_changed_at(
+        &self,
+        path: &Path,
+    ) -> Result<Option<(Vec<String>, Option<u64>)>, RpcError> {
         self.printed.changed(path)
     }
 }
@@ -280,7 +296,10 @@ mod tests {
         let path = dir.path().join("record.jsonl");
         let cache = PrintedCache::default();
         std::fs::write(&path, record("```sh\none\n```")).unwrap();
-        assert_eq!(cache.changed(&path).unwrap(), Some(vec!["one".to_owned()]));
+        assert_eq!(
+            cache.changed(&path).unwrap().map(|(list, _)| list),
+            Some(vec!["one".to_owned()])
+        );
         assert_eq!(cache.changed(&path).unwrap(), None);
 
         let mut grown = std::fs::read(&path).unwrap();
@@ -291,7 +310,7 @@ mod tests {
         grown.extend(record("```sh\ntwo\n```"));
         std::fs::write(&path, grown).unwrap();
         assert_eq!(
-            cache.changed(&path).unwrap(),
+            cache.changed(&path).unwrap().map(|(list, _)| list),
             Some(vec!["one".to_owned(), "two".to_owned()])
         );
     }

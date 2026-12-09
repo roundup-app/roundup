@@ -2,4 +2,6 @@
 /**  U7889a: the shell commands an Agent printed, in the order it printed them, each once. */
 export type PrintedCommands = {
 	commands: string[],
+	/**  TR8929e: when, in seconds since the Unix epoch, the Daemon read the record behind `commands`. */
+	read_at?: number,
 };
