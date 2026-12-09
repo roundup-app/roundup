@@ -19,7 +19,7 @@
   transform-origin: 50% 0;
 }
 
-.pick-option:hover {
+.pick-option:is(:hover, :focus-visible) {
   background: var(--hover);
 }
 
@@ -39,10 +39,6 @@
 
 .pick-option.is-selected :is(.pick-letter, .pick-caption) {
   color: var(--accent);
-}
-
-.pick-option:focus-visible {
-  outline: var(--hairline-width) solid var(--text);
 }
 
 .pick-letter {
