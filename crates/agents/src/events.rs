@@ -540,6 +540,7 @@ impl Shared {
                     run.submit_steer();
                 }
             }
+            Effect::AckLaunchPrompt => self.ack_launch_prompt(rail, run, id)?,
             Effect::ShowOnRail => {
                 if let Some(rail) = rail
                     && rail.set_visibility(

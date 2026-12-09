@@ -40,6 +40,17 @@ impl Adapter {
         }
     }
 
+    /// AY10: a fresh fold for a program launched with an opening prompt already on its argv.
+    pub(crate) fn starting_prompted(
+        self,
+        clock: impl Fn() -> i64 + Send + 'static,
+    ) -> (Box<dyn crate::AgentAdapter + Send>, crate::View) {
+        match self {
+            Self::Agy => agy::starting_prompted(clock),
+            other => other.starting(clock),
+        }
+    }
+
     /// AY2: whether the vendor fires no start Signal for a resume, so the launch itself is the
     /// ack A22 waits for.
     pub(crate) fn acks_resume_at_launch(self) -> bool {
@@ -49,6 +60,11 @@ impl Adapter {
     /// OA4: whether the launch carries the opening prompt, so no first Steer is owed.
     pub(crate) fn delivers_prompt(self) -> bool {
         self != Self::ClaudeCode
+    }
+
+    /// B51, B3563c, AY9: whether this Engine has a Claude-style inbox socket.
+    pub(crate) fn has_inbox(self) -> bool {
+        self == Self::ClaudeCode
     }
 }
 
