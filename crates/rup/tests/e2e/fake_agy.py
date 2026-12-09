@@ -27,7 +27,15 @@ if log:
         with open(os.path.join(workspace, ".agents", "hooks.json")) as file:
             hooks = json.load(file)
     except (ValueError, IndexError, OSError):
+        workspace = None
         hooks = None
+    plugins = None
+    if workspace:
+        try:
+            with open(os.path.join(workspace, ".agents", "plugins.json")) as file:
+                plugins = json.load(file)
+        except OSError:
+            plugins = None
     names = ("ROUNDUP_AGENT_ID", "PATH")
     with open(log, "a") as out:
         out.write(
@@ -36,6 +44,7 @@ if log:
                     "argv": argv,
                     "env": {name: os.environ.get(name) for name in names},
                     "hooks": hooks,
+                    "plugins": plugins,
                 }
             )
             + "\n"

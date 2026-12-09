@@ -313,7 +313,9 @@ impl Daemon {
                     && let Some(phone) = self.phone.get()
                 {
                     let size: contracts::terminal::ResizeParams = rpc::params(params)?;
+                    let remembered = terminal::window(size.cols, size.rows)?;
                     phone.app_resized(&size.id, size.cols, size.rows).await?;
+                    self.terminals.remember_size(remembered);
                     return rpc::reply(&());
                 }
             }
@@ -698,5 +700,81 @@ mod tests {
             );
         }
         assert_eq!(input.0.lock().as_slice(), &[b"x".to_vec(), b"x".to_vec()]);
+    }
+
+    #[tokio::test]
+    async fn ts9271_app_resize_remembered_with_phone_active() {
+        let dir = tempfile::tempdir().unwrap();
+        let (daemon, _watchers) = Daemon::open(dir.path()).unwrap();
+        let _ = daemon.phone();
+        let spawned = daemon
+            .terminals
+            .spawn(contracts::terminal::SpawnParams {
+                cwd: dir.path().to_string_lossy().into_owned(),
+                command: Some(vec!["sh".into(), "-c".into(), "sleep 30".into()]),
+                env: Default::default(),
+                unset: Vec::new(),
+                cols: 80,
+                rows: 24,
+                machine: None,
+            })
+            .await
+            .unwrap();
+        let (events, _) = mpsc::unbounded_channel();
+        let mut conn = Conn {
+            attested: false,
+            settings_granted: false,
+            actor: Actor::user(),
+            peer: None,
+            events,
+            output: None,
+        };
+        let ok = daemon
+            .dispatch_parsed(
+                &mut conn,
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "terminal.resize",
+                    "params": {"id": spawned.id, "cols": 153, "rows": 46}
+                }),
+                None,
+            )
+            .await
+            .unwrap()
+            .into_value()
+            .unwrap();
+        assert!(ok.get("result").is_some(), "{ok}");
+        assert_eq!(
+            daemon.terminals.last_size(),
+            Some(terminal::Size {
+                cols: 153,
+                rows: 46
+            })
+        );
+        let invalid = daemon
+            .dispatch_parsed(
+                &mut conn,
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "terminal.resize",
+                    "params": {"id": spawned.id, "cols": 0, "rows": 46}
+                }),
+                None,
+            )
+            .await
+            .unwrap()
+            .into_value()
+            .unwrap();
+        assert_eq!(invalid["error"]["code"], code::INVALID_PARAMS);
+        assert_eq!(
+            daemon.terminals.last_size(),
+            Some(terminal::Size {
+                cols: 153,
+                rows: 46
+            })
+        );
+        daemon.terminals.kill(&spawned.id).await.unwrap();
     }
 }

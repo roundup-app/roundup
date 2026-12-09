@@ -332,7 +332,7 @@ impl Agents {
                 ));
             }
         }
-        let size = terminal::window(params.cols.unwrap_or(80), params.rows.unwrap_or(24))?;
+        let size = self.terminal_size(params.cols, params.rows)?;
         models::check_engine(params.engine.as_deref())?;
         models::check_permissions(&ctx.actor, params.permission_mode)?;
         if let Some(settings) = &params.launch.settings {
@@ -370,7 +370,7 @@ impl Agents {
                 "{parent} is an Agent: only an Agent's own start nests under it"
             )));
         }
-        Ok((size.cols, size.rows))
+        Ok(size)
     }
 
     /// LC4, LC7: only an Agent's own start is lean, so only it names a scout or extras.
@@ -481,7 +481,7 @@ impl Agents {
             cols,
             rows,
         } = params;
-        let size = terminal::window(cols.unwrap_or(80), rows.unwrap_or(24))?;
+        let size = self.terminal_size(cols, rows)?;
         if command.is_empty() {
             return Err(RpcError::new(
                 code::INVALID_PARAMS,
@@ -517,8 +517,8 @@ impl Agents {
                     command: Some(command),
                     env: BTreeMap::new(),
                     unset: Vec::new(),
-                    cols: size.cols,
-                    rows: size.rows,
+                    cols: size.0,
+                    rows: size.1,
                     machine: None,
                 },
                 &id,
@@ -537,7 +537,7 @@ impl Agents {
             cols,
             rows,
         } = params;
-        let size = terminal::window(cols.unwrap_or(80), rows.unwrap_or(24))?;
+        let size = self.terminal_size(cols, rows)?;
         let (owner, cwd) = match workstream {
             Some(workstream) => {
                 self.shared
@@ -555,13 +555,7 @@ impl Agents {
         let spawned = self
             .shared
             .terminals
-            .spawn_shell_owned(
-                &cwd,
-                &shell,
-                &owner,
-                BTreeMap::new(),
-                (size.cols, size.rows),
-            )
+            .spawn_shell_owned(&cwd, &shell, &owner, BTreeMap::new(), size)
             .await?;
         Ok(Opened {
             terminal_id: spawned.id,

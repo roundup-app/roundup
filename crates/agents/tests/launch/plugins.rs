@@ -24,12 +24,8 @@ async fn q11_each_launch_loads_all_three_pinned_plugins() {
                 .filter(|pair| pair[0] == "--plugin-dir")
                 .map(|pair| Path::new(&pair[1]))
                 .collect();
-            assert_eq!(paths.len(), 4);
-            for (path, name, version) in paths
-                .iter()
-                .zip([("hope", "14.2.0"), ("hunch", "0.38.0"), ("hold", "3.2.0")])
-                .map(|(path, (name, version))| (path, name, version))
-            {
+            assert_eq!(paths.len(), 5);
+            for (path, &(name, version)) in paths.iter().zip(&agents::plugins::PLUGINS) {
                 assert!(path.starts_with(s.dir.canonicalize().unwrap()));
                 let manifest = read(&path.join(".claude-plugin/plugin.json"));
                 assert_eq!(manifest["name"], name);
@@ -92,12 +88,8 @@ async fn q11_real_claude_loads_three_plugins() {
         eprintln!("{role:?}: {report}");
         assert!(output.status.success(), "{report}");
         let inventory: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(inventory.len(), 3, "{report}");
-        for (plugin, (name, version)) in
-            inventory
-                .iter()
-                .zip([("hope", "14.2.0"), ("hunch", "0.38.0"), ("hold", "3.2.0")])
-        {
+        assert_eq!(inventory.len(), 5, "{report}");
+        for (plugin, &(name, version)) in inventory.iter().zip(&agents::plugins::PLUGINS) {
             assert_eq!(plugin["id"], format!("{name}@inline"));
             assert_eq!(plugin["version"], version);
             assert_eq!(plugin["scope"], "session");

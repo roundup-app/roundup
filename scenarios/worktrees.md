@@ -65,6 +65,16 @@ The tests are in `crates/agents/src/` beside `spare.rs`, over a temporary git Pr
 | Budget | `just perf` exits 1 when roundup's part has a p95 over 300 ms in either mode; Claude Code's part has no limit and is reported only. | `g2g_roundups_part_p95_over_300_ms_fails_and_claude_codes_never_does` |
 | Skip | With no `claude` on `PATH` the run prints `spawn: skipped, no claude` and neither passes nor fails on it; a harness failure exits 2 as FC8936 says. | `g2g_no_claude_skips_the_spawn_rows` |
 
+**G2h a hung git ends with the Daemon in every Spare Worktree call.** Found by the review of PR #9202, whose D1 bound only the first `rev-parse`: `git diff`, `git checkout` and `git worktree remove` run from `refresh_one`, `drop_spare` and `fill_spares` in `crates/agents/src/spare.rs` still block an async thread with no bound. Given `worktrees` on (G1), a Spare in the pool and a `git` wrapper that hangs on the named subcommand, then:
+
+| Clause | Then | Test |
+|---|---|---|
+| Refresh | When `HEAD` moves and the refresh's `git diff --name-only` or `git checkout --detach` hangs, the call ends at git's bound, no async thread stays blocked, and the Spare is dropped as a failed refresh is. | `g2h_a_hung_git_in_a_spare_refresh_ends_at_the_bound` |
+| Drop | When `git worktree remove` hangs while a Spare is dropped (a failed refresh, a failed preparation or a preparation a crash cut short), the call ends at git's bound and logs the failure. | `g2h_a_hung_worktree_remove_ends_at_the_bound` |
+| Shutdown | With either hang in flight, the Daemon's shutdown returns within the bound the test names. | `g2h_shutdown_does_not_wait_for_a_hung_spare_git` |
+
+The tests are in `crates/agents/src/` beside `spare.rs`, over a temporary git Project and a `git` wrapper that sleeps on one subcommand.
+
 The tests are fixture-driven and start no real `claude`; the real-`claude` figures are an observer run on the user's Mac or a CI runner with `claude` installed (policy).
 
 **G3 a Worktree's status.** Given an Agent with a Worktree, when `agent.worktreeState {id}` arrives, then it returns `{ahead, behind, dirty}`: `ahead` is the number of commits on the Agent's branch that the Base does not have, `behind` the number on the Base that the branch does not have, and `dirty` is true when the Worktree has any staged, unstaged or untracked change outside `.roundup/`. A fresh Worktree is `{0, 0, false}`. After one commit in it the result is `{1, 0, false}`, after one commit on the Base `{1, 1, false}`, and writing an untracked file makes `dirty` true with the counts unchanged. The call changes nothing: the branch, the Base and the files are the same after it. For an Agent or Terminal with `worktree: null` it fails with `no_worktree`; when the directory is gone from disk it fails with `worktree_missing` naming the path and the node stays, and the App shows no word of it (AF8717g): an ended Agent's folder is gone on purpose (AF8717e), and the row shows no state of it.

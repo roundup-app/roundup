@@ -56,6 +56,7 @@ mod model_listing;
 mod models;
 pub(crate) mod opencode;
 pub mod placement;
+pub mod plugins;
 mod pr_checks;
 pub use pr_checks::split_response;
 mod program_fold;
@@ -408,6 +409,9 @@ impl<'a, T: AsRef<str> + ?Sized> From<&'a T> for Steer<'a> {
     }
 }
 
+/// TS9271: fallback Terminal size when the Project has not yet seen an App `terminal.resize`.
+const DEFAULT_TERMINAL_SIZE: (u16, u16) = (80, 24);
+
 pub struct Agents {
     shared: Arc<Shared>,
     dir: PathBuf,
@@ -416,6 +420,29 @@ pub struct Agents {
     forked: bool,
     /// A setting was changed after the Agents were shared: every call answers an error.
     misconfigured: bool,
+}
+
+impl Agents {
+    /// TS9271: the Project's last App resize, else [`DEFAULT_TERMINAL_SIZE`].
+    pub(crate) fn default_terminal_size(&self) -> (u16, u16) {
+        self.shared
+            .terminals
+            .last_size()
+            .map(|size| (size.cols, size.rows))
+            .unwrap_or(DEFAULT_TERMINAL_SIZE)
+    }
+
+    /// TS9271: caller-supplied Terminal dimensions win; any missing side falls back to the
+    /// Project's last App resize, else [`DEFAULT_TERMINAL_SIZE`].
+    pub(crate) fn terminal_size(
+        &self,
+        cols: Option<u16>,
+        rows: Option<u16>,
+    ) -> Result<(u16, u16), RpcError> {
+        let fallback = self.default_terminal_size();
+        let size = terminal::window(cols.unwrap_or(fallback.0), rows.unwrap_or(fallback.1))?;
+        Ok((size.cols, size.rows))
+    }
 }
 
 mod dispatch;

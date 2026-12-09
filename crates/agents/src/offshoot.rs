@@ -72,7 +72,7 @@ impl Agents {
                     publication: RailPublication::Immediate,
                     mode: None,
                     permission_mode: None,
-                    size: (80, 24),
+                    size: self.default_terminal_size(),
                 },
             )
             .await;

@@ -140,7 +140,7 @@ impl Agents {
                 id,
                 bound,
                 self.launcher.selected_permission_mode(id),
-                (80, 24),
+                self.default_terminal_size(),
             )
             .await?;
         }

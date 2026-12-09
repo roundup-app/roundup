@@ -70,10 +70,10 @@ export const watchProject = (connected: ConnectedProject, pushCandidate: (candid
     return dispose;
   });
 
-  const raise = (id: string, kind: Kind, name: string) => {
+  const raise = (id: string, kind: Kind, name: string, after?: Kind) => {
     const node = rail.nodes.find((each) => each.id === id);
     const selected = isActive() && rail.selected() === id;
-    const raised = alerts?.changed({ key: owned(id), id, name, kind, selected, level: node?.alert_level ?? "default", project: project() });
+    const raised = alerts?.changed({ key: owned(id), id, name, kind, after, selected, level: node?.alert_level ?? "default", project: project() });
 
     if (kind !== "needs-you" && kind !== "error") return;
 
@@ -179,7 +179,7 @@ export const watchProject = (connected: ConnectedProject, pushCandidate: (candid
         return;
       }
 
-      raise(id, status.kind, node?.name ?? id);
+      raise(id, status.kind, node?.name ?? id, before);
     } else if (event.name === "extension.problem") {
       // UA11: one Toast per problem, whatever the Switcher shows.
       const item = `extension:${event.data.extension}:${event.data.cause}`;

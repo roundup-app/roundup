@@ -9,9 +9,15 @@ import { stateLabel } from "./copy";
 const WINDOW_MS = 5000;
 
 export type StateAlerts = {
-  /** U5232c: an Agent's Kind just changed. Calls `stateAlert` as the owner chose and answers whether the Toast of `needs-you` and `error` sounds its chime, which that Toast alone plays. */
-  changed(agent: { key: string; id: string; name: string; kind: Kind; selected: boolean; level?: AlertLevel; project?: ProjectAlerts }): { chime: boolean };
+  /** U5232c: an Agent's Kind just changed (`after` is the Kind it left; a turn's end, U9216, is `idle` after `working`, and takes Done's choices). Calls `stateAlert` as the owner chose and answers whether the Toast of `needs-you` and `error` sounds its chime, which that Toast alone plays. */
+  changed(agent: { key: string; id: string; name: string; kind: Kind; after?: Kind | undefined; selected: boolean; level?: AlertLevel; project?: ProjectAlerts }): { chime: boolean };
 };
+
+const choiceOf = (level: AlertLevel, kind: Kind): { alert: boolean; sound: boolean } =>
+  level === "all" || kind === "idle" ? { alert: true, sound: true } : appSettings().stateAlerts[kind];
+
+const raises = (level: AlertLevel, project: ProjectAlerts, kind: Kind, ended: boolean): boolean =>
+  level !== "quiet" && mayRaise(project, kind) && (kind !== "idle" || level === "all" || ended);
 
 /** The Alert and Sound choices of U5232. `onFailure` gets the cause of a refused call, or null after one that worked. */
 export const createStateAlerts = (
@@ -23,13 +29,15 @@ export const createStateAlerts = (
   const last = new Map<string, number>();
 
   return {
-    changed: ({ key, id, name, kind, selected, level = "default", project = "all" }) => {
+    changed: ({ key, id, name, kind, after, selected, level = "default", project = "all" }) => {
       const none = { chime: false };
+      const ended = kind === "idle" && after === "working";
+      const shown = ended ? "done" : kind;
 
-      if (level === "quiet" || !mayRaise(project, kind) || (kind === "idle" && level !== "all")) return none;
+      if (!raises(level, project, kind, ended)) return none;
 
       const front = inFront();
-      const choice = level === "all" ? { alert: true, sound: true } : kind === "idle" ? { alert: false, sound: false } : appSettings().stateAlerts[kind];
+      const choice = choiceOf(level, shown);
       const alert = choice.alert && !front;
       const sound = choice.sound;
 
@@ -47,7 +55,7 @@ export const createStateAlerts = (
       const toast = kind === "needs-you" || kind === "error";
 
       if (alert || (sound && !toast)) {
-        send({ agent: id, title: name, body: stateLabel(kind), alert, sound: sound && !toast }).then(
+        send({ agent: id, title: name, body: stateLabel(shown), alert, sound: sound && !toast }).then(
           () => onFailure(null),
           (failure: Error) => onFailure(failure.message),
         );

@@ -82,7 +82,7 @@ impl Agents {
                 publication: RailPublication::Immediate,
                 mode,
                 permission_mode,
-                size: (80, 24),
+                size: self.default_terminal_size(),
             },
         )
         .await
@@ -131,7 +131,7 @@ impl Agents {
                 &id,
                 RESUME_ACK_BOUND,
                 self.launcher.selected_permission_mode(&id),
-                (80, 24),
+                self.default_terminal_size(),
             )
             .await?;
         }
