@@ -397,4 +397,9 @@ pub struct AgentNode {
     /// Extension whose "continue a CI Agent on this Mac" switch is on in this Project.
     #[serde(default)]
     pub can_continue_here: bool,
+    /// A8666a: the asks of the last moo card that listed any, in the card's order; absent on an
+    /// Agent whose replies carried no such card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = Vec<CardAsk>)]
+    pub card_asks: Option<Vec<CardAsk>>,
 }
