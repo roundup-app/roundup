@@ -86,6 +86,93 @@ async fn a9254a_an_agy_agent_is_named_by_its_first_prompt() {
     assert_eq!(f.name_of(&empty.id).await, "Fix Build");
 }
 
+const CODEX_USER_PROMPT_SUBMIT: &str =
+    include_str!("../../src/codex/recorded/user_prompt_submit.json");
+const CODEX_SESSION_START: &str = include_str!("../../src/codex/recorded/session_start.json");
+
+impl Fixture {
+    async fn codex_signal(&self, id: &str, payload: serde_json::Value) {
+        let payload = agents::cut_payload(&payload);
+        self.call(
+            "agent.signal",
+            json!({"id": id, "attempt": self.attempt(id).await, "payload": payload}),
+        )
+        .await
+        .unwrap();
+    }
+
+    async fn codex_prompt(&self, id: &str, input: &str) {
+        let mut payload: serde_json::Value =
+            serde_json::from_str(CODEX_USER_PROMPT_SUBMIT).unwrap();
+        payload["prompt"] = json!(input);
+        self.codex_signal(id, payload).await;
+    }
+}
+
+#[tokio::test]
+async fn a9254b_a_codex_agent_is_named_by_its_first_prompt() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    let enabled = Arc::new(AtomicBool::new(true));
+    let switch = Arc::clone(&enabled);
+    let mut f = Fixture::running_switched("sleep 30", move || switch.load(Ordering::SeqCst));
+
+    let node = f.spawn(None, None).await.unwrap();
+    f.changed();
+
+    // SessionStart and PreToolUse events change no name.
+    let session_start: serde_json::Value = serde_json::from_str(CODEX_SESSION_START).unwrap();
+    f.codex_signal(&node.id, session_start).await;
+    let mut pre_tool: serde_json::Value = serde_json::from_str(CODEX_USER_PROMPT_SUBMIT).unwrap();
+    pre_tool["hook_event_name"] = json!("PreToolUse");
+    pre_tool.as_object_mut().unwrap().remove("prompt");
+    f.codex_signal(&node.id, pre_tool).await;
+    assert_eq!(f.name_of(&node.id).await, "New Agent");
+    assert_eq!(f.changed(), 0);
+
+    // First UserPromptSubmit renames once; later prompts do not.
+    let recorded: serde_json::Value = serde_json::from_str(CODEX_USER_PROMPT_SUBMIT).unwrap();
+    f.codex_signal(&node.id, recorded).await;
+    assert_eq!(f.name_of(&node.id).await, "Fix Refresh Race");
+    assert_eq!(f.changed(), 1);
+
+    f.codex_prompt(&node.id, "now write the docs").await;
+    assert_eq!(f.name_of(&node.id).await, "Fix Refresh Race");
+    assert_eq!(f.changed(), 0);
+
+    // Automatic renaming off: no rename, and turning it on later replays nothing.
+    enabled.store(false, Ordering::SeqCst);
+    let off = f.spawn(None, None).await.unwrap();
+    f.changed();
+    f.codex_prompt(&off.id, "fix the build").await;
+    assert_eq!(f.name_of(&off.id).await, "New Agent");
+    assert_eq!(f.changed(), 0);
+    enabled.store(true, Ordering::SeqCst);
+    f.codex_prompt(&off.id, "write the docs").await;
+    assert_eq!(f.name_of(&off.id).await, "New Agent");
+    assert_eq!(f.changed(), 0);
+
+    // Given spawn name (A28) and user rename (U6380c) survive the first prompt.
+    let given = f.spawn_named(Some("given"), None).await.unwrap();
+    f.codex_prompt(&given.id, "fix the build").await;
+    assert_eq!(f.name_of(&given.id).await, "given");
+
+    let renamed = f.spawn(None, None).await.unwrap();
+    f.call("rail.rename", json!({"id": renamed.id, "name": "mine"}))
+        .await
+        .unwrap();
+    f.codex_prompt(&renamed.id, "fix the build").await;
+    assert_eq!(f.name_of(&renamed.id).await, "mine");
+
+    // Empty prompt consumes nothing, so the next real prompt names the Agent.
+    let empty = f.spawn(None, None).await.unwrap();
+    f.codex_prompt(&empty.id, "").await;
+    f.codex_prompt(&empty.id, "fix the build").await;
+    assert_eq!(f.name_of(&empty.id).await, "Fix Build");
+}
+
 #[tokio::test]
 async fn a9_later_prompts_never_rename_the_agent() {
     let mut f = Fixture::running("sleep 30");

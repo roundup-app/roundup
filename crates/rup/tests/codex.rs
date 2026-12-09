@@ -52,7 +52,13 @@ async fn ca2_a_codex_agent_starts_through_the_daemon_on_its_own_launch() {
     );
     assert!(argv.contains(&json!(format!("model={model}"))));
     assert!(argv.contains(&json!(format!("model_reasoning_effort={effort}"))));
+    assert!(
+        argv.iter()
+            .filter_map(Value::as_str)
+            .any(|arg| arg.starts_with("hooks.UserPromptSubmit=") && arg.contains("signal"))
+    );
     assert_eq!(argv[argv.len() - 2..], [json!("--"), json!("fix it")]);
     assert_eq!(launch["env"]["ROUNDUP_AGENT_ID"], node["id"]);
+    assert_eq!(launch["env"]["ROUNDUP_ATTEMPT"], "1");
     assert!(launch["env"]["CODEX_HOME"].is_null());
 }

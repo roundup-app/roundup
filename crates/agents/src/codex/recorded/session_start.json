@@ -1,0 +1,9 @@
+{
+  "cwd": "/work/agent",
+  "hook_event_name": "SessionStart",
+  "model": "gpt-6.2-sol",
+  "permission_mode": "default",
+  "session_id": "01960000-0000-7000-8000-000000000001",
+  "source": "startup",
+  "transcript_path": "/home/me/.codex/sessions/2026/12/09/rollout-2026-12-09T19-38-58-01960000-0000-7000-8000-000000000001.jsonl"
+}

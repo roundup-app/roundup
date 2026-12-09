@@ -1,10 +1,12 @@
-//! CA2: what an Agent's Codex is started with: `--cd <cwd>`, `-c` overrides for the Model, the
-//! Effort and the `roundup` MCP server, and the opening prompt as the final positional. The
-//! user's login stays in the vendor's own home: nothing is set, copied or read there.
+//! CA2, A9254b: what an Agent's Codex is started with: `--cd <cwd>`, `-c` overrides for the Model,
+//! the Effort, the `roundup` MCP server and the `UserPromptSubmit` hook, and the opening prompt as
+//! the final positional. The user's login stays in the vendor's own home: nothing is set, copied or
+//! read there.
 
 use crate::id::AgentId;
 use crate::launch_files::{path_with, resolve};
 use rpc::{RpcError, code};
+use shlex::try_quote;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::Path;
@@ -15,6 +17,7 @@ const BIN_VARIABLE: &str = "ROUNDUP_CODEX_BIN";
 #[derive(Clone, Copy)]
 pub(crate) struct Request<'a> {
     pub id: &'a str,
+    pub attempt: &'a str,
     pub cwd: &'a Path,
     /// The opening prompt, when one is owed.
     pub prompt: Option<&'a str>,
@@ -77,12 +80,19 @@ pub(super) fn launch_with(
                 request.rup.display()
             ))
         })?;
+    let rup_text = request
+        .rup
+        .to_str()
+        .ok_or_else(|| RpcError::internal("rup path is not UTF-8"))?;
+    let rup_quoted = try_quote(rup_text).map_err(RpcError::internal)?;
     let mut argv = vec![
         program.to_string_lossy().into_owned(),
         "--cd".to_owned(),
         cwd.to_string_lossy().into_owned(),
     ];
     let mut set = |setting: String| argv.extend(["-c".to_owned(), setting]);
+    // A value is TOML, and a JSON string or array of strings is one.
+    let text = |value: &str| serde_json::to_string(value).unwrap_or_default();
     if let Some(model) = request.model {
         set(format!("model={model}"));
     }
@@ -90,18 +100,25 @@ pub(super) fn launch_with(
         set(format!("model_reasoning_effort={effort}"));
     }
     if request.mcp {
-        // A value is TOML, and a JSON string or array of strings is one.
-        let text = |value: &str| serde_json::to_string(value).unwrap_or_default();
-        set(format!(
-            "mcp_servers.roundup.command={}",
-            text(&request.rup.to_string_lossy())
-        ));
+        set(format!("mcp_servers.roundup.command={}", text(rup_text)));
         set(format!(
             "mcp_servers.roundup.args=[{}, {}]",
             text("mcp"),
             text(&id.to_string())
         ));
     }
+    // A9254b: codex-cli 0.174.0 reads `hooks.json` only from `CODEX_HOME` (which CA2 never sets)
+    // or `<cwd>/.codex/` (which P4 never writes), never `--add-dir`. Passing
+    // `hooks.UserPromptSubmit` via `-c` uses Codex's `session_flags` layer, which merges with the
+    // user's own `hooks.json` and `config.toml` hooks without touching `~/.codex` or `<cwd>`.
+    // Reading `$ROUNDUP_AGENT_ID` and `$ROUNDUP_ATTEMPT` from the environment keeps the hook
+    // command identical across Agents and Attempts, and `echo '{}'` keeps a `rup signal` failure
+    // from blocking the user's turn.
+    let hook_command = format!("{rup_quoted} signal \"$ROUNDUP_AGENT_ID\"; echo '{{}}'");
+    set(format!(
+        "hooks.UserPromptSubmit=[{{hooks=[{{type=\"command\",command={},timeout=5}}]}}]",
+        text(&hook_command)
+    ));
     if let Some(prompt) = request.prompt {
         // `--` keeps a prompt that starts with a dash from reading as a flag.
         argv.extend(["--".to_owned(), prompt.to_owned()]);
@@ -109,6 +126,7 @@ pub(super) fn launch_with(
     let mut env = BTreeMap::from([
         ("ROUNDUP_AGENT_ID".to_owned(), id.to_string()),
         ("ROUNDUP_AGENT".to_owned(), id.to_string()),
+        ("ROUNDUP_ATTEMPT".to_owned(), request.attempt.to_owned()),
         ("PATH".to_owned(), path_with(rup_dir, var("PATH"))),
     ]);
     // AMG7: the guard marks an Agent's processes by its Daemon's socket, set or default.
