@@ -487,7 +487,7 @@ impl Agents {
                 Observation::Signal(payload),
             )?;
             if stop {
-                shared.wake_process_poll(&id);
+                shared.wake_table_read(&id);
             }
             Ok(None::<SignalOutcome>)
         }

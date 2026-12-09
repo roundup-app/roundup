@@ -32,7 +32,7 @@ pub(super) struct State {
     /// A8473e: Agents whose `SessionStart` arrived for an Attempt other than the one waiting.
     pub(super) foreign_starts: Mutex<std::collections::HashSet<String>>,
     /// DCL3: each Agent's watcher, woken when a Signal makes it read the process table.
-    pub(super) process_polls: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
+    pub(super) table_reads: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
     /// A8473g: the end cause of each Agent's last failed Retry, until a Retry starts.
     pub(super) retry_ends: Mutex<HashMap<String, String>>,
     /// E6: how long after a start `agent.channelUp` may take before the Channel is `missing`.
@@ -758,7 +758,7 @@ pub(super) async fn watch(
         Err(err) if matches!(err.code, code::NOT_FOUND | code::CONFLICT) => return,
         Err(err) => return log::warn!("agents: {REGISTERED}: {err}"),
     };
-    let polled = shared.process_poll_of(&id);
+    let polled = shared.table_read_of(&id);
     loop {
         let observation = tokio::select! {
             // DCL3: a Signal (the Stop) left work to look for and no title or tick follows it.
@@ -831,10 +831,10 @@ mod u177_tests;
 
 impl Shared {
     /// DCL3: the wake of Agent `id`'s watcher.
-    fn process_poll_of(&self, id: &str) -> Arc<tokio::sync::Notify> {
+    fn table_read_of(&self, id: &str) -> Arc<tokio::sync::Notify> {
         let mut polls = self
             .events
-            .process_polls
+            .table_reads
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         Arc::clone(polls.entry(id.to_owned()).or_default())
@@ -842,8 +842,8 @@ impl Shared {
 
     /// DCL3: ask Agent `id`'s watcher to read the process table now. A Stop is a Signal, which no
     /// Terminal event follows when the program stays at its prompt.
-    pub(super) fn wake_process_poll(&self, id: &str) {
-        self.process_poll_of(id).notify_one();
+    pub(super) fn wake_table_read(&self, id: &str) {
+        self.table_read_of(id).notify_one();
     }
 
     /// DCL3: after a Stop, read the process table and fold it in, until no work holds the Agent;
