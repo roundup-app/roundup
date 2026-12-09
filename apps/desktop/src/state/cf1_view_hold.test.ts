@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { firstScreenDrawn, holdThenCut, viewOpening } from "./viewHold";
+import { firstScreenDrawn, holdThenCut, mountDeferred, unmountDeferred, viewOpening } from "./viewHold";
 
 afterEach(() => { Reflect.deleteProperty(document, "startViewTransition"); vi.useRealTimers(); });
 
@@ -84,4 +84,26 @@ it("r9119c_the_open_marks_its_hold_so_a_covered_terminal_mounts_after_the_cut", 
   holdThenCut(() => {}, false);
   expect(viewOpening()).toBe(false);
   await vi.advanceTimersByTimeAsync(10);
+});
+
+it("cf1f_a_throw_in_apply_leaves_the_screen_live", async () => {
+  const settled = transitions();
+  const error = vi.fn();
+
+  vi.stubGlobal("reportError", error);
+  const boom = new Error("boom");
+
+  holdThenCut(() => { throw boom; });
+  await settled[0];
+  expect(error).toHaveBeenCalledWith(boom);
+  expect(viewOpening()).toBe(false);
+  expect(mountDeferred()).toBe(false);
+  expect(unmountDeferred()).toBe(false);
+  vi.unstubAllGlobals();
+
+  const applied = vi.fn();
+
+  holdThenCut(applied);
+  await settled[1];
+  expect(applied).toHaveBeenCalledOnce();
 });

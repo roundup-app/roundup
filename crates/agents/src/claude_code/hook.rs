@@ -45,6 +45,7 @@ pub(crate) fn see(payload: &Value) -> Seen<'_> {
             .and_then(Value::as_str)
             .unwrap_or("Signal"),
         prompt: None,
+        turn_start: false,
         session_start: false,
         conversation: None,
         source: None,
@@ -63,7 +64,10 @@ pub(crate) fn see(payload: &Value) -> Seen<'_> {
                 _ => Source::Other,
             });
         }
-        Hook::UserPromptSubmit { prompt } => seen.prompt = Some(prompt.unwrap_or_default()),
+        Hook::UserPromptSubmit { prompt } => {
+            seen.prompt = Some(prompt.unwrap_or_default());
+            seen.turn_start = true;
+        }
         Hook::Other => {}
     }
     seen

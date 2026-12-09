@@ -10,9 +10,9 @@ use super::*;
 /// B51(g): what the sender hears of a note Claude Code would drop for repeating the last one.
 pub(crate) const REPEAT: &str = "same text as your last Message; Claude Code drops repeats";
 
-/// B51(f), B51(g): whether this send uses the inbox and its refusal rules.
-pub(crate) fn is_inbox_send(p: &SendParams) -> bool {
-    p.to != Actor::user().id
+/// B51(f), B51(g), AY9: whether this send uses the inbox and its refusal rules.
+pub(crate) fn is_inbox_send(inner: &Inner, p: &SendParams) -> bool {
+    p.to != Actor::user().id && inner.inbox.get().is_none_or(|inbox| inbox.has_inbox(&p.to))
 }
 
 /// B51(f): after a note is stored, the sender hears `INBOX_UNAVAILABLE` when its receiver's inbox

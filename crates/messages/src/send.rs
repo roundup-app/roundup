@@ -24,7 +24,7 @@ fn ended_by_idleness(node: &RailNode) -> bool {
 impl Messages {
     pub(super) async fn send(&self, ctx: &Ctx, p: SendParams) -> Result<Message, Error> {
         // B51(f): the authenticated sender hears when the inbox format is unavailable.
-        let uses_inbox = inbox::is_inbox_send(&p);
+        let uses_inbox = inbox::is_inbox_send(&self.inner, &p);
         if uses_inbox {
             self.refuse_repeat(ctx, &p).await?;
         }
@@ -83,6 +83,7 @@ impl Messages {
                 "body must be 1 to {MAX_BODY_BYTES} bytes"
             )));
         }
+        let uses_inbox = inbox::is_inbox_send(&self.inner, &p);
         if let Some(status) = &receiver_status
             && closes(status)
         {
@@ -90,6 +91,16 @@ impl Messages {
                 "{} cannot receive a Message: its Kind is {:?}",
                 p.to,
                 status.status()
+            )));
+        }
+        if let Some(node) = &receiver_status
+            && !uses_inbox
+            && node.terminal_id().is_none()
+            && !ended_by_idleness(node)
+        {
+            return Err(Error::conflict(format!(
+                "{} cannot receive a Message: no Terminal is attached",
+                p.to
             )));
         }
         // The reply-to check, the bound check and the insert run while one lock is taken, so a
@@ -230,6 +241,11 @@ impl Messages {
             }
             nudge(&self.inner, &p.to).await;
         }
+        let message = if !uses_inbox && message.status == MessageStatus::Pending {
+            self.store()?.get(message.id)?.unwrap_or(message)
+        } else {
+            message
+        };
         Ok(failure::with_waiting(&self.inner, message))
     }
 }

@@ -44,15 +44,23 @@ export const holdThenCut = (apply: () => void, awaitsView = true, after?: () => 
 
     setDeferred(awaitsView);
     setLeaving(!awaitsView);
-    apply();
+
+    let threw = false;
+
+    try { apply(); } catch (error) { threw = true; reportError(error); }
+
     flush();
 
-    if (awaitsView) {
+    if (threw) {
+      setDeferred(false);
+      setLeaving(false);
+    } else if (awaitsView) {
       await new Promise(resolve => setTimeout(resolve));
       setDeferred(false);
       flush();
       await Promise.race([first, new Promise(resolve => setTimeout(resolve, HOLD_MS))]);
     } else requestAnimationFrame(() => requestAnimationFrame(() => setLeaving(false)));
+
 
     releases.delete(release);
 
