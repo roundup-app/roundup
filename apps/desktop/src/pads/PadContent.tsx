@@ -494,8 +494,13 @@ const PadBody = (props: {
         <Show when={conflictActor()}><button data-button="quiet" type="button" class="word" onClick={() => keepMine()}>{copy.keepMine}</button><BusyButton kind="quiet" class="word" busyLabel={copy.discarding} onClick={useTheirs}>{copy.useTheirs}</BusyButton></Show>
       </>; } });
 
+  // R9119a: the read-only walk mounts one frame after the first layout, so the open's first frame holds the header.
+  const [walkMounted, setWalkMounted] = createSignal(false);
+  const walkFrame = requestAnimationFrame(() => setWalkMounted(true));
+  onCleanup(() => cancelAnimationFrame(walkFrame));
+
   /** The diff hides the walk, so the header then stands above it; otherwise the walk holds it in its own column. */
-  const headAbove = () => !reading() || changes.showing();
+  const headAbove = () => !reading() || changes.showing() || !walkMounted();
 
   const head = () => (
     <PadHead
@@ -509,7 +514,7 @@ const PadBody = (props: {
   return (
     <div class="pad-body" ref={holdingPlace(host => host.querySelector(".pad-editor"))} data-pad-width={maximised() ? width() : undefined} data-history-region={`pad:${destination.object}`}>
       <Show when={headAbove()}>{head()}</Show>
-      <PadChangesView changes={changes}><Show when={!reading()} fallback={<Walk head={headAbove() ? undefined : head()} name={name} text={origin()} storage={walkStorage(connected.project.path)} reducedMotion={connected.reducedMotion} heading={props.heading} at={walkAt()} onEdit={edit} onFinish={finish} />}><Loading>
+      <PadChangesView changes={changes}><Show when={!reading()} fallback={<Show when={walkMounted()}><Walk head={headAbove() ? undefined : head()} name={name} text={origin()} storage={walkStorage(connected.project.path)} reducedMotion={connected.reducedMotion} heading={props.heading} at={walkAt()} onEdit={edit} onFinish={finish} /></Show>}><Loading>
         <PadRichEditor
           toolbar={<Show when={maximised()}><SegmentGroup label={copy.padWidth} segments={copy.padWidths} value={width()} onValueChange={setWidth} /></Show>}
           initialFocus={editFocus()}
