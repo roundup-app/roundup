@@ -1,6 +1,11 @@
 //! A8666a through a real Daemon: `rail.tree` carries the asks of the last moo card an Agent's
 //! Stop reply held, and has no field before any card.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 #[path = "support/rupd_harness.rs"]
 mod rupd_harness;
 
