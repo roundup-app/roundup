@@ -1,4 +1,5 @@
 import { plainFailure } from "../app/refusalCopy";
+import { viewOpening } from "../state/viewHold";
 import { createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 import { makeEventListener } from "@solid-primitives/event-listener";
 import { createMessageToast } from "../ink/messageToast";
@@ -117,7 +118,7 @@ export const PlayMarksHost = (props: { connected: ConnectedProject; selected: ()
     const node = props.selected();
     const terminal = doorTerminalId(node);
 
-    return node && terminal !== null && props.screen() !== undefined ? `${node.id}\n${terminal}` : null;
+    return node && terminal !== null && props.screen() !== undefined && !viewOpening() ? `${node.id}\n${terminal}` : null;
   });
 
   return (

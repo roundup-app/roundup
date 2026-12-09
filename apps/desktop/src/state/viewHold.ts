@@ -7,6 +7,11 @@ const releases = new Set<() => void>();
 
 const [deferred, setDeferred] = createSignal(false);
 
+const [holding, setHolding] = createSignal(false);
+
+/** True while an open's hold keeps the last frame: work the view does not need waits until the cut, so the first screen is not behind it. */
+export const viewOpening = holding;
+
 const [leaving, setLeaving] = createSignal(false);
 
 /** CF1e: true from a close's hold until two frames after its cut, so the view hides in the hold and unmounts after the cut. */
@@ -25,6 +30,8 @@ export const holdThenCut = (apply: () => void, awaitsView = true, after?: () => 
  return; }
 
   let transition: ViewTransition | undefined;
+
+  if (awaitsView) setHolding(true);
 
   transition = document.startViewTransition(async () => {
     let release!: () => void;
@@ -48,6 +55,9 @@ export const holdThenCut = (apply: () => void, awaitsView = true, after?: () => 
     } else requestAnimationFrame(() => requestAnimationFrame(() => setLeaving(false)));
 
     releases.delete(release);
+
+    if (awaitsView) { setHolding(false); flush(); }
+
     // The cut is one frame of the live page; the transition's own frames would repaint the centre and hold `finished` for two more.
     transition?.skipTransition();
 

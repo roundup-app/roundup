@@ -9,6 +9,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use contracts::agent::{ContextPart, ConversationCard, ConversationOverview};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -28,7 +29,7 @@ const LOOKUP_RETRY: Duration = Duration::from_secs(30);
 /// Bytes at the start of a transcript that tell a replaced file from a grown one.
 const HEAD: usize = 64;
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 struct Fold {
     name: Option<String>,
     /// The first non-empty `ai-title`; later ones never replace it.
@@ -114,6 +115,52 @@ impl Fold {
             read_at: None,
         }
     }
+}
+
+/// TR8929c: what a read leaves with the Agent, so a restarted Daemon reads only the bytes after
+/// `offset`.
+#[derive(Serialize, Deserialize)]
+struct Stored {
+    head: Vec<u8>,
+    offset: u64,
+    read_at: Option<SystemTime>,
+    fold: Fold,
+}
+
+impl Stored {
+    fn path(dir: &Path, id: &str) -> Option<PathBuf> {
+        id.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            .then(|| dir.join("agents").join(format!("{id}.read.json")))
+    }
+
+    fn load(dir: &Path, id: &str) -> Option<Self> {
+        serde_json::from_slice(&std::fs::read(Self::path(dir, id)?).ok()?).ok()
+    }
+
+    fn save(dir: &Path, id: &str, entry: &Entry) {
+        let Some(path) = Self::path(dir, id) else {
+            return;
+        };
+        let Ok(value) = serde_json::to_value(StoredRef {
+            head: &entry.head,
+            offset: entry.offset,
+            read_at: entry.read_at,
+            fold: &entry.fold,
+        }) else {
+            return;
+        };
+        // A snapshot that cannot be written only costs the next restart a whole read.
+        let _ = crate::launch_files::replace_file(&path, &value);
+    }
+}
+
+#[derive(Serialize)]
+struct StoredRef<'a> {
+    head: &'a [u8],
+    offset: u64,
+    read_at: Option<SystemTime>,
+    fold: &'a Fold,
 }
 
 /// One transcript as last read: where, at what size and time, and what its complete lines say.
@@ -257,6 +304,15 @@ impl Launcher {
         let entry = self.overviews.entry(id);
         let mut entry = entry.lock().unwrap_or_else(|e| e.into_inner());
         let before = entry.overview.clone();
+        let dir = self.rup_dir();
+        if entry.offset == 0
+            && let Some(stored) = dir.as_deref().and_then(|dir| Stored::load(dir, id))
+        {
+            entry.head = stored.head;
+            entry.offset = stored.offset;
+            entry.read_at = stored.read_at;
+            entry.fold = stored.fold;
+        }
         if entry.path.is_none() && entry.missing_since.is_none_or(|at| at.elapsed() >= retry) {
             self.overviews.lookups.fetch_add(1, Ordering::Relaxed);
             entry.path = self.conversation_path(cwd, id).ok();
@@ -265,6 +321,9 @@ impl Launcher {
         match entry.path.clone().map(|path| read_new(&path, &mut entry)) {
             Some(Ok(parsed)) => {
                 self.overviews.parsed.fetch_add(parsed, Ordering::Relaxed);
+                if let (true, Some(dir)) = (parsed > 0, dir.as_deref()) {
+                    Stored::save(dir, id, &entry);
+                }
                 entry.overview = Some(ConversationOverview {
                     read_at: entry.read_at.map(epoch_secs),
                     ..entry.fold.overview(id)
