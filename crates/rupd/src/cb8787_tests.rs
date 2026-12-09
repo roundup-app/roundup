@@ -318,7 +318,9 @@ mod reads {
         )
         .await;
         let terminal: String = spawned["id"].as_str().unwrap().into();
+        let mut ticks = tokio::time::interval(Duration::from_millis(50));
         for _ in 0..100 {
+            ticks.tick().await;
             let read = call(
                 &daemon,
                 "terminal.read",
@@ -328,7 +330,6 @@ mod reads {
             if read["text"].as_str().is_some_and(|text| !text.is_empty()) {
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
         }
         (dir, daemon, first, signal, terminal)
     }
