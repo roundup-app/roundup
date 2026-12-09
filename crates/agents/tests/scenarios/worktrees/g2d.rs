@@ -348,6 +348,40 @@ async fn g2d_each_stage_logs_a_spawn_trace_line() {
 }
 
 #[tokio::test]
+async fn g2f_a_spawn_that_fails_after_taking_a_spare_refills_the_pool() {
+    let f = Fixture::in_git_project("sleep 30", Git::from_env());
+    std::fs::remove_file(f.dir.path().join(".roundup/spare.json")).unwrap();
+    set_worktrees(&f, true, None).await;
+    f.agents.keep_spares().await;
+    assert_eq!(ready(&f).len(), 1);
+    let branches = super::git_state(f.dir.path()).0;
+    std::fs::remove_file(f.dir.path().join(".roundup/rup")).unwrap();
+
+    f.spawn(None, None).await.unwrap_err();
+
+    assert!(f.tree().await.is_empty());
+    assert_eq!(super::git_state(f.dir.path()).0, branches);
+    assert!(!f.dir.path().join(".roundup/worktrees/agent-1").exists());
+    assert_eq!(
+        super::git_output(f.dir.path(), &["for-each-ref", "refs/roundup/provisioning"]),
+        ""
+    );
+    until_holds("the pool holds a Spare again", || ready(&f).len() == 1).await;
+}
+
+#[tokio::test]
+async fn g2f_a_failed_spawn_makes_no_spare_when_none_is_kept() {
+    let wrapper = tempfile::tempdir().unwrap();
+    let f = Fixture::in_git_project("sleep 30", super::failing_git(wrapper.path()));
+    set_worktrees(&f, true, None).await;
+
+    f.spawn(None, None).await.unwrap_err();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    assert!(!f.dir.path().join(".roundup/spares").exists());
+}
+
+#[tokio::test]
 async fn g2d_a_spawn_with_worktrees_off_logs_one_trace_line_per_stage() {
     log_to_stderr();
     let (f, _) = kept(None, None);
