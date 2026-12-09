@@ -71,7 +71,7 @@ export const TodoHeader = (props: {
       <div class="todo-header-actions">
         <AfterFirstFrame fallback={<>{step(true)}</>}>{step(false)}</AfterFirstFrame>
         <CopyButton class="word mono" app={connected.app} text={`#${props.todo.id}`} aria-label={copy.copyTodoId} onFailure={error => props.fail(plainFailure(error))}>#{props.todo.id}</CopyButton>
-        <AfterFirstFrame fallback={<IconButton bare icon="more" aria-label={copy.todoMoreActions}><Icon name="more" /></IconButton>}>
+        <AfterFirstFrame fallback={<IconButton bare icon="more" tabindex={-1} aria-hidden="true" aria-label={copy.todoMoreActions}><Icon name="more" /></IconButton>}>
         <Menu.Root open={actions()} onOpenChange={({ open }) => setActions(open)} onAction={value => {
           if (value === "delete") props.remove();
 

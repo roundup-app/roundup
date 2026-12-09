@@ -168,7 +168,7 @@ it("u5644c_both_menus_bound_graph_work across opening filtering selection and re
   expect(sourceReads).toBe(4);
 
   const open = async (direction: "Blocked by" | "Blocking") => {
-    const button = within(mounted.container).getByRole("button", { name: new RegExp(`^${direction}`) });
+    const button = await within(mounted.container).findByRole("button", { name: new RegExp(`^${direction}`) });
     fireEvent.click(button);
 
     return screen.findByRole("combobox");
