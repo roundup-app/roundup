@@ -142,6 +142,7 @@ impl Agents {
                     cwd: &cwd_path,
                     prompt: prompt.as_deref(),
                     model: model.as_deref(),
+                    effort: effort.as_deref(),
                     mcp,
                     rup: &rup,
                     resume: resume_id.as_deref(),

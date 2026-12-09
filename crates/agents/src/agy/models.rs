@@ -42,3 +42,35 @@ pub(super) fn parse(output: &str) -> Option<Vec<(String, String)>> {
     }
     (!models.is_empty()).then_some(models)
 }
+
+/// AY5: the Gemini family a tier name starts, and whether it has an `xhigh` level.
+fn family(tier: &str) -> Option<(&'static str, bool)> {
+    match tier {
+        "sonnet" => Some(("gemini-4-hydrogen", false)),
+        "opus" => Some(("gemini-4-neon", true)),
+        "haiku" => Some(("gemini-3.8-flash", false)),
+        _ => None,
+    }
+}
+
+/// AY5: whether `model` is a tier name this Adapter starts as a Gemini model.
+pub(crate) fn is_tier(model: &str) -> bool {
+    family(model).is_some()
+}
+
+/// AY5: the id `--model` carries: a tier name becomes its Gemini id with the level of `effort`
+/// (the nearest lower one the family lists, `medium` when none was resolved); any other id
+/// passes through as given.
+pub(super) fn launch_model(model: &str, effort: Option<&str>) -> String {
+    let Some((family, has_xhigh)) = family(model) else {
+        return model.to_owned();
+    };
+    let level = match effort {
+        Some("low") => "low",
+        Some("high") => "high",
+        Some("xhigh") if has_xhigh => "xhigh",
+        Some("xhigh") => "high",
+        _ => "medium",
+    };
+    format!("{family}-{level}")
+}
