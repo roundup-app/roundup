@@ -60,7 +60,8 @@ const measureLoad = async (context: BrowserContext, origin: string, surface: Sur
     await page.goto(new URL(HARNESS, origin).href);
     await page.waitForSelector(".rail-row");
     await page.waitForLoadState("networkidle");
-    await page.waitForFunction(() => performance.getEntriesByType("resource").some(entry => entry.name.includes("PadContent")));
+    // The merge base's harness never loads the chunks on idle, so its page gives up on a PadContent entry once the page is 5 s old.
+    await page.waitForFunction(() => performance.now() > 5000 || performance.getEntriesByType("resource").some(entry => entry.name.includes("PadContent")));
     await page.waitForSelector("#shelf-tab-pads");
 
     const firstRailRow = await page.evaluate(() => window.__firstRailRow);
