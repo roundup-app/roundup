@@ -212,14 +212,8 @@ struct RawCheck {
 }
 
 pub(crate) async fn pr_in(project: &std::path::Path, number: &str) -> Result<Pr, RpcError> {
-    let raw: RawPr = parse(
-        &gh(
-            project,
-            &["pr", "view", number, "--json", PR_FIELDS],
-            None,
-        )
-        .await?,
-    )?;
+    let raw: RawPr =
+        parse(&gh(project, &["pr", "view", number, "--json", PR_FIELDS], None).await?)?;
     Ok(Pr {
         number: raw.number,
         url: raw.url,

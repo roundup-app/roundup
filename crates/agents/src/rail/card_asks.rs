@@ -47,10 +47,9 @@ impl Rail {
         for json in lists {
             let asks: Vec<contracts::agent::CardAsk> =
                 serde_json::from_str(&json?).unwrap_or_default();
-            for ask in asks
-                .iter()
-                .filter(|ask| crate::card_asks::state(ask, &self.reads) == contracts::agent::CardAskState::Open)
-            {
+            for ask in asks.iter().filter(|ask| {
+                crate::card_asks::state(ask, &self.reads) == contracts::agent::CardAskState::Open
+            }) {
                 numbers.extend(crate::card_asks::named(ask));
             }
         }

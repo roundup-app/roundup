@@ -13,6 +13,7 @@ mod auto_tests;
 pub mod bridge;
 mod builtin;
 mod call_it_a_day;
+mod card_asks;
 #[cfg(test)]
 mod cb8787_tests;
 pub mod ci;
@@ -68,7 +69,6 @@ mod open;
 mod output;
 mod owner_told;
 mod phone;
-mod card_asks;
 mod pr_checks;
 mod program_status;
 mod queue;

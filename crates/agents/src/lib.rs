@@ -586,9 +586,10 @@ impl Agents {
     /// and tell the Rail when an answer moved.
     pub fn keep_card_reads(&self, reads: std::collections::BTreeMap<u32, bool>) {
         if self.shared.rail().keep_reads(reads) {
-            self.shared
-                .bus
-                .emit(contracts::Actor::daemon(), contracts::EventData::RailChanged);
+            self.shared.bus.emit(
+                contracts::Actor::daemon(),
+                contracts::EventData::RailChanged,
+            );
         }
     }
 
