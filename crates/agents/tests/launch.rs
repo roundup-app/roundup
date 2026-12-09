@@ -340,17 +340,12 @@ fn brief(s: &Setup, id: &str, role: Role) -> String {
 }
 
 #[test]
-fn f2_a_door_starts_with_the_tool_allowlist_once() {
+fn f2_a_door_starts_with_no_tool_allowlist() {
     let s = setup();
 
     let door = s.prepare_as("7", Role::Door).unwrap();
 
-    let at = door.iter().position(|arg| arg == "--tools").unwrap();
-    assert_eq!(
-        door[at + 1],
-        "Read,Grep,Glob,Bash,Write,Edit,Agent,ToolSearch,Skill,AskUserQuestion"
-    );
-    assert_eq!(door.iter().filter(|arg| *arg == "--tools").count(), 1);
+    assert!(!door.iter().any(|arg| arg == "--tools"));
 }
 
 #[test]
@@ -613,11 +608,7 @@ fn m2219_off_launches_without_a_roundup_server_or_allow_rule() {
 fn m2219_off_keeps_the_hooks_and_the_tools_without_toolsearch() {
     let s = setup();
     let door = s.prepare_off("7", Role::Door);
-    let at = door.iter().position(|arg| arg == "--tools").unwrap();
-    assert_eq!(
-        door[at + 1],
-        "Read,Grep,Glob,Bash,Write,Edit,Agent,Skill,AskUserQuestion"
-    );
+    assert!(!door.iter().any(|arg| arg == "--tools"));
     let hooks = &read(Path::new(&door[2]))["hooks"];
     for event in EVENTS {
         assert!(hooks[event].is_array(), "{event}");

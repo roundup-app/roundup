@@ -195,18 +195,18 @@ async fn lc4_an_agents_scout_and_worker_start_lean() {
             after(args, "--settings")
                 .is_some_and(|path| !path.ends_with(&format!("/{}.settings.json", parent.id)))
         })
-        .partition(|args| after(args, "--tools").is_some_and(|tools| !tools.contains("Agent")));
+        .partition(|args| after(args, "--tools").is_some());
     assert_eq!((scout.len(), worker.len()), (1, 1));
     let (scout, worker) = (scout.remove(0), worker.remove(0));
     assert_eq!(
         after(&scout, "--tools"),
         Some("Read,Grep,Glob,Write,Edit,Bash,ToolSearch,AskUserQuestion")
     );
-    assert!(after(&worker, "--tools").is_some_and(|tools| tools.contains("Agent")));
+    assert_eq!(after(&worker, "--tools"), None);
     for lean in [&scout, &worker] {
         assert!(!lean.contains(&"--disable-slash-commands"));
         assert!(!lean.contains(&"--setting-sources"));
-        assert!(lean.contains(&"--strict-mcp-config"));
+        assert!(!lean.contains(&"--strict-mcp-config"));
     }
 }
 
