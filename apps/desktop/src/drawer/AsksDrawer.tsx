@@ -59,7 +59,7 @@ export const AsksDrawer = (props: { id: string }) => {
     </table>
     <Show when={done().length}>{count => <>
       <button type="button" class="asks-done" data-count={count()} aria-expanded={showDone() ? "true" : "false"} onClick={() => setShowDone(each => !each)}>{copy.done(count())}</button>
-      <Show when={showDone()}><table class="asks-table asks-done-list"><tbody>
+      <Show when={showDone()}><table class="asks-table asks-done-list"><colgroup><col style={{ width: "60%" }} /><col style={{ width: "40%" }} /></colgroup><tbody>
         <For each={done()}>{each => <AskRow ask={each.ask} base={base(each.node.kind === "agent" ? each.node : {})} whole />}</For>
       </tbody></table></Show>
     </>}</Show>

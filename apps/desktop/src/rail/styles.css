@@ -771,4 +771,5 @@
   color: var(--grey);
 }
 
-.asks-hand { all: unset; flex: none; cursor: pointer; font-size: var(--text-small); color: var(--grey); white-space: nowrap; }
+.asks-hand { all: unset; position: relative; flex: none; cursor: pointer; font-size: var(--text-small); color: var(--grey); white-space: nowrap; }
+.asks-hand::after { content: ""; position: absolute; inset-block-start: 50%; inset-inline-start: 50%; translate: -50% -50%; inline-size: max(100%, var(--line)); block-size: var(--line); }
