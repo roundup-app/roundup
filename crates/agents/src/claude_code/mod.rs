@@ -616,13 +616,13 @@ impl ClaudeCode {
 
     /// The Stop kept Working by background work is over once nothing runs.
     fn release_hold(&mut self) -> Option<Status> {
-        // A Stop that held nothing already ended the turn; work that starts after it still needs
-        // its next read, so only a held turn is released.
-        let held = self
+        // A Stop that kept nothing running already ended the turn; work that starts after it still
+        // needs its next read, so only a turn kept running is released.
+        let kept = self
             .status
             .as_ref()
             .is_some_and(|s| s.kind == Kind::Working);
-        if held
+        if kept
             && self.background.stopped
             && !self.background.holds()
             && self.ending == Ending::Running
