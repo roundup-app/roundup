@@ -832,7 +832,8 @@ mod b56_tests {
     fn published(run: &mut Run, kind: Kind) -> Kind {
         let bus = Bus::new();
         let mut live = bus.subscribe();
-        run.publish(&bus, Actor::daemon(), "1", status(kind)).unwrap();
+        run.publish(&bus, Actor::daemon(), "1", status(kind))
+            .unwrap();
         match live.try_recv().unwrap().data {
             EventData::AgentStatus(s) => s.status.kind,
             _ => unreachable!(),
