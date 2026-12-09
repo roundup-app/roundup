@@ -244,15 +244,12 @@ impl Rupd {
     /// The `herdr-core` command that reaches this Daemon's core, or `None` without a session.
     pub fn core_command(&self, args: &[&str]) -> Option<Command> {
         let session = self.session.as_ref()?;
-        let mut command = Command::new("herdr-core");
-        command
-            .env_clear()
-            .env("HOME", &self.core_home)
-            .env("HC_SESSION", session)
-            .env("PATH", &self.path)
-            .args(args)
-            .stderr(Stdio::null());
-        Some(command)
+        Some(rupd::test_support::core_command(
+            &self.core_home,
+            session,
+            &self.path,
+            args,
+        ))
     }
 
     /// On macOS the core runs under a one-shot launchd job that outlives `rupd`: ask the core in
