@@ -1,6 +1,6 @@
 # UI: keep Rail focus after dismissing a row menu
 
-Acceptance for [#5951](https://github.com/roundup-app/roundup/issues/5951). Journey: Intervene and Review. This specification adds an observer for the single-row continuation of U5690a/U5690e and U358; it changes no runtime behavior. Tests marked planned belong to implementation.
+Acceptance for [#5951](https://github.com/saadshahd/roundup/issues/5951). Journey: Intervene and Review. This specification adds an observer for the single-row continuation of U5690a/U5690e and U358; it changes no runtime behavior. Tests marked planned belong to implementation.
 
 Policy: U5690a (`scenarios/ui-rail-selection-actions.md`) already replaces U2694g's selection preservation for a context click outside the selection. That click selects its target without activating it. This scenario keeps that rule and U358's next-row focus rule together through menu dismissal. It does not extend multi-selection removal, confirmation, removal scope or Undo/Redo semantics.
 

@@ -1,6 +1,6 @@
 # A helper ends when the last process that needs it ends (HL8977)
 
-Module: `crates/rpc` (the helper process registry, beside the spawn helper of CS8908a), `crates/terminal` (`herdr-core` servers), `crates/rupd` (`dns-sd`) and `scenarios/` only for this specification. Ids: HL8977a–HL8977c. Work order: [#8977](https://github.com/roundup-app/roundup/issues/8977) (split from #8917, its bar 3; related #8895). Terms: Daemon, Terminal, Project (`GLOSSARY.md`).
+Module: `crates/rpc` (the helper process registry, beside the spawn helper of CS8908a), `crates/terminal` (`herdr-core` servers), `crates/rupd` (`dns-sd`) and `scenarios/` only for this specification. Ids: HL8977a–HL8977c. Work order: [#8977](https://github.com/saadshahd/roundup/issues/8977) (split from #8917, its bar 3; related #8895). Terms: Daemon, Terminal, Project (`GLOSSARY.md`).
 
 Seen on 2026-12-07: 16 `herdr-core --hc-launchd` servers, 10 hours to 7 days old, whose starting process was gone, and `dns-sd` children left by a killed Daemon. A helper is a long-lived program roundup starts for a process (a Daemon, the App) and that process alone needs.
 

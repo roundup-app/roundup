@@ -71,7 +71,7 @@ it("u7889a_a_screen_line_matches_only_a_printed_command_wrapped_or_not", () => {
 });
 
 it("u7889a_a_door_terminal_shows_a_play_mark_beside_a_printed_shell_line", async () => {
-  const MERGE = "gh pr merge 8251 -R roundup-app/roundup --admin --merge";
+  const MERGE = "gh pr merge 8251 -R saadshahd/roundup --admin --merge";
   const mounted = await mountPane([door("w", "working", "working")], [info("t-w")]);
 
   mounted.app.handlers["agent.printedCommands"] = () => ({ commands: [MERGE] });
