@@ -207,6 +207,7 @@ impl Fixture {
         Request {
             data: &self.data,
             id: "7",
+            attempt: "1",
             cwd: &self.cwd,
             prompt: None,
             model: None,
@@ -409,4 +410,97 @@ fn oa4_a_prompt_the_launch_carries_is_owed_no_steer() {
     let owed = run(Adapter::ClaudeCode);
     assert!(owed.first().pending());
     assert!(owed.input_started());
+}
+
+const CHAT_MESSAGE: &str = include_str!("recorded/chat_message.json");
+const SESSION_CREATED: &str = include_str!("recorded/session_created.json");
+const SESSION_UPDATED: &str = include_str!("recorded/session_updated.json");
+
+fn recorded(json: &str) -> serde_json::Value {
+    serde_json::from_str(json).unwrap()
+}
+
+#[test]
+fn a9254c_only_a_user_chat_message_with_words_carries_a_prompt() {
+    let chat = recorded(CHAT_MESSAGE);
+    assert!(owns(&chat));
+    let cut_chat = crate::hooks::cut_payload(&chat);
+    assert_eq!(
+        crate::hooks::see(&cut_chat).prompt,
+        Some("Fix the refresh race in token.ts")
+    );
+    assert_eq!(crate::hooks::see(&cut_chat).name, "chat.message");
+
+    // Non-prompt events and non-user / empty / synthetic parts carry no prompt.
+    for raw in [SESSION_CREATED, SESSION_UPDATED] {
+        let payload = recorded(raw);
+        assert!(owns(&payload));
+        assert!(
+            crate::hooks::see(&crate::hooks::cut_payload(&payload))
+                .prompt
+                .is_none()
+        );
+    }
+    let mut empty = chat.clone();
+    empty["output"]["parts"][0]["text"] = serde_json::json!("");
+    assert!(see(&empty).unwrap().prompt.is_none());
+
+    let mut assistant = chat.clone();
+    assistant["output"]["message"]["role"] = serde_json::json!("assistant");
+    assert!(see(&assistant).unwrap().prompt.is_none());
+
+    let mut synthetic = chat.clone();
+    synthetic["output"]["parts"] = serde_json::json!([
+        {"type": "text", "text": "system", "synthetic": true},
+        {"type": "text", "text": "real user prompt"}
+    ]);
+    assert_eq!(see(&synthetic).unwrap().prompt, Some("real user prompt"));
+
+    // Foreign payloads stay owned by their own Adapters.
+    assert!(!owns(
+        &serde_json::json!({"hook_event_name": "UserPromptSubmit", "prompt": "hi"})
+    ));
+    assert!(!owns(
+        &serde_json::json!({"hookEventName": "PreInvocation", "lastUserInput": "hi"})
+    ));
+
+    // A8473m: a huge prompt cuts to a small Spool line while keeping its head.
+    let mut huge = chat.clone();
+    huge["output"]["parts"][0]["text"] = serde_json::json!("x".repeat(100_000));
+    let small = cut(&huge);
+    assert!(serde_json::to_vec(&small).unwrap().len() < 16 * 1024);
+    assert_eq!(see(&small).unwrap().prompt.unwrap().len(), 1024);
+
+    // OA3: Status and Kind still fold nothing from an OpenCode Signal.
+    let (mut adapter, _) = fold();
+    adapter.observe(Observation::Program {
+        status: status(Kind::Idle),
+        blocked: None,
+    });
+    assert!(adapter.observe(Observation::Signal(chat)).changed.is_none());
+}
+
+#[test]
+fn a9254c_launch_installs_chat_message_plugin_calling_rup_signal() {
+    let fx = fixture();
+    let request = Request {
+        attempt: "3",
+        ..fx.request()
+    };
+    launch_with(fx.var(), &request).unwrap();
+    let plugin = fx.data.join("agents/7.opencode/plugins/roundup.js");
+    let source = std::fs::read_to_string(&plugin).unwrap();
+    assert!(source.contains("\"chat.message\""));
+    assert!(source.contains(&serde_json::to_string(&fx.rup.to_string_lossy()).unwrap()));
+    assert!(source.contains("[\"signal\", \"7\"]"));
+    assert!(source.contains("ROUNDUP_ATTEMPT: \"3\""));
+
+    // A13: a symlinked plugins folder inside the config dir is refused.
+    let elsewhere = fx.data.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::remove_dir_all(fx.data.join("agents/7.opencode/plugins")).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, fx.data.join("agents/7.opencode/plugins")).unwrap();
+    let err = launch_with(fx.var(), &request).unwrap_err();
+    assert_eq!(err.code, code::INVALID_PARAMS);
+    assert!(std::fs::read_dir(&elsewhere).unwrap().next().is_none());
 }
