@@ -101,6 +101,15 @@ const adoptEditor = (
   if (from.first && from.recovered && from.recovered.selection) ready.restoreSelection(from.recovered.selection);
 };
 
+// R9119a: the read-only walk mounts one frame after the first layout, so the open's first frame holds the header.
+const afterFirstFrame = () => {
+  const [mounted, setMounted] = createSignal(false);
+  const frame = requestAnimationFrame(() => setMounted(true));
+  onCleanup(() => cancelAnimationFrame(frame));
+
+  return mounted;
+};
+
 const PadBody = (props: {
   initialFocus: ReturnType<typeof captureFocus>;
   initial: Pad;
@@ -494,18 +503,13 @@ const PadBody = (props: {
         <Show when={conflictActor()}><button data-button="quiet" type="button" class="word" onClick={() => keepMine()}>{copy.keepMine}</button><BusyButton kind="quiet" class="word" busyLabel={copy.discarding} onClick={useTheirs}>{copy.useTheirs}</BusyButton></Show>
       </>; } });
 
-  // R9119a: the read-only walk mounts one frame after the first layout, so the open's first frame holds the header.
-  const [walkMounted, setWalkMounted] = createSignal(false);
-  const walkFrame = requestAnimationFrame(() => setWalkMounted(true));
-  onCleanup(() => cancelAnimationFrame(walkFrame));
-
+  const walkMounted = afterFirstFrame();
   /** The diff hides the walk, so the header then stands above it; otherwise the walk holds it in its own column. */
   const headAbove = () => !reading() || changes.showing() || !walkMounted();
 
   const head = () => (
     <PadHead
-      touch={props.touch} reading={reading()} deleted={deleted()} changes={changes}
-      deleteBlocked={connected.drafts.undo.pending() || connected.drafts.undo.uncertain()}
+      touch={props.touch} reading={reading()} deleted={deleted()} changes={changes} deleteBlocked={connected.drafts.undo.pending() || connected.drafts.undo.uncertain()}
       onExport={() => void exportToFile()} onDelete={() => { actionFailure.clear(); void remove("key"); }} onEdit={edit} onDone={() => done()}
       heading={<Show when={reading()} fallback={<PadTitle name={name} incarnation={destination.object} onRenamed={props.onRenamed} locked={deleted()} reload={list.reload} returnFocus={() => editor?.focus()} fail={message => { if (message === null) actionFailure.clear(); else actionFailure.show(message); }} />}><span class="pad-head-name">{name}</span></Show>}
     />
