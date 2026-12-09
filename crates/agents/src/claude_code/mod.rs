@@ -510,8 +510,12 @@ impl ClaudeCode {
         }
         let (mut kind, mut label) = hook_status(payload)?;
         self.waiting = Wait::opened_by(payload);
-        if event == Some("Stop") {
-            self.background.stopped = true;
+        // A tool call after a Stop is a turn the Stop did not end: a process read that lands
+        // after it must not end that turn (TS8).
+        match event {
+            Some("Stop") => self.background.stopped = true,
+            Some("PreToolUse") => self.background.stopped = false,
+            _ => {}
         }
         // DCL3: a Stop while background work runs does not finish the Agent.
         if self.background.stopped && kind == Kind::Idle && self.background.holds() {
@@ -612,7 +616,17 @@ impl ClaudeCode {
 
     /// The Stop kept Working by background work is over once nothing runs.
     fn release_hold(&mut self) -> Option<Status> {
-        if self.background.stopped && !self.background.holds() && self.ending == Ending::Running {
+        // A Stop that held nothing already ended the turn; work that starts after it still needs
+        // its next read, so only a held turn is released.
+        let held = self
+            .status
+            .as_ref()
+            .is_some_and(|s| s.kind == Kind::Working);
+        if held
+            && self.background.stopped
+            && !self.background.holds()
+            && self.ending == Ending::Running
+        {
             self.background.stopped = false;
             return self.end_turn();
         }
