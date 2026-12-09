@@ -26,7 +26,7 @@ struct Assembling {
 pub(crate) struct Cutter {
     dir: PathBuf,
     /// Bytes carried to the next feed: the unfinished APC, or the start of one.
-    held: Vec<u8>,
+    pending: Vec<u8>,
     assembling: Option<Assembling>,
     paths: HashMap<String, PathBuf>,
 }
@@ -35,7 +35,7 @@ impl Cutter {
     pub(crate) fn new(dir: PathBuf) -> Self {
         Self {
             dir,
-            held: Vec::new(),
+            pending: Vec::new(),
             assembling: None,
             paths: HashMap::new(),
         }
@@ -44,24 +44,24 @@ impl Cutter {
     /// `bytes` with each complete picture APC replaced; the tail of a split one waits for the next call.
     pub(crate) fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
         let mut out = Vec::with_capacity(bytes.len());
-        // Where the held APC's terminator may begin: its last byte could be the terminator's ESC.
-        let resume = self.held.len().saturating_sub(1);
-        let mut work = std::mem::take(&mut self.held);
+        // Where the pending APC's terminator may begin: its last byte could be the terminator's ESC.
+        let resume = self.pending.len().saturating_sub(1);
+        let mut work = std::mem::take(&mut self.pending);
         work.extend_from_slice(bytes);
         let mut at = 0;
         loop {
             let rest = tail(&work, at);
             let Some(start) = find(rest, APC_START).map(|n| at + n) else {
                 // A bare ESC passes, since holding it would stall a program's own escape; only inside a
-                // chunked picture is the next APC's start expected, so only there is its start held.
+                // chunked picture is the next APC's start expected, so only there is its start pending.
                 let keep = if self.assembling.is_some() {
                     partial_start(rest)
                 } else {
                     0
                 };
-                let (pass, held) = rest.split_at(rest.len() - keep);
+                let (pass, pending) = rest.split_at(rest.len() - keep);
                 out.extend_from_slice(pass);
-                self.held = held.to_vec();
+                self.pending = pending.to_vec();
                 return out;
             };
             out.extend_from_slice(work.get(at..start).unwrap_or_default());
@@ -75,7 +75,7 @@ impl Cutter {
                     self.assembling = None;
                     return out;
                 }
-                self.held = tail(&work, start).to_vec();
+                self.pending = tail(&work, start).to_vec();
                 return out;
             };
             let body = work.get(start + APC_START.len()..end).unwrap_or_default();
