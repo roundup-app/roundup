@@ -199,6 +199,8 @@ async fn agent_fixture(runner: Git) -> (Fixture, String, PathBuf, Pair) {
         .unwrap();
     let node = f.spawn(None, None).await.unwrap();
     let path = node.worktree().expect("a Worktree").path.into();
+    // The spawn's exec starts one remote refresh (G2d); let it end before a test moves the remote.
+    tokio::time::sleep(Duration::from_millis(500)).await;
     (f, node.base.id, path, pair)
 }
 
