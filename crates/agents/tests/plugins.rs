@@ -13,7 +13,7 @@ fn q11_materializes_complete_pinned_plugins_offline() {
     for (path, name, version) in bundle
         .directories()
         .iter()
-        .zip([("hope", "14.0.0"), ("hunch", "0.33.0"), ("hold", "2.0.0")])
+        .zip([("hope", "14.2.0"), ("hunch", "0.38.0"), ("hold", "3.2.0")])
         .map(|(path, (name, version))| (path, name, version))
     {
         let manifest: serde_json::Value = serde_json::from_slice(
@@ -85,8 +85,8 @@ fn q11_every_asset_matches_pinned_provenance_and_source_bytes() {
             }
         }
     }
-    assert_eq!(counts, [130, 54, 7]);
-    assert_eq!(inventory.lines().count(), 193);
+    assert_eq!(counts, [131, 58, 8]);
+    assert_eq!(inventory.lines().count(), 199);
 }
 
 #[test]
