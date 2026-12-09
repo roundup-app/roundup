@@ -158,9 +158,11 @@ pub(super) async fn feed(
         for chunk in frame.chunks(READ_CHUNK) {
             stream::publish(shared, number, chunk, &recorder, screen, output)?;
         }
-        // Parsing is synchronous and a flood's frames are always ready, so only this yield stops
-        // the task holding its worker, and the echoes queued behind it, for tokio's whole budget (TE9163b).
-        tokio::task::yield_now().await;
+        // A flood's frames are always ready, so only a yield stops the task holding its worker, and the
+        // echoes behind it, for tokio's whole budget (TE9163b); X14: a program being stopped is drained at once.
+        if !shared.is_stopping(number) {
+            tokio::task::yield_now().await;
+        }
     }
     Ok(reader.closed.as_ref().and_then(exit_code))
 }
