@@ -78,6 +78,7 @@ pub mod rewind;
 mod scan;
 pub use links::LinksModel;
 mod stop_judge;
+pub use claude_code::{STALL_MS, STALLED};
 pub use stop_judge::{StopModel, stop_asks};
 pub mod worktree;
 
