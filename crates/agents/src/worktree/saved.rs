@@ -95,7 +95,7 @@ impl Git {
         let tree = files(&["write-tree"])?;
         // The folder's own index, as the Agent staged it; one git cannot write (a conflict) or
         // read (no registration) leaves nothing staged.
-        let staged = if listed.is_some() {
+        let staged = if listed.is_some() && worktree.path.join(".git").exists() {
             self.run(&worktree.path, &["write-tree"]).ok()
         } else {
             None

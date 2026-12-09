@@ -105,8 +105,8 @@ impl Agents {
     }
 
     /// OA2, CA2, AY2: start a TUI Adapter's program as `launch` says. Its launch carries the
-    /// opening prompt, and the vendor offers no permission mode or Machine seam to pass on;
-    /// only agy takes a saved conversation to resume.
+    /// opening prompt, and the vendor offers no Machine seam to pass on; only agy takes a saved
+    /// conversation to resume and a permission mode.
     async fn start_tui(
         &self,
         adapter: models::Adapter,
@@ -121,6 +121,7 @@ impl Agents {
             attach,
             size,
             prompt,
+            permission,
             ..
         } = launch;
         let mcp = models::mcp_on(
@@ -133,6 +134,10 @@ impl Agents {
         let (model, effort) = (node.model(), node.effort());
         let rup = self.launcher.rup().to_owned();
         let resume = resume.is_some();
+        let role = match node.kind() {
+            NodeKind::Workstream => Role::Door,
+            _ => Role::Agent,
+        };
         let (argv, env) = tokio::task::spawn_blocking(move || {
             if adapter == models::Adapter::Agy {
                 return agy::launch(&agy::Request {
@@ -147,11 +152,14 @@ impl Agents {
                     rup: &rup,
                     resume: resume_id.as_deref(),
                     machine: machine.as_deref(),
+                    permission,
+                    role,
                 });
             }
             if adapter == models::Adapter::Codex {
                 return codex::launch(&codex::Request {
                     id: &id_text,
+                    attempt: &attempt_text,
                     cwd: &cwd_path,
                     prompt: prompt.as_deref(),
                     model: model.as_deref(),
@@ -165,6 +173,7 @@ impl Agents {
             opencode::launch(&opencode::Request {
                 data: &data,
                 id: &id_text,
+                attempt: &attempt_text,
                 cwd: &cwd_path,
                 prompt: prompt.as_deref(),
                 model: model.as_deref(),

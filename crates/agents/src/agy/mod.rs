@@ -3,10 +3,12 @@
 //! server, in a folder of roundup's own, so nothing of the user's agy setup is written (P8).
 //! Outside this module an id, a variable and a payload key are opaque.
 
+mod approval;
 mod hook;
 mod launch;
 mod models;
 
+pub use approval::decision;
 pub(crate) use hook::{cut, launch_ack, owns, see};
 pub(crate) use launch::{Request, discard, launch};
 pub(crate) use models::{engine, is_tier, models};
@@ -21,5 +23,18 @@ pub(crate) fn starting(
     program_fold::hooked(clock, hook::moved, hook::program_moved)
 }
 
+/// AY10: agy's fold when spawned with a prompt, working from its launch until its first `Stop`.
+pub(crate) fn starting_prompted(
+    clock: impl Fn() -> i64 + Send + 'static,
+) -> (Box<dyn AgentAdapter + Send>, View) {
+    program_fold::hooked_working(clock, hook::moved, hook::program_moved)
+}
+
+#[cfg(test)]
+mod approval_tests;
+#[cfg(test)]
+mod blocked_tests;
+#[cfg(test)]
+mod receipt_tests;
 #[cfg(test)]
 mod tests;

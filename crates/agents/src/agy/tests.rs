@@ -1,5 +1,7 @@
 use super::*;
+use crate::Role;
 use crate::agy::launch::{Request, launch_with};
+use crate::claude_code::Permission;
 use crate::{AgentAdapter, Folded, Observation};
 use contracts::{Kind, Status};
 use rpc::code;
@@ -12,7 +14,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 const CONVERSATION: &str = "ec0c9c1a-5b7e-4d3a-9f2e-1d6a7b8c9d01";
 
-fn recorded(event: &str) -> Value {
+pub(super) fn recorded(event: &str) -> Value {
     let text = match event {
         "SessionStart" => include_str!("recorded/session_start.json"),
         "PreInvocation" => include_str!("recorded/pre_invocation.json"),
@@ -23,16 +25,16 @@ fn recorded(event: &str) -> Value {
     serde_json::from_str(text).unwrap()
 }
 
-fn kind(folded: &Folded) -> Option<Kind> {
+pub(super) fn kind(folded: &Folded) -> Option<Kind> {
     folded.changed.as_ref().map(|status| status.kind)
 }
 
-fn fold() -> Box<dyn AgentAdapter + Send> {
+pub(super) fn fold() -> Box<dyn AgentAdapter + Send> {
     let now = Arc::new(AtomicI64::new(1));
     starting(move || now.load(Ordering::SeqCst)).0
 }
 
-fn signal(adapter: &mut Box<dyn AgentAdapter + Send>, payload: Value) -> Folded {
+pub(super) fn signal(adapter: &mut Box<dyn AgentAdapter + Send>, payload: Value) -> Folded {
     adapter.observe(Observation::Signal(payload))
 }
 
@@ -147,14 +149,27 @@ fn ay3_the_cut_keeps_what_the_readers_read_and_drops_the_rest() {
         .keys()
         .map(String::as_str)
         .collect();
-    assert!(keys.iter().all(|key| !matches!(
-        *key,
-        "lastUserInput" | "cwd" | "transcriptPath" | "workspacePaths"
-    )));
+    assert!(
+        keys.iter()
+            .all(|key| !matches!(*key, "cwd" | "transcriptPath" | "workspacePaths"))
+    );
 }
 
 fn moved_of(payload: &Value) -> Option<(Kind, String)> {
     super::hook::moved(None, payload)
+}
+
+#[test]
+fn a9254a_only_a_pre_invocation_with_words_carries_a_prompt() {
+    let payload = recorded("PreInvocation");
+    assert_eq!(
+        see(&cut(&payload)).and_then(|seen| seen.prompt.map(str::to_owned)),
+        Some("Reply with the single word ok. Use no tools.".into())
+    );
+    let mut empty = payload.clone();
+    empty["lastUserInput"] = json!("");
+    assert!(see(&empty).unwrap().prompt.is_none());
+    assert!(see(&recorded("Stop")).unwrap().prompt.is_none());
 }
 
 #[test]
@@ -230,16 +245,16 @@ fn ay1_a_list_the_parser_refuses_leaves_the_builtin_list_in_force() {
     assert_eq!(engine(), ("agy", "Antigravity"));
 }
 
-struct Setup {
+pub(super) struct Setup {
     root: tempfile::TempDir,
     data: PathBuf,
     cwd: PathBuf,
-    rup: PathBuf,
+    pub(super) rup: PathBuf,
     temp: PathBuf,
 }
 
 impl Setup {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().canonicalize().unwrap();
         let (data, cwd, bin, temp) = (
@@ -265,7 +280,7 @@ impl Setup {
         }
     }
 
-    fn var(&self) -> impl Fn(&str) -> Option<OsString> + use<> {
+    pub(super) fn var(&self) -> impl Fn(&str) -> Option<OsString> + use<> {
         let (path, temp) = (self.rup.parent().unwrap().to_owned(), self.temp.clone());
         move |name| match name {
             "PATH" => Some(path.clone().into_os_string()),
@@ -274,7 +289,7 @@ impl Setup {
         }
     }
 
-    fn request(&self) -> Request<'_> {
+    pub(super) fn request(&self) -> Request<'_> {
         Request {
             data: &self.data,
             id: "7",
@@ -287,11 +302,13 @@ impl Setup {
             rup: &self.rup,
             resume: None,
             machine: None,
+            permission: Permission::Inherit,
+            role: Role::Agent,
         }
     }
 
     /// The launch folder of the one Agent launched.
-    fn dir(&self) -> PathBuf {
+    pub(super) fn dir(&self) -> PathBuf {
         let mut found = self
             .temp
             .read_dir()
@@ -303,7 +320,7 @@ impl Setup {
     }
 }
 
-fn read(path: &Path) -> Value {
+pub(super) fn read(path: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
 
@@ -333,7 +350,7 @@ fn ay2_the_hooks_run_rup_signal_with_the_attempt_and_answer_json() {
     let events = hooks["roundup"].as_object().unwrap();
     assert_eq!(
         events.keys().collect::<Vec<_>>(),
-        ["SessionStart", "PreInvocation", "Stop"]
+        ["SessionStart", "PreInvocation", "Stop", "PreToolUse"]
     );
     let command = events["Stop"][0]["command"].as_str().unwrap();
     assert_eq!(
@@ -515,7 +532,7 @@ fn ay5_a_listed_model_id_passes_through_as_given() {
     assert_eq!(argv[5..], ["--model", "gemini-4-neon-low"]);
 }
 
-fn osc_observation(raw: &str) -> Observation {
+pub(super) fn osc_observation(raw: &str) -> Observation {
     use base64::Engine;
     let body = raw.strip_prefix("7501;").expect("OSC 7501 prefix");
     let mut kind = None;
@@ -564,7 +581,7 @@ fn osc_observation(raw: &str) -> Observation {
     }
 }
 
-fn replay(recorded: &str) -> (Vec<(Kind, String)>, u64) {
+pub(super) fn replay(recorded: &str) -> (Vec<(Kind, String)>, u64) {
     let events: Vec<Value> = serde_json::from_str(recorded).unwrap();
     let mut adapter = fold();
     let mut transitions = Vec::new();
@@ -664,10 +681,11 @@ fn ay7_routine_work_startup_auth_flash_and_unreadable_labels_never_raise_needs_y
     );
     assert_eq!(finished, 1);
 
-    // NY4: an unreadable `needs-you` label leaves the Status as it was.
+    // NY4: a non-empty unreadable `needs-you` label leaves the Status as it was (empty/blank
+    // `msg` gets a readable fallback label under AY12).
     let mut adapter = fold();
     signal(&mut adapter, recorded("PreInvocation"));
-    for bad in ["", "   ", "{}", "[]", "..."] {
+    for bad in ["{}", "[]", "..."] {
         let status = Status {
             kind: Kind::NeedsYou,
             label: bad.into(),

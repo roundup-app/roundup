@@ -17,7 +17,7 @@ import time
 
 log = os.environ.get("FAKE_CODEX_LAUNCH_LOG")
 if log:
-    names = ("CODEX_HOME", "ROUNDUP_AGENT_ID", "PATH")
+    names = ("CODEX_HOME", "ROUNDUP_AGENT_ID", "ROUNDUP_ATTEMPT", "PATH")
     with open(log, "a") as out:
         out.write(
             json.dumps(

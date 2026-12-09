@@ -642,3 +642,5 @@ The Linux runner spawns a process in about 1 ms, so the cut there (29%) understa
 `entryGzipBytes` in `apps/desktop/budgets/startup.json` is 656393: the entry graph of `pnpm --filter desktop build` at `f8eb6645a` is 625136 gzip bytes (1809617 raw), plus 5%. `check:startup` exits 0 against it.
 
 Measured on CI (check.yml web lane, five runs of one job, 2026-12-07; for reading only, none gates): Rail row median 583 to 912 ms, Pad p95 118 to 222 ms, Todo p95 54 to 88 ms, Changes p95 344 to 562 ms. A reading from one run alone moves by 1.6 to 1.9 times between runners, which is why the gate pairs.
+
+Recorded first-open p95 (R9307a; `check` run on `main`, [48353748469](https://github.com/saadshahd/roundup/actions/runs/48353748469), 2026-12-09, `target/start-measure.json` from the web lane's R8935d job): Pad 84.2 ms, Todo 25.9 ms, Changes 170.0 ms. The Todo reading is above the 16 ms target (`overTarget` lists `todo`), so #9230 is reopened with it (R9307b). A PR lowers the recorded Todo reading and never raises it.

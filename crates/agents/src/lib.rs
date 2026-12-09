@@ -48,6 +48,7 @@ mod convert;
 pub mod file_stream;
 pub mod guard;
 mod hooks;
+pub use agy::decision as agy_decision;
 pub use hooks::cut_payload;
 mod id;
 mod launch_files;
@@ -101,6 +102,9 @@ pub(crate) struct Seen<'a> {
     pub(crate) name: &'a str,
     /// The prompt a submission carries (empty when it carries none); `None` for any other Signal.
     pub(crate) prompt: Option<&'a str>,
+    /// Whether the Signal starts a prompt turn, acknowledging a typed Steer or launch-carried
+    /// opening prompt (AY8, AY9).
+    pub(crate) turn_start: bool,
     /// Whether the Signal readies a fresh Agent for its first prompt (H12).
     pub(crate) session_start: bool,
     /// A21: the conversation a session start names, accepted only as a UUID.

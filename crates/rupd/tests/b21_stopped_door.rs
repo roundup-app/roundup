@@ -146,8 +146,8 @@ impl Run {
                 )
                 .await
                 .unwrap();
-            // Settle the Job's own traffic before the Door stops, so only the backlog is counted.
-            run.idle(job["id"].as_str().unwrap(), 2).await;
+            // Settle the Job's first-prompt turn (rev 4) before stopping so its message.send cannot race.
+            run.idle(job["id"].as_str().unwrap(), 4).await;
         }
         let kind = if open_job { "question" } else { "note" };
         run.pend(&run.agent, kind, "second retained").await;
