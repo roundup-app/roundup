@@ -144,6 +144,11 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
     if (gone) drawer.close("key");
   });
 
+  // R9119b: Pr, Refs and Comments mount one frame after the first layout, so the open's first frame holds Header, title and Meta.
+  const [later, setLater] = createSignal(false);
+  const frame = requestAnimationFrame(() => setLater(true));
+  onCleanup(() => cancelAnimationFrame(frame));
+
   let detail: HTMLDivElement | undefined;
   let titleRow: HTMLDivElement | undefined;
 
@@ -308,8 +313,10 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
                     />
                   </div>
                 )}</Show>
-                <TodoPr id={props.id} pr={row().pr} done={row().done} onSaved={clearFailure} /><TodoRefs id={props.id} saved={saved} onSaved={clearFailure} />
-                <TodoComments id={props.id} saved={saved} onSaved={clearFailure} onSent={props.onComment} onCapture={setCaptured} />
+                <Show when={later()}>
+                  <TodoPr id={props.id} pr={row().pr} done={row().done} onSaved={clearFailure} /><TodoRefs id={props.id} saved={saved} onSaved={clearFailure} />
+                  <TodoComments id={props.id} saved={saved} onSaved={clearFailure} onSent={props.onComment} onCapture={setCaptured} />
+                </Show>
               </>
             )}
           </Show>
