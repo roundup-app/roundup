@@ -7,8 +7,8 @@ use contracts::extension::{Capability, CommandDecl, SettingDecl, SettingKind};
 use serde_json::Value;
 
 pub(super) const FILE: &str = "rup-extension.json";
-const PERMISSIONS: [&str; 8] = [
-    "agents", "todos", "pads", "project", "bus", "ui", "store", "clock",
+const PERMISSIONS: [&str; 9] = [
+    "agents", "todos", "pads", "project", "models", "bus", "ui", "store", "clock",
 ];
 
 /// MC42: what a single-file action may use, with no manifest to ask for more.

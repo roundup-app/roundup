@@ -614,8 +614,12 @@ impl Host {
                 Ok(json!(u64::try_from(provenance::now_ms()).unwrap_or(0)))
             }
             "store" => self.store_call(&manifest.dir, function, params),
-            "agents" | "todos" | "pads" | "project" => {
-                let namespace = permission.trim_end_matches('s');
+            "agents" | "todos" | "pads" | "project" | "models" => {
+                let namespace = if permission == "models" {
+                    permission
+                } else {
+                    permission.trim_end_matches('s')
+                };
                 let method = format!("{namespace}.{function}");
                 let place = permission == "agents"
                     && function == "spawn"

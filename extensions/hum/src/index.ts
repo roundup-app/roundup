@@ -33,11 +33,12 @@ type Dollar = {
 		update(p: { id: number; title: null; body: null; pr: number }): Promise<object>;
 	};
 	readonly daemon: { ping(): Promise<{ project: string }> };
-	readonly project: { get(): Promise<{ worktrees: { on: boolean; check: string | null } }> };
+	readonly project: { get(): Promise<{ worktrees: { on: boolean; check: string | null }; models?: { roles: readonly { role: string; engine: string | null; model: string | null }[] } }> };
+	readonly models: { list(): Promise<{ engines: readonly { id: string; models: readonly { id: string }[] }[] }> };
 	readonly messages: { send(p: { to: string; kind: "note"; body: string }): Promise<object> };
 	readonly pads: { read(p: { name: string }): Promise<{ text: string }> };
 	readonly agents: {
-		spawn(p: Partial<StepSpawn> & { prompt: string; cwd: string; visibility?: "shown" }): Promise<{ id: string }>;
+		spawn(p: Partial<StepSpawn> & { prompt: string; cwd: string; engine?: string; visibility?: "shown" }): Promise<{ id: string }>;
 		land(p: { id: string }): Promise<object>;
 	};
 	readonly store: { get(p: { key: string }): Promise<Saved | Intake | true | null>; set(p: { key: string; value: Saved | Intake | true | null }): Promise<object> };
@@ -143,6 +144,20 @@ const runKey = (id: number): string => `run:${id}`;
 /** HU102, HU101: what hum tells GitHub of a Todo made from an issue. */
 export type Mirror = { readonly asked: (id: number, text: string, choices: readonly string[]) => Promise<void>; readonly closes: (id: number) => Promise<string | undefined> };
 
+/** HU103: the Engine and Model a step starts on. A Role the Project set with a Model passes none, so the Daemon applies it; otherwise the tier's Model goes only where the Engine in force offers it. Read at each spawn. */
+const choiceOf = async ($: Dollar, tier: string | undefined): Promise<{ engine?: string; model?: string }> => {
+	const entry = (await $.project.get()).models?.roles.find((own) => own.role === "subagent");
+	const engine = entry?.engine ?? undefined;
+	const chosen = engine === undefined ? {} : { engine };
+
+	if (entry?.model != null || tier === undefined) return chosen;
+
+	const { engines } = await $.models.list();
+	const offer = engine === undefined ? engines[0] : engines.find((own) => own.id === engine);
+
+	return offer?.models.some((own) => own.id === tier) ? { ...chosen, model: tier } : chosen;
+};
+
 export const hostOf = (on: On, $: Dollar, mirror?: Mirror): Host => {
 	const project = async (): Promise<string> => (await $.daemon.ping()).project;
 
@@ -185,7 +200,11 @@ export const hostOf = (on: On, $: Dollar, mirror?: Mirror): Host => {
 	changes: async (branch) => readChange(worktreeOf(await project(), branch), shipped),
 	blobs: async (branch, paths) => contentIds(worktreeOf(await project(), branch), paths),
 	commit: async (branch, message) => commitAll(worktreeOf(await project(), branch), message),
-	spawn: async (params) => $.agents.spawn({ cwd: await project(), ...params }),
+	spawn: async ({ model, ...params }) => {
+		const chosen = await choiceOf($, model);
+
+		return $.agents.spawn({ cwd: await project(), ...params, ...chosen });
+	},
 	show: async (panel) => {
 		try {
 			await on.show(panel);
