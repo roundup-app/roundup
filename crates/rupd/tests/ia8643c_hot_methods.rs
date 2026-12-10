@@ -58,8 +58,9 @@ async fn ia8643c_hot_methods_stay_under_50_ms_with_ten_working_agents() {
     }
 
     let began = std::time::Instant::now();
+    let mut pace = tokio::time::interval(Duration::from_secs(1));
     while began.elapsed() < Duration::from_secs(30) {
-        let tick = tokio::time::sleep(Duration::from_secs(1));
+        pace.tick().await;
         let mut calls = Vec::new();
         for (id, attempt) in &agents {
             let user = run.user.clone();
@@ -80,7 +81,6 @@ async fn ia8643c_hot_methods_stay_under_50_ms_with_ten_working_agents() {
         for call in calls {
             call.await.unwrap();
         }
-        tick.await;
     }
 
     let rows: Vec<contracts::BusyRow> =
