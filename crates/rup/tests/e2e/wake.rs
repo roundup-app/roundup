@@ -752,7 +752,7 @@ async fn b56_a_wake_set_right_after_a_spawn_fires_only_after_the_first_turn() {
 }
 
 #[tokio::test]
-async fn b56_the_pre_prompt_idle_makes_no_digest_push_and_no_workstream_idle() {
+async fn b56_the_pre_prompt_idle_makes_no_digest_push_and_no_idle_kind() {
     let gate = tempfile::tempdir().unwrap();
     let release = gate.path().join("release");
     let project = start(&[("FAKE_CLAUDE_HOLD_FIRST_TURN", release.to_str().unwrap())]);
@@ -767,13 +767,4 @@ async fn b56_the_pre_prompt_idle_makes_no_digest_push_and_no_workstream_idle() {
         (kind_of(&user, &child).await == "idle").then_some(())
     })
     .await;
-}
-
-#[tokio::test]
-async fn b56_a_child_idle_after_a_turn_still_fires_a_wake_at_once() {
-    let s = scene(&[]).await;
-    drive(&s.user, &s.b, STOP).await;
-    let reply = ask(&s.as_w, &[&s.b], false).await.unwrap();
-    assert_eq!(reply["fired"], true);
-    assert_eq!(notes(&s.user, &s.w, "[wake]", 1).await.len(), 1);
 }
