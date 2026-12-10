@@ -5,6 +5,7 @@ import { Dialog } from "../ui/Dialog";
 import { queueFocus } from "../keys/focus";
 import type { ProjectsState } from "../state/projects";
 import { outcomeOf, RpcError, type ProjectRequest, type ActionReply, type AppSeam } from "../app/seam";
+import { applied } from "../app/pending";
 import { withAppSettings } from "../settings/preferences";
 import { copy } from "./copy";
 
@@ -28,8 +29,8 @@ const finish = async (projects: ProjectsState, forProject: (path: string) => App
 
   // A refused Todo change answers the Agent with the target's own error; the Project opened, so no dialog.
   const call = () => request.method === "project.todoUpdate"
-    ? calls.rpc("todo.update", { id: request.params.id, title: request.params.title, body: request.params.body })
-    : calls.rpc("todo.assign", { id: request.params.id, owner: request.params.owner });
+    ? applied(() => calls.rpc("todo.update", { id: request.params.id, title: request.params.title, body: request.params.body }))
+    : applied(() => calls.rpc("todo.assign", { id: request.params.id, owner: request.params.owner }));
 
   try {
     const result = await call();

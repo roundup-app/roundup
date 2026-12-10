@@ -84,6 +84,8 @@ The `roundup` MCP server offers these tools. They are deferred: load a tool befo
 - `provenance_touched`: list the Touches one Actor made.
 - `project_open`: open an absolute existing folder through the App; wait for user consent when needed and return the final canonical opened path.
 - `project_start`: start an Agent, Workstream or Mode in a target Project through the App; return its canonical path, kind and row id.
+- `project_todoUpdate`: change the title or body of a Todo in another open Project through the App; start no Agent there.
+- `project_todoAssign`: assign a Todo in another open Project, or leave it unassigned, through the App; start no Agent there.
 - `project_rename`: ask the App to give this Project another name; the answer means asked, not done.
 - `agent_spawn`: start a child Agent in a folder of this Project, with an `order` (a `title` of at most six words, the one-sentence ask, the done condition, the limits), a `role` (`job` or `consult`) and a `prompt` (the working detail); it becomes your child.
 - `agent_check_report`: check a child's report against its pin, one verdict per pin fact.
