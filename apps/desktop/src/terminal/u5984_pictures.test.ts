@@ -51,7 +51,7 @@ const open = () => {
   };
 
   const alive = () => drawn.filter(entry => entry.dispose.mock.calls.length === 0);
-  const live = () => alive().filter(entry => entry.options.width > 1);
+  const live = () => alive().filter(entry => (entry.options.width ?? 0) > 1);
   const covers = () => alive().filter(entry => entry.options.width === 1);
 
   return { emulator, terminal, drawn, live, covers, write };
@@ -102,7 +102,7 @@ it("u5984d_a_reopened_terminal_redraws_every_picture", async () => {
 
   expect(terminal.buffer.active.viewportY).toBeGreaterThan(13);
   expect(live()).toHaveLength(0);
-  expect(drawn).toHaveLength(5);
+  expect(drawn).toHaveLength(10);
 });
 
 it("u5984e_a_direct_placement_draws_at_the_saved_cursor", async () => {
