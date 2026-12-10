@@ -82,6 +82,14 @@ impl Todos {
         Ok(self.get(ctx, contracts::todo::TodoId { id }).await?)
     }
 
+    /// HU102: whether Todo `id` has an open question that `asker` asked.
+    pub fn asked_by(&self, id: u32, asker: &str) -> bool {
+        self.store()
+            .ok()
+            .and_then(|s| s.open_question(id).ok().flatten())
+            .is_some_and(|open| open.asker.id == asker)
+    }
+
     /// HU7: answers Todo `id`'s open question with `text` when `asker` asked it; `false` when it has
     /// no question open from `asker`.
     pub async fn answer_open(
@@ -91,11 +99,7 @@ impl Todos {
         id: u32,
         text: &str,
     ) -> Result<bool, RpcError> {
-        let open = self
-            .store()
-            .ok()
-            .and_then(|s| s.open_question(id).ok().flatten());
-        if open.is_none_or(|open| open.asker.id != asker) {
+        if !self.asked_by(id, asker) {
             return Ok(false);
         }
         let params = contracts::todo::AnswerParams {

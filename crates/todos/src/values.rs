@@ -23,6 +23,7 @@ impl Todos {
             owner.as_ref(),
             p.priority,
             p.pr,
+            p.handling,
             ctx.touches.sequence()?,
         )?;
         ctx.touch(Verb::Wrote, &item(todo.id))?;
@@ -31,9 +32,14 @@ impl Todos {
     }
 
     pub(super) async fn update(&self, ctx: &Ctx, p: UpdateParams) -> Result<Todo, Error> {
-        if p.title.is_none() && p.body.is_none() && p.priority.is_none() && p.pr.is_none() {
+        if p.title.is_none()
+            && p.body.is_none()
+            && p.priority.is_none()
+            && p.pr.is_none()
+            && p.handling.is_none()
+        {
             return Err(Error::InvalidParams(
-                "update needs a title, a body, a priority or a pr".into(),
+                "update needs a title, a body, a priority, a handling or a pr".into(),
             ));
         }
         require_pr(p.pr.flatten())?;
@@ -42,6 +48,7 @@ impl Todos {
             let todo = store.get(p.id)?;
             if p.priority.is_none_or(|value| value == todo.priority)
                 && p.pr.is_none_or(|value| value == todo.pr)
+                && p.handling.is_none_or(|value| value == todo.handling)
             {
                 store.require_change(p.id, p.expected_change)?;
                 return Ok(todo);
@@ -53,6 +60,7 @@ impl Todos {
             p.body.as_deref(),
             p.priority,
             p.pr,
+            p.handling,
             p.expected_change,
             ctx.touches.sequence()?,
             &ctx.actor,

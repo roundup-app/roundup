@@ -254,6 +254,7 @@ mod tests {
             owner: None,
             refs: vec![],
             priority: None,
+            handling: None,
             pr: None,
         }
     }

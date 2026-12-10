@@ -30,12 +30,29 @@ export function register(on) {
 }
 "#;
 
-fn hum(root: &Path, uses: &[&str]) {
+const HUM_ANSWERS: &str = r#"import { appendFileSync } from "node:fs";
+export function register(on) {
+  on("action", { name: "user.hum", label: "Hum" }, async () => ({}));
+  on("todo", async ($, frame) => {
+    if (frame.event !== "owned") return;
+    const log = (line) => appendFileSync(new URL("answers.log", import.meta.url), line + "\n");
+    await $.todos.answer({ id: frame.id, text: "early" }).then(() => log("early ok"), (e) => log("early " + e.message));
+    await $.todos.ask({ id: frame.id, text: "go?" });
+    await $.todos.answer({ id: frame.id, text: "late" }).then(() => log("late ok"), (e) => log("late " + e.message));
+  });
+}
+"#;
+
+fn hum_with(root: &Path, uses: &[&str], module: &str) {
     let dir = extensions(root).join("hum");
     std::fs::create_dir_all(&dir).unwrap();
     let manifest = json!({"name": "hum", "module": "index.mjs", "permissions": ["store", "todos"], "uses": uses});
     std::fs::write(dir.join("rup-extension.json"), manifest.to_string()).unwrap();
-    std::fs::write(dir.join("index.mjs"), HUM).unwrap();
+    std::fs::write(dir.join("index.mjs"), module).unwrap();
+}
+
+fn hum(root: &Path, uses: &[&str]) {
+    hum_with(root, uses, HUM);
 }
 
 impl Fx {
@@ -145,6 +162,36 @@ async fn hu4_the_todo_frame_says_owned_taken_lapsed_and_answered() {
     let frames = fx.frames(5).await;
     assert_eq!(frames[4]["event"], "lapsed");
     assert_eq!(frames[4]["id"], id);
+}
+
+#[tokio::test]
+async fn hu102_an_extension_answers_only_the_question_it_asked() {
+    let fx = with(|root| hum_with(root, &["service", "todos.own"], HUM_ANSWERS)).await;
+    fx.hum_owns_todos().await;
+    let mut user = fx.user().await;
+    let hum = json!({"kind": "ext", "id": "ext:hum", "parent": null});
+    let id = user.call("todo.create", json!({"title": "t"})).await["result"]["id"].clone();
+    user.call("todo.assign", json!({"id": id, "owner": hum}))
+        .await;
+    let file = extensions(fx.root.path()).join("hum/answers.log");
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
+    let mut lines = Vec::new();
+    for _ in 0..100 {
+        lines = std::fs::read_to_string(&file)
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        if lines.len() >= 2 {
+            break;
+        }
+        tick.tick().await;
+    }
+    assert!(
+        lines[0].starts_with("early ") && lines[0] != "early ok",
+        "{lines:?}"
+    );
+    assert_eq!(lines[1], "late ok", "{lines:?}");
 }
 
 #[tokio::test]

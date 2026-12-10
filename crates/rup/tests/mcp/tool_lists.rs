@@ -550,3 +550,63 @@ async fn b56a_the_mcp_tool_takes_within() {
     );
     let _ = shim.client.cancel().await;
 }
+
+#[tokio::test]
+async fn t9430a_public_todo_contract_has_handling() {
+    let project = super::start_daemon();
+    let shim = super::spawn_shim(&project.socket, "a1").await;
+    let offered = shim.client.list_all_tools().await.unwrap();
+    for name in ["todo_create", "todo_update"] {
+        let schema = &offered
+            .iter()
+            .find(|t| t.name == name)
+            .unwrap()
+            .input_schema;
+        let values: Vec<_> = schema["$defs"]["Handling"]["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["const"].clone())
+            .collect();
+        assert_eq!(values, ["unattended", "prototype", "sandbox", "user"]);
+        assert!(
+            !schema["required"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!("handling"))
+        );
+        assert!(
+            schema["properties"]["handling"]
+                .to_string()
+                .contains("null")
+        );
+    }
+    let made = shim
+        .call(
+            "todo_create",
+            serde_json::json!({"title":"x","handling":"sandbox"}),
+        )
+        .await;
+    assert_eq!(super::text(&made)["handling"], "sandbox");
+    let kept = shim
+        .call("todo_update", serde_json::json!({"id":1,"title":"y"}))
+        .await;
+    assert_eq!(super::text(&kept)["handling"], "sandbox");
+    let set = shim
+        .call("todo_update", serde_json::json!({"id":1,"handling":"user"}))
+        .await;
+    assert_eq!(super::text(&set)["handling"], "user");
+    assert_eq!(
+        super::text(&shim.call("todo_get", serde_json::json!({"id":1})).await)["handling"],
+        "user"
+    );
+    let bad = shim
+        .call("todo_update", serde_json::json!({"id":1,"handling":"auto"}))
+        .await;
+    assert_eq!(bad.is_error, Some(true));
+    let cleared = shim
+        .call("todo_update", serde_json::json!({"id":1,"handling":null}))
+        .await;
+    assert_eq!(super::text(&cleared)["handling"], serde_json::Value::Null);
+    let _ = shim.client.cancel().await;
+}

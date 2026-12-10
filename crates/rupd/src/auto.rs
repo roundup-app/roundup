@@ -6,7 +6,7 @@ use crate::rail_index::RailIndex;
 use crate::route::policy::{Serial, policy};
 use contracts::agent::{NodeKind, RailNode};
 use contracts::message::Message;
-use contracts::todo::{History, TodoRow};
+use contracts::todo::{Handling, History, TodoRow};
 
 #[derive(Default)]
 pub(crate) struct Auto {
@@ -112,6 +112,20 @@ impl Daemon {
     }
 }
 
+/// A9430: an open unassigned Todo, except one only the user settles.
+fn auto_takes(todo: &TodoRow) -> bool {
+    !todo.done && todo.owner.is_none() && todo.handling != Some(Handling::User)
+}
+
+fn handling_line(handling: Option<Handling>) -> &'static str {
+    match handling {
+        Some(Handling::Unattended) => "\nHandling: unattended. Run it without asking the user.",
+        Some(Handling::Prototype) => "\nHandling: prototype. Build a cheap prototype first.",
+        Some(Handling::Sandbox) => "\nHandling: sandbox. Run a check in a sandbox first.",
+        _ => "",
+    }
+}
+
 pub(super) async fn tell(reader: &digest::Reader) -> Result<(), RpcError> {
     // RT8881b: only an open unowned Todo with a Door can be told, so an event that leaves none
     // must not read the whole Rail.
@@ -121,7 +135,7 @@ pub(super) async fn tell(reader: &digest::Reader) -> Result<(), RpcError> {
     if let Ok(todos) = &todos
         && !todos
             .iter()
-            .any(|todo| !todo.done && todo.owner.is_none() && todo.home.is_some())
+            .any(|todo| auto_takes(todo) && todo.home.is_some())
     {
         return Ok(());
     }
@@ -150,7 +164,7 @@ pub(super) async fn tell(reader: &digest::Reader) -> Result<(), RpcError> {
         .await?;
     let candidates: Vec<_> = todos
         .iter()
-        .filter(|todo| !todo.done && todo.owner.is_none())
+        .filter(|todo| auto_takes(todo))
         .filter_map(|todo| {
             doors
                 .iter()
@@ -212,8 +226,11 @@ pub(super) async fn tell(reader: &digest::Reader) -> Result<(), RpcError> {
             continue;
         }
         let body = format!(
-            "{key}\nTodo #{}: {}\nTake this Todo with todo_assign {{\"id\": {}, \"owner\": \"me\"}}. Delegate using a peer's Rail name as owner, or start a Subagent and assign it. Subagent starts obey the Workstream cap.",
-            todo.id, todo.title, todo.id
+            "{key}\nTodo #{}: {}\nTake this Todo with todo_assign {{\"id\": {}, \"owner\": \"me\"}}. Delegate using a peer's Rail name as owner, or start a Subagent and assign it. Subagent starts obey the Workstream cap.{}",
+            todo.id,
+            todo.title,
+            todo.id,
+            handling_line(todo.handling)
         );
         reader
             .call::<Message>(

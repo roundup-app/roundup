@@ -72,6 +72,7 @@ export const todo = (id: number, over: Partial<Todo> = {}): Todo => ({
   refs: [],
   priority: null,
   pr: null,
+  handling: null,
   ...over,
 });
 
