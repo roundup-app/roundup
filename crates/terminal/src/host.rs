@@ -142,11 +142,11 @@ pub(super) async fn feed(
     number: u64,
     stream: herdr::Stream,
     relink: Option<Relink>,
+    remote: Option<pictures::Fetch>,
     screen: &Mutex<ScreenState>,
     output: &broadcast::Sender<Chunk>,
 ) -> Result<Option<i32>, Error> {
-    let dir = shared.pictures.join(number.to_string());
-    let mut cutter = pictures::Cutter::new(dir, relink.is_none());
+    let mut cutter = pictures::Cutter::new(shared.pictures.join(number.to_string()), remote);
     let mut reader = StreamReader {
         stream,
         closed: None,
@@ -155,7 +155,7 @@ pub(super) async fn feed(
     };
     let recorder = OnceLock::new();
     while let Some(frame) = reader.frame().await {
-        for cut in cutter.feed(&frame).chunks(READ_CHUNK) {
+        for cut in cutter.feed(&frame).await.chunks(READ_CHUNK) {
             stream::publish(shared, number, cut, &recorder, screen, output)?;
         }
         // A flood's frames are always ready, so only a yield stops the task holding its worker, and the
@@ -697,7 +697,7 @@ pub(crate) mod tests {
         let (output, out) = broadcast::channel(1 << 16);
         let (shared, mirror) = (terminals.shared.clone(), screen.clone());
         let code = tokio::spawn(async move {
-            feed(&shared, 1, stream, None, &mirror, &output)
+            feed(&shared, 1, stream, None, None, &mirror, &output)
                 .await
                 .unwrap()
         })
@@ -781,7 +781,7 @@ pub(crate) mod tests {
         let (output, out) = broadcast::channel(1 << 16);
         let shared = terminals.shared.clone();
         let feeding = tokio::spawn(async move {
-            feed(&shared, 1, stream, None, &screen, &output)
+            feed(&shared, 1, stream, None, None, &screen, &output)
                 .await
                 .unwrap()
         });
@@ -821,7 +821,7 @@ pub(crate) mod tests {
         let screen = Mutex::new(ScreenState::new(100, 30));
         let (output, _keep) = broadcast::channel(16);
         let shared = terminals.shared.clone();
-        feed(&shared, 7, stream, None, &screen, &output)
+        feed(&shared, 7, stream, None, None, &screen, &output)
             .await
             .unwrap();
         let change = changes.try_recv().unwrap();

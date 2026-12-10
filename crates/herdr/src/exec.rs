@@ -16,7 +16,7 @@ const SPLIT: &[u8] = b"\0roundup-exec-stderr\0";
 const SCRIPT: &str = "stty -opost 2>/dev/null; e=$(mktemp) || exit 125; \"$@\" 2>\"$e\"; c=$?; \
     printf '\\000roundup-exec-stderr\\000'; cat \"$e\"; rm -f \"$e\"; exit $c";
 /// The most output kept from a program; the rest is dropped, so a runaway one costs bounded memory.
-const MAX_OUTPUT: usize = 16 << 20;
+const MAX_OUTPUT: usize = 24 << 20;
 
 /// How a program run through [`Conn::exec`] ended.
 #[derive(Debug, Clone, PartialEq, Eq)]

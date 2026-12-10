@@ -8,7 +8,10 @@
 use base64::Engine as _;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::future::Future;
 use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::Arc;
 
 /// The most base64 one picture may hold across its chunks: 20 MB of picture.
 const MAX_BASE64: usize = 28 * 1024 * 1024;
@@ -25,21 +28,51 @@ struct Assembling {
     spoiled: bool,
 }
 
+/// U5984l: the bytes of the file at a path on the machine the program runs on, or none.
+pub(crate) type Fetch =
+    Arc<dyn Fn(String) -> Pin<Box<dyn Future<Output = Option<Vec<u8>>> + Send>> + Send + Sync>;
+
+/// U5984l: a Machine's files are read through `cat` run on its core, over the connection the
+/// Terminal's channel now uses.
+pub(crate) fn fetch_on(link: Arc<std::sync::Mutex<crate::remote::Link>>) -> Fetch {
+    Arc::new(move |path| {
+        let conn = link.lock().ok().map(|link| Arc::clone(&link.conn));
+        Box::pin(async move {
+            let done = conn?
+                .exec(&remote_cat(&path), "/", std::time::Duration::from_secs(10))
+                .await
+                .ok()?;
+            (done.code == Some(0)).then_some(done.stdout)
+        })
+    })
+}
+
+/// U5984l: the argv that prints the file at `path` on a Machine only when it is a regular file of at
+/// most `MAX_FILE` bytes; a symlink is no regular file, as U5984f has it.
+pub(crate) fn remote_cat(path: &str) -> Vec<String> {
+    let script = format!(
+        r#"[ -f "$1" ] && [ ! -L "$1" ] && [ "$(wc -c <"$1")" -le {MAX_FILE} ] && cat "$1""#
+    );
+    ["sh", "-c", &script, "sh", path]
+        .map(str::to_owned)
+        .to_vec()
+}
+
 pub(crate) struct Cutter {
     dir: PathBuf,
     /// Bytes carried to the next feed: the unfinished APC, or the start of one.
     pending: Vec<u8>,
     assembling: Option<Assembling>,
     paths: HashMap<String, PathBuf>,
-    /// Whether a `t=f` or `t=t` path names a file on this machine: false for a remote Terminal's program.
-    local_files: bool,
+    /// A Machine's `t=f` and `t=t` paths name files there, which only this reads; none: files of this Mac.
+    remote: Option<Fetch>,
 }
 
 impl Cutter {
-    pub(crate) fn new(dir: PathBuf, local_files: bool) -> Self {
+    pub(crate) fn new(dir: PathBuf, remote: Option<Fetch>) -> Self {
         Self {
             dir,
-            local_files,
+            remote,
             pending: Vec::new(),
             assembling: None,
             paths: HashMap::new(),
@@ -47,7 +80,7 @@ impl Cutter {
     }
 
     /// `bytes` with each complete picture APC replaced; the tail of a split one waits for the next call.
-    pub(crate) fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
+    pub(crate) async fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
         let mut out = Vec::with_capacity(bytes.len());
         // Where the pending APC's terminator may begin: its last byte could be the terminator's ESC.
         let resume = self.pending.len().saturating_sub(1);
@@ -84,12 +117,12 @@ impl Cutter {
                 return out;
             };
             let body = work.get(start + APC_START.len()..end).unwrap_or_default();
-            out.extend_from_slice(&self.cut(body));
+            out.extend_from_slice(&self.cut(body).await);
             at = end + ST.len();
         }
     }
 
-    fn cut(&mut self, body: &[u8]) -> Vec<u8> {
+    async fn cut(&mut self, body: &[u8]) -> Vec<u8> {
         let (head, payload) = match body.iter().position(|b| *b == b';') {
             Some(n) => (body.get(..n).unwrap_or_default(), tail(body, n + 1)),
             None => (body, &[][..]),
@@ -112,7 +145,7 @@ impl Cutter {
                 self.assembling = Some(open);
                 return Vec::new();
             }
-            return self.finish(open);
+            return self.finish(open).await;
         }
         match get("a").unwrap_or("t") {
             "t" | "T" => {
@@ -125,7 +158,7 @@ impl Cutter {
                     self.assembling = Some(open);
                     Vec::new()
                 } else {
-                    self.finish(open)
+                    self.finish(open).await
                 }
             }
             "p" => self.place(&keys),
@@ -134,7 +167,7 @@ impl Cutter {
         }
     }
 
-    fn finish(&mut self, open: Assembling) -> Vec<u8> {
+    async fn finish(&mut self, open: Assembling) -> Vec<u8> {
         let get = |name: &str| {
             open.keys
                 .iter()
@@ -153,16 +186,24 @@ impl Cutter {
             (medium != "d").then(|| PathBuf::from(String::from_utf8_lossy(&raw).into_owned()));
         let png = match &file {
             None => raw,
-            Some(_) if !self.local_files => return Vec::new(),
-            Some(path) => match read_file(path) {
-                Some(bytes) => bytes,
-                None => return Vec::new(),
-            },
+            Some(path) => {
+                let read = match &self.remote {
+                    None => read_file(path),
+                    Some(fetch) if path.is_absolute() => fetch(path.to_string_lossy().into_owned())
+                        .await
+                        .filter(|bytes| bytes.len() as u64 <= MAX_FILE),
+                    Some(_) => None,
+                };
+                match read {
+                    Some(bytes) => bytes,
+                    None => return Vec::new(),
+                }
+            }
         };
         if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
             return Vec::new();
         }
-        if let (Some(path), "t") = (&file, medium) {
+        if let (Some(path), "t", None) = (&file, medium, &self.remote) {
             let _ = std::fs::remove_file(path);
         }
         let digest: String = Sha256::digest(&png)
@@ -377,25 +418,25 @@ mod tests {
             .collect()
     }
 
-    fn cut_in(dir: &tempfile::TempDir, chunk: usize) -> Vec<u8> {
-        let mut cutter = Cutter::new(dir.path().to_path_buf(), true);
+    async fn cut_in(dir: &tempfile::TempDir, chunk: usize) -> Vec<u8> {
+        let mut cutter = Cutter::new(dir.path().to_path_buf(), None);
         let mut out = Vec::new();
         // An APC's three opening bytes arrive together; everything after them may be cut anywhere.
         let fixture = fixture();
         let first = find(&fixture, APC_START).unwrap() + APC_START.len();
-        out.extend(cutter.feed(&fixture[..first]));
+        out.extend(cutter.feed(&fixture[..first]).await);
         for piece in fixture[first..].chunks(chunk) {
-            out.extend(cutter.feed(piece));
+            out.extend(cutter.feed(piece).await);
         }
         out
     }
 
-    #[test]
-    fn u5984c_the_stream_carries_a_path_never_picture_bytes() {
+    #[tokio::test]
+    async fn u5984c_the_stream_carries_a_path_never_picture_bytes() {
         let dir = tempfile::tempdir().unwrap();
-        let whole = cut_in(&dir, usize::MAX);
+        let whole = cut_in(&dir, usize::MAX).await;
         for size in [1, 7, 4096] {
-            assert!(cut_in(&dir, size) == whole, "chunks of {size}");
+            assert!(cut_in(&dir, size).await == whole, "chunks of {size}");
         }
         let text = String::from_utf8_lossy(&whole);
         assert_eq!(text.matches("\x1b]7503;picture;").count(), 1);
@@ -425,21 +466,21 @@ mod tests {
         assert!(png.starts_with(b"\x89PNG"));
     }
 
-    fn transmit(cutter: &mut Cutter, medium: char, path: &std::path::Path) -> String {
+    async fn transmit(cutter: &mut Cutter, medium: char, path: &std::path::Path) -> String {
         let body = base64::engine::general_purpose::STANDARD.encode(path.to_str().unwrap());
         let apc = format!("\x1b_Ga=T,t={medium},f=100,i=3;{body}\x1b\\");
-        String::from_utf8(cutter.feed(apc.as_bytes())).unwrap()
+        String::from_utf8(cutter.feed(apc.as_bytes()).await).unwrap()
     }
 
-    #[test]
-    fn u5984f_a_file_path_is_read_only_where_it_lives() {
+    #[tokio::test]
+    async fn u5984f_a_file_path_is_read_only_where_it_lives() {
         let store = tempfile::tempdir().unwrap();
         let src = tempfile::tempdir().unwrap();
         let png = src.path().join("a.png");
         std::fs::write(&png, b"\x89PNG\r\n\x1a\nbody").unwrap();
-        let mut cutter = Cutter::new(store.path().to_path_buf(), true);
+        let mut cutter = Cutter::new(store.path().to_path_buf(), None);
 
-        let kept = transmit(&mut cutter, 'f', &png);
+        let kept = transmit(&mut cutter, 'f', &png).await;
         assert!(
             kept.starts_with("\x1b]7503;picture;i=3;p=0;path="),
             "{kept}"
@@ -459,54 +500,126 @@ mod tests {
         );
 
         std::fs::write(&png, b"\x89PNG\r\n\x1a\nbody").unwrap();
-        assert!(transmit(&mut cutter, 't', &png).contains("path="));
+        assert!(transmit(&mut cutter, 't', &png).await.contains("path="));
         assert!(!png.exists(), "a t=t file goes once read");
 
-        assert_eq!(transmit(&mut cutter, 'f', src.path()), "", "a directory");
-        assert_eq!(transmit(&mut cutter, 'f', &src.path().join("none.png")), "");
+        assert_eq!(
+            transmit(&mut cutter, 'f', src.path()).await,
+            "",
+            "a directory"
+        );
+        assert_eq!(
+            transmit(&mut cutter, 'f', &src.path().join("none.png")).await,
+            ""
+        );
         let big = src.path().join("big.png");
         std::fs::File::create(&big)
             .unwrap()
             .set_len(MAX_FILE + 1)
             .unwrap();
-        assert_eq!(transmit(&mut cutter, 'f', &big), "", "over 20 MB");
+        assert_eq!(transmit(&mut cutter, 'f', &big).await, "", "over 20 MB");
         let text = src.path().join("t.png");
         std::fs::write(&text, b"not a png").unwrap();
-        assert_eq!(transmit(&mut cutter, 'f', &text), "", "not an image");
-        std::fs::write(&png, b"\x89PNG\r\n\x1a\nbody").unwrap();
-        let mut remote = Cutter::new(store.path().to_path_buf(), false);
-        assert_eq!(
-            transmit(&mut remote, 't', &png),
-            "",
-            "a remote path is not read here"
-        );
-        assert!(png.exists(), "and a remote t=t path is not deleted here");
+        assert_eq!(transmit(&mut cutter, 'f', &text).await, "", "not an image");
         std::fs::write(&text, b"not a png").unwrap();
-        assert_eq!(transmit(&mut cutter, 't', &text), "");
+        assert_eq!(transmit(&mut cutter, 't', &text).await, "");
         assert!(text.exists(), "a t=t file that is no PNG stays");
         assert_eq!(
-            transmit(&mut cutter, 's', &png),
+            transmit(&mut cutter, 's', &png).await,
             "",
             "shared memory is not read"
         );
     }
 
+    /// A Machine whose files are `files`, and the paths it was asked for.
+    fn machine(
+        files: Vec<(&'static str, Vec<u8>)>,
+    ) -> (Option<Fetch>, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = std::sync::Arc::clone(&asked);
+        let fetch: Fetch = Arc::new(move |path| {
+            seen.lock().unwrap().push(path.clone());
+            let found = files
+                .iter()
+                .find(|(name, _)| *name == path)
+                .map(|(_, bytes)| bytes.clone());
+            Box::pin(std::future::ready(found))
+        });
+        (Some(fetch), asked)
+    }
+
+    #[tokio::test]
+    async fn u5984l_a_remote_file_picture_is_fetched_not_skipped() {
+        let store = tempfile::tempdir().unwrap();
+        let png = b"\x89PNG\r\n\x1a\nremote".to_vec();
+        let (files, asked) = machine(vec![
+            ("/srv/a.png", png.clone()),
+            ("/srv/text.png", b"not a png".to_vec()),
+            ("/srv/big.png", vec![0; MAX_FILE as usize + 1]),
+        ]);
+        let mut cutter = Cutter::new(store.path().to_path_buf(), files);
+        let local = store.path().join("here.png");
+        std::fs::write(&local, &png).unwrap();
+
+        for medium in ['f', 't'] {
+            let kept = transmit(&mut cutter, medium, std::path::Path::new("/srv/a.png")).await;
+            let stored = kept
+                .split("path=")
+                .nth(1)
+                .unwrap()
+                .split(';')
+                .next()
+                .unwrap();
+            assert_eq!(std::fs::read(stored).unwrap(), png, "t={medium}");
+        }
+        assert_eq!(*asked.lock().unwrap(), ["/srv/a.png", "/srv/a.png"]);
+        for path in ["/srv/text.png", "/srv/big.png", "/srv/none.png", "rel.png"] {
+            let before = std::fs::read_dir(store.path()).unwrap().count();
+            assert_eq!(
+                transmit(&mut cutter, 'f', std::path::Path::new(path)).await,
+                ""
+            );
+            assert_eq!(std::fs::read_dir(store.path()).unwrap().count(), before);
+        }
+        let asked = asked.lock().unwrap().len();
+        assert_eq!(
+            transmit(&mut cutter, 'f', &local).await,
+            "",
+            "no file of this Mac"
+        );
+        assert_eq!(asked, 5, "the relative path was never fetched");
+        assert!(
+            local.exists(),
+            "and a remote t=t file is not deleted from here"
+        );
+    }
+
     #[test]
-    fn u5984j_a_delete_names_the_picture_it_removes() {
+    fn u5984l_the_remote_read_is_a_guarded_cat() {
+        let argv = remote_cat("/srv/a b.png");
+        assert_eq!(argv.last().unwrap(), "/srv/a b.png");
+        assert!(argv[2].contains(r#"[ ! -L "$1" ]"#) && argv[2].ends_with(r#"cat "$1""#));
+        assert!(argv[2].contains(&MAX_FILE.to_string()));
+    }
+
+    #[tokio::test]
+    async fn u5984j_a_delete_names_the_picture_it_removes() {
         let dir = tempfile::tempdir().unwrap();
-        let mut cutter = Cutter::new(dir.path().to_path_buf(), true);
+        let mut cutter = Cutter::new(dir.path().to_path_buf(), None);
         for (apc, osc) in [
             ("a=d,d=I,i=5", "a=d;d=I;i=5"),
             ("a=d,d=i,i=5,p=2", "a=d;d=i;i=5;p=2"),
             ("a=d", "a=d"),
         ] {
-            let out = cutter.feed(format!("a\x1b_G{apc};\x1b\\b").as_bytes());
+            let out = cutter
+                .feed(format!("a\x1b_G{apc};\x1b\\b").as_bytes())
+                .await;
             assert_eq!(out, format!("a\x1b]7503;delete;{osc}\x1b\\b").as_bytes());
         }
     }
 
-    #[test]
-    fn u5984e_a_delete_drops_the_frame_and_its_file() {
+    #[tokio::test]
+    async fn u5984e_a_delete_drops_the_frame_and_its_file() {
         let dir = tempfile::tempdir().unwrap();
         let (old, new) = (dir.path().join("old.png"), dir.path().join("new.png"));
         for path in [&old, &new] {
