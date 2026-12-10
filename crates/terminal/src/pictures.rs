@@ -124,7 +124,7 @@ impl Cutter {
                 }
             }
             "p" => self.place(&keys),
-            "d" => osc("delete", &placement(&keys)),
+            "d" => osc("delete", &delete_keys(&keys)),
             _ => Vec::new(),
         }
     }
@@ -187,6 +187,15 @@ fn picture(id: &str, path: &std::path::Path, keys: &[(String, String)]) -> Vec<u
 fn placement(keys: &[(String, String)]) -> Vec<(String, String)> {
     keys.iter()
         .filter(|(k, _)| PLACEMENT_KEYS.contains(&k.as_str()))
+        .cloned()
+        .collect()
+}
+
+fn delete_keys(keys: &[(String, String)]) -> Vec<(String, String)> {
+    keys.iter()
+        .filter(|(k, _)| {
+            matches!(k.as_str(), "d" | "i" | "p") || PLACEMENT_KEYS.contains(&k.as_str())
+        })
         .cloned()
         .collect()
 }
@@ -309,10 +318,16 @@ mod tests {
     }
 
     #[test]
-    fn a_delete_becomes_a_short_osc() {
+    fn u5984j_a_delete_names_the_picture_it_removes() {
         let dir = tempfile::tempdir().unwrap();
         let mut cutter = Cutter::new(dir.path().to_path_buf());
-        let out = cutter.feed(b"a\x1b_Ga=d,d=I,i=5;\x1b\\b");
-        assert_eq!(out, b"a\x1b]7503;delete;a=d\x1b\\b");
+        for (apc, osc) in [
+            ("a=d,d=I,i=5", "a=d;d=I;i=5"),
+            ("a=d,d=i,i=5,p=2", "a=d;d=i;i=5;p=2"),
+            ("a=d", "a=d"),
+        ] {
+            let out = cutter.feed(format!("a\x1b_G{apc};\x1b\\b").as_bytes());
+            assert_eq!(out, format!("a\x1b]7503;delete;{osc}\x1b\\b").as_bytes());
+        }
     }
 }
