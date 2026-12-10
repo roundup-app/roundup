@@ -247,6 +247,8 @@ pub(super) fn check_value(decl: &SettingDecl, value: &Value) -> Result<(), Strin
         SettingKind::Bool => Err("must be true or false".into()),
         SettingKind::Count if value.as_u64().is_some_and(|n| u32::try_from(n).is_ok()) => Ok(()),
         SettingKind::Count => Err("must be a whole number of 0 or more".into()),
+        SettingKind::Text if value.is_string() => Ok(()),
+        SettingKind::Text => Err("must be text".into()),
         SettingKind::Choice => {
             let choices = decl.choices.as_deref().unwrap_or_default();
             match value.as_str() {

@@ -5,6 +5,7 @@ import { createRuns, type Host, type Library, type ReadyChange, type Report, typ
 import type { Panel } from "../../../contracts/generated/extension/Panel";
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
+import { labelsFor } from "./labels.ts";
 import { runCheck } from "./checks.ts";
 import { readChange } from "./change.ts";
 import { z } from "zod";
@@ -44,7 +45,7 @@ type Dollar = {
 	readonly settings: { get(): Promise<{ todosAtOnce: number; runCap: number; runsOn?: string; githubIntake?: boolean }>; set(p: { name: "runsOn" | "defaultKind"; value: string }): Promise<object> };
 	readonly ci: { start(p: CiStart): Promise<object> };
 	readonly github: {
-		prCreate(p: { head: string; base: string; title: string; body: string }): Promise<{ number: number }>;
+		prCreate(p: { head: string; base: string; title: string; body: string; labels: readonly string[] }): Promise<{ number: number; missingLabels: readonly string[] }>;
 		branchRules(p: { branch: string }): Promise<{ requiresPr: boolean }>;
 		prAutoMerge(p: { number: number }): Promise<object>;
 	};
@@ -212,9 +213,11 @@ export const hostOf = (on: On, $: Dollar, mirror?: Mirror): Host => {
 		},
 	},
 	openPr: async (change) => {
+		const folder = await project();
+		const files = git(["diff", "--name-only", `${change.base}...${change.branch}`], folder).split("\n").filter((path) => path !== "");
 		const closes = change.todo === undefined ? undefined : await mirror?.closes(change.todo);
 
-		return $.github.prCreate({ head: change.branch, base: change.base, title: change.title, body: closes === undefined ? change.body : `${change.body}\n\n${closes}` });
+		return $.github.prCreate({ head: change.branch, base: change.base, title: change.title, body: closes === undefined ? change.body : `${change.body}\n\n${closes}`, labels: labelsFor(files, shipped.growthLabels) });
 	},
 	armAutoMerge: async (number) => {
 		await $.github.prAutoMerge({ number });

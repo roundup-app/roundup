@@ -59,7 +59,7 @@ export type Host = {
 	readonly repro?: (branch: string) => Promise<ReproFiles>;
 	/** HU65: the content id of each of `paths` on the branch now. */
 	readonly blobs?: (branch: string, paths: readonly string[]) => Promise<Readonly<Record<string, string>>>;
-	readonly openPr: (change: ReadyChange) => Promise<{ readonly number: number }>;
+	readonly openPr: (change: ReadyChange) => Promise<{ readonly number: number; readonly missingLabels?: readonly string[] }>;
 	readonly armAutoMerge: (number: number) => Promise<void>;
 	/** HU68: files a split's parts. `create` makes a Todo with its blockers, and `own` makes hum its owner. */
 	readonly parts?: {
@@ -369,12 +369,12 @@ export const createRuns = (host: Host, library: Library) => {
 
 			await host.push(branch);
 
-			const { number } = await host.openPr({ branch, base, title: todo.title, body: todo.body, todo: id });
+			const { number, missingLabels = [] } = await host.openPr({ branch, base, title: todo.title, body: todo.body, todo: id });
 
 			await host.armAutoMerge(number);
 			await host.linkPr(id, number);
 
-			return park(id, run, "stuck", `Pull request #${number} is open and merges itself once ${base}'s checks pass; roundup completes the Todo then. Run again, or stop?`, ["Run again", "Stop"], undefined, `pull request #${number} is open, waiting for its checks`);
+			return park(id, run, "stuck", `Pull request #${number} is open and merges itself once ${base}'s checks pass; roundup completes the Todo then.${missingLabels.length > 0 ? ` It lacks the label ${missingLabels.join(", ")}, which the repository does not have.` : ""} Run again, or stop?`, ["Run again", "Stop"], undefined, `pull request #${number} is open, waiting for its checks`);
 		}
 
 		const landing = await host.land(run.last);

@@ -113,11 +113,12 @@ describe("HU27", () => {
 		const hooks: Record<string, Hook> = {};
 
 		const $ = fakeDollar({
+			daemon: { ping: async () => ({ project: clone }) },
 			github: {
 				prCreate: async (p) => {
 					order.push(`create ${p.head} ${p.base} ${p.title}`);
 
-					return { number: 7 };
+					return { number: 7, missingLabels: [] };
 				},
 				prAutoMerge: async (p) => {
 					order.push(`arm ${p.number}`);

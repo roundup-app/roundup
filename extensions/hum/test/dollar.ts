@@ -18,7 +18,7 @@ export const fakeDollar = (over: Partial<Dollar> = {}): Dollar => ({
 	rail: { tree: async () => [] },
 	settings: { get: async () => ({ todosAtOnce: 1, runCap: 8, runsOn: "This Mac" }), set: async () => ({}) },
 	ci: { start: async () => ({}) },
-	github: { prCreate: async () => ({ number: 0 }), branchRules: async () => ({ requiresPr: false }), prAutoMerge: async () => ({}) },
+	github: { prCreate: async () => ({ number: 0, missingLabels: [] }), branchRules: async () => ({ requiresPr: false }), prAutoMerge: async () => ({}) },
 	...over,
 });
 

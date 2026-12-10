@@ -4532,6 +4532,7 @@ dependencies = [
  "provenance",
  "rcgen",
  "reflink-copy",
+ "ring",
  "rpc",
  "rupd",
  "rusqlite",

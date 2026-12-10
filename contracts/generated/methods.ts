@@ -116,6 +116,7 @@ import type { Issue as github_Issue } from "./github/Issue";
 import type { Number as github_Number } from "./github/Number";
 import type { Pr as github_Pr } from "./github/Pr";
 import type { PrCreateParams as github_PrCreateParams } from "./github/PrCreateParams";
+import type { PrCreated as github_PrCreated } from "./github/PrCreated";
 import type { SetBodyParams as github_SetBodyParams } from "./github/SetBodyParams";
 import type { LinkContent as link_LinkContent } from "./link/LinkContent";
 import type { LinkUrl as link_LinkUrl } from "./link/LinkUrl";
@@ -423,7 +424,7 @@ export type RpcMethods = {
   "github.prSetBody": { params: github_SetBodyParams; result: github_Pr };
   "github.prReady": { params: github_Number; result: github_Pr };
   "github.prAutoMerge": { params: github_Number; result: github_Pr };
-  "github.prCreate": { params: github_PrCreateParams; result: github_Pr };
+  "github.prCreate": { params: github_PrCreateParams; result: github_PrCreated };
   "github.branchRules": { params: github_BranchParams; result: github_BranchRules };
   "feedback.send": { params: feedback_SendParams; result: feedback_Filed };
   "feedback.draft": { params: feedback_DraftParams; result: null };

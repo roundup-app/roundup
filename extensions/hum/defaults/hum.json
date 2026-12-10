@@ -144,6 +144,11 @@
 		"hotfix",
 		"check"
 	],
+	"growthLabels": [
+		{ "glob": "AGENTS.md", "label": "grow" },
+		{ "glob": ".claude/**", "label": "grow" },
+		{ "glob": ".github/**", "label": "grow" }
+	],
 	"runBranchPrefix": "hum/run/",
 	"claimPrefix": "hum/claim/",
 	"readyLabel": "hum:ready",

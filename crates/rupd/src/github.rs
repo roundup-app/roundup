@@ -3,7 +3,7 @@
 
 use contracts::ActorKind;
 use contracts::github::{
-    BranchParams, BranchRules, Issue, Number, Pr, PrCreateParams, SetBodyParams, State,
+    BranchParams, BranchRules, Issue, Number, Pr, PrCreateParams, PrCreated, SetBodyParams, State,
 };
 use rpc::{RpcError, code};
 use serde::Deserialize;
@@ -11,7 +11,7 @@ use serde_json::Value;
 use std::process::Stdio;
 use tokio::io::AsyncWriteExt;
 
-use crate::{Conn, Daemon};
+use crate::{Conn, Daemon, github_token};
 
 const LINE_MAX: usize = 200;
 const PR_FIELDS: &str = "number,url,title,body,state,isDraft,autoMergeRequest,headRefOid,mergedAt";
@@ -79,6 +79,16 @@ pub(crate) async fn gh(
     run(&program(), dir, args, stdin).await
 }
 
+/// HU97: `gh` acting as the bearer of `token`, which is set in `gh`'s environment only.
+pub(crate) async fn gh_as(
+    token: &str,
+    dir: &std::path::Path,
+    args: &[&str],
+    stdin: Option<&str>,
+) -> Result<String, RpcError> {
+    run_with(&program(), dir, args, stdin, Some(token)).await
+}
+
 /// The `gh` on the Daemon's `PATH`; a test names a fake on its own thread.
 pub(crate) fn program() -> std::ffi::OsString {
     #[cfg(test)]
@@ -95,7 +105,21 @@ pub(crate) async fn run(
     args: &[&str],
     stdin: Option<&str>,
 ) -> Result<String, RpcError> {
-    let mut child = rpc::busy::async_command(program)
+    run_with(program, dir, args, stdin, None).await
+}
+
+async fn run_with(
+    program: &std::ffi::OsStr,
+    dir: &std::path::Path,
+    args: &[&str],
+    stdin: Option<&str>,
+    token: Option<&str>,
+) -> Result<String, RpcError> {
+    let mut command = rpc::busy::async_command(program);
+    if let Some(token) = token {
+        command.env("GH_TOKEN", token);
+    }
+    let mut child = command
         .args(args)
         .current_dir(dir)
         .stdin(if stdin.is_some() {
@@ -319,7 +343,7 @@ impl Daemon {
         &self,
         conn: &mut Conn,
         p: PrCreateParams,
-    ) -> Result<Pr, RpcError> {
+    ) -> Result<PrCreated, RpcError> {
         self.github_caller(conn).await?;
         for (name, value) in [("head", &p.head), ("base", &p.base), ("title", &p.title)] {
             if value.trim().is_empty() {
@@ -329,23 +353,32 @@ impl Daemon {
                 ));
             }
         }
-        let printed = gh(
-            &self.project,
-            &[
-                "pr",
-                "create",
-                "--head",
-                &p.head,
-                "--base",
-                &p.base,
-                "--title",
-                &p.title,
-                "--body-file",
-                "-",
-            ],
-            Some(&p.body),
-        )
-        .await?;
+        let token = self.pr_token(conn).await?;
+        let (labels, missing_labels) = match (&token, p.labels.is_empty()) {
+            (_, true) => (Vec::new(), Vec::new()),
+            _ => self.split_labels(token.as_deref(), p.labels).await?,
+        };
+        let mut args = vec![
+            "pr",
+            "create",
+            "--head",
+            &p.head,
+            "--base",
+            &p.base,
+            "--title",
+            &p.title,
+            "--body-file",
+            "-",
+        ];
+        for label in &labels {
+            args.extend(["--label", label]);
+        }
+        let printed = match &token {
+            Some(token) => gh_as(token, &self.project, &args, Some(&p.body))
+                .await
+                .map_err(|err| github_token::hide(err, token))?,
+            None => gh(&self.project, &args, Some(&p.body)).await?,
+        };
         let n = printed
             .lines()
             .rev()
@@ -362,7 +395,10 @@ impl Daemon {
                 ))
             })?
             .to_owned();
-        self.pr_now(&n).await
+        Ok(PrCreated {
+            pr: self.pr_now(&n).await?,
+            missing_labels,
+        })
     }
 
     /// HU26: the rules that apply to `branch`, from one `gh api` read.

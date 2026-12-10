@@ -2,8 +2,7 @@
 //! Each Extension is a real `node` child: the process boundary is what these test.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use contracts::EventData;
 use rpc::code;
@@ -22,6 +21,7 @@ mod hu61;
 mod hu72;
 mod hu81;
 mod hu93;
+mod hu97;
 mod oc8711e;
 
 struct Wire {
