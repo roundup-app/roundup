@@ -76,17 +76,17 @@ pub fn note_body(entries: &[DigestEntry]) -> String {
 }
 
 /// B56b: the body of a deadline firing: `[wake] deadline`, then one entry for each named Agent in
-/// the order named, with the whole minutes it has held that Kind at the firing (`0` below a minute).
+/// the order named, with the whole minutes in that Kind at the firing (`0` below a minute).
 #[must_use]
 pub fn deadline_body(entries: &[(DigestEntry, u64)]) -> String {
     let line = |text: &str| text.replace(['\n', '\r'], " ");
     let mut body = format!("{PREFIX} deadline");
-    for (entry, held) in entries {
+    for (entry, minutes) in entries {
         let text = format!(
             "{} is {}\n  held: {}m\n  last: {}",
             line(&entry.name),
             kind_word(entry.kind),
-            held,
+            minutes,
             line(&entry.last)
         );
         body.push('\n');

@@ -98,8 +98,8 @@ fn label_of(world: &World, id: &str) -> Option<String> {
         .and_then(|node| node.status().map(|status| status.label.clone()))
 }
 
-/// B56b: whole minutes `id` has held its current Kind at `now` (`0` below a minute).
-fn held_minutes(world: &World, id: &str, now: i64) -> u64 {
+/// B56b: whole minutes `id` has stayed in its current Kind at `now` (`0` below a minute).
+fn minutes_in_kind(world: &World, id: &str, now: i64) -> u64 {
     let Some(since) = world
         .nodes()
         .iter()
@@ -300,7 +300,7 @@ impl Waker {
         let entries: Result<Vec<(DigestEntry, u64)>, RpcError> = wake
             .ids
             .iter()
-            .map(|id| Ok((self.entry(id, world)?, held_minutes(world, id, now))))
+            .map(|id| Ok((self.entry(id, world)?, minutes_in_kind(world, id, now))))
             .collect();
         let entries = match entries {
             Ok(entries) => entries,
