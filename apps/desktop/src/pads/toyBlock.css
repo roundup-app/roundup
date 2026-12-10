@@ -56,16 +56,33 @@
 }
 
 .toy-control [data-slot="slider-thumb"] {
-  width: var(--space-4);
-  height: var(--space-4);
-  background: var(--accent);
+  display: grid;
+  place-items: center;
+  width: var(--space-5);
+  height: var(--space-5);
+  background: none;
   border: 0;
-  border-radius: var(--radius-round);
   cursor: pointer;
 }
 
-.toy-control [data-slot="slider-thumb"]:hover {
-  background: var(--text);
+.toy-control [data-slot="slider-thumb"]::after {
+  width: var(--space-4);
+  height: var(--space-4);
+  background: var(--accent);
+  border-radius: var(--radius-round);
+  content: "";
+}
+
+.toy-control [data-slot="slider-thumb"] input {
+  cursor: pointer;
+}
+
+.toy-control [data-slot="slider-thumb"] input:hover {
+  color: var(--accent);
+}
+
+.toy-control [data-slot="slider-thumb"]:hover::after {
+  opacity: 0.8;
 }
 
 .toy-strip {
