@@ -12,6 +12,7 @@ import { createEffect, createMemo, createSignal, onCleanup, onSettled, Show, unt
 import type { JSX } from "@solidjs/web";
 import { ResizeEdge } from "../resize/ResizeEdge";
 import { setShelfSliding } from "../shelf/sliding";
+import { unmountDeferred } from "../state/viewHold";
 import { setResizeDragging } from "../resize/dragging";
 import type { Widths } from "../resize/widths";
 import { railView } from "../rail/slide";
@@ -102,7 +103,8 @@ export const Layout = (props: {
 
     return () => observer.disconnect();
   });
-  createEffect(() => props.widths?.style(), () => { measure(); });
+  // CF1e: a close's hold applies in one task, and this read would force the whole page's style and layout inside it; it takes a task of its own.
+  createEffect(() => props.widths?.style(), () => { if (unmountDeferred()) setTimeout(measure); else measure(); });
   // Memos: the placement object is rebuilt when any field changes, `sliding` ending included, and that must not start a slide again.
   const shownNow = createMemo(() => placement().shown);
   const coveringNow = createMemo(() => placement().covering);
