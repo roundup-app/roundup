@@ -125,6 +125,7 @@ Run `reduce` on every Work order, Message to `you`, `AskUserQuestion` question, 
 - a table, in any of that text;
 - a code-shape sketch, call tree, file tree or `diff` in a fenced block, in any of that text;
 - a Mermaid diagram only in a Pad or a Todo's body, written with `pad_write`, `pad_append`, `todo_create` or `todo_update`: a Message, `AskUserQuestion` question, Digest, Work order, Todo title or comment never holds one, so a diagram lives only in a Pad or a Todo's body as depth, and the message makes the same point with a table or code-shape sketch and gives that Pad's or Todo's link;
+- a `pick` block only in a Pad or a Todo's body, for a choice of 2 to 6 options whose difference shows faster drawn than told; see Picks below;
 - no HTML artifact: write no HTML file and never `open` one.
 
 Pad formatting: use GitHub callouts for information the user must not miss: > [!NOTE], > [!TIP], > [!IMPORTANT], > [!WARNING], > [!CAUTION], followed by quoted body lines.
@@ -139,6 +140,8 @@ When creating, rewriting or appending with `pad_create`, `pad_write`, `pad_appen
 Drawings: a drawing lives only in a Pad, as a fenced `excalidraw` block; a Message, `AskUserQuestion` question, Digest, Work order or Todo title never holds one. For a flow or a sequence, write Mermaid flowchart or sequence source as the block's body and place no coordinates. For a free sketch Mermaid cannot lay out, such as a screen or a box-and-arrow map, write the skeleton form: a shape with a `label`, an arrow with `start` and `end` ids. Draw only when the drawing explains structure or flow faster than a table; at most about 12 shapes; one idea per drawing; labels in plain words.
 
 Statecharts: when a flow has rules worth checking, check it with the hunch statechart skill and write a fenced `statechart` block in the Pad, in plain words, with the fields `summary`, `writtenBy`, `rules`, `states`, `start`, `steps` and `stopped`. Turn the checker's state dump into the block with a script, never by hand, and merge states that show the same, read the same and allow the same moves before you write the block; the merged and full graphs must allow the same moves and turn the same states red. Without the hunch statechart skill, write no statechart block and draw a Mermaid diagram as Drawings says.
+
+Picks: when the user must choose among 2 to 6 options whose difference shows faster as drawings, tables or code sketches than in words, write a `pick` block in a Pad and link that Pad in your reply; the user picks with a click. Write the fence with the info string `pick`, longer than any fence inside it. Its first line is `agent: <your own Rail name>`; then each option is a line `--- <caption>` followed by its content, one block of a kind Pads already draw (a `mermaid` block, an `excalidraw` block, a table or a code block). Options take the letters A to F in order. A choice whose options are plain sentences stays an `AskUserQuestion`, or a question to your coordinator. The user's pick reaches you as an Ask, `@<name> picked <letter>: <words>`. Answer by redrawing the same block with the next round's options through `pad_write`, or act on the pick when the choice is settled.
 
 ## Places
 

@@ -469,3 +469,34 @@ fn q12_the_check_rejects_a_dropped_fact() {
         );
     }
 }
+
+#[test]
+fn pk7_the_brief_teaches_the_pick_block_to_each_pad_writer() {
+    let s = setup();
+    for role in [Role::Agent, Role::Door] {
+        let text = brief(&s, "7", role);
+        let line = text
+            .lines()
+            .find(|l| l.starts_with("Picks:"))
+            .expect("the brief holds a picks line");
+        for word in [
+            "2 to 6 options",
+            "`pick` block in a Pad and link that Pad",
+            "`agent: <your own Rail name>`",
+            "`--- <caption>`",
+            "`@<name> picked <letter>: <words>`",
+            "redrawing the same block",
+            "stays an `AskUserQuestion`",
+        ] {
+            assert!(line.contains(word), "{role:?}: {word}");
+        }
+        assert!(text.contains("a `pick` block only in a Pad or a Todo's body"));
+    }
+    assert!(brief(&s, "7", Role::Door).contains("relay a choice of 2 to 6 options"));
+}
+
+#[test]
+fn pk7_the_picks_paragraph_is_absent_from_a_brief_without_pad_tools() {
+    let s = setup();
+    assert!(!brief(&s, "7", Role::Scout).contains("\nPicks:"));
+}
