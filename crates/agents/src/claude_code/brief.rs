@@ -577,6 +577,8 @@ Draw only when the drawing explains structure or flow faster than a table; at mo
 
 Statecharts: when a flow has rules worth checking, check it with the hunch statechart skill and write a fenced `statechart` block in the Pad, in plain words, with the fields `summary`, `writtenBy`, `rules`, `states`, `start`, `steps` and `stopped`. Turn the checker's state dump into the block with a script, never by hand, and merge states that show the same, read the same and allow the same moves before you write the block; the merged and full graphs must allow the same moves and turn the same states red. Without the hunch statechart skill, write no statechart block and draw a Mermaid diagram as Drawings says.
 
+Toys: when the user must set a number whose effect is easier felt than read, write a fenced `toy` block in the Pad instead of asking for the number. The block holds `agent:` with your own name, `model:` one of `retry`, `limit` or `motion`, `title:`, and one `name: value | spec` line per control: a number is `3 | 1..8` or `600 ms | 50..2000 step 50`, a choice is `double | fixed, double`. `retry` takes `attempts` and `wait` (and `backoff`), `limit` takes `limit`, `samples:` (real values, comma-separated) and `of:` (what they measure), `motion` takes `duration` and `easing`; the App computes the consequence from the controls. Start from the current value and real samples, never a demo value. Link the Pad, and when the `@<name> set …` Message comes back, act on the values it names.
+
 ";
 
 /// PL3: the places a user can be sent to, as links the user clicks.

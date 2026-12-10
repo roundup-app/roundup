@@ -346,6 +346,34 @@ fn u7416b_the_drawing_rule_is_absent_from_a_brief_without_pad_tools() {
 }
 
 #[test]
+fn ty5_the_toy_rule_reaches_each_writer() {
+    let s = setup();
+
+    for role in [Role::Agent, Role::Door] {
+        let text = brief(&s, "7", role);
+
+        for part in [
+            "fenced `toy` block",
+            "`retry`, `limit` or `motion`",
+            "easier felt than read",
+            "current value and real samples, never a demo value",
+            "`agent:` with your own name",
+            "`@<name> set …` Message",
+        ] {
+            assert!(text.contains(part), "{role:?}: {part}");
+        }
+    }
+}
+
+#[test]
+fn ty5_the_toy_rule_is_absent_from_a_brief_without_pad_tools() {
+    let s = setup();
+
+    assert!(!brief(&s, "7", Role::Scout).contains("`toy`"));
+    assert!(brief(&s, "7", Role::Agent).contains("`toy`"));
+}
+
+#[test]
 fn q12_door_brief_says_a_message_stands_on_its_own() {
     let s = setup();
     let door = brief(&s, "7", Role::Door);
