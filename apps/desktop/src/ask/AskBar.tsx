@@ -5,6 +5,7 @@ import { Inbox } from "../inbox/Inbox";
 import { AskRows } from "./AskRows";
 import { closeOntoDoor, watchPlaced } from "./placedToast";
 import { restoreText } from "./restoreText";
+import { Portal } from "@solidjs/web";
 import { Dialog, DialogContent } from "@ui-sdk/solid/dialog";
 import { captureFocus, focusTarget, provideFocusTarget, queueFocus } from "../keys/focus";
 import { createEffect, createMemo, createSignal, flush, For, Show, untrack } from "solid-js";
@@ -28,7 +29,7 @@ import { createTokenLists } from "./tokenLists";
 import { KeyChip } from "../keys/KeyChip";
 import { askGuess } from "../state/askGuess";
 import { createSuggestions } from "./suggest";
-import { createModeList, watchAsks } from "./modeAsks";
+import { createModeList, watchPanelAsks } from "./modeAsks";
 import { Mentions } from "../ui/Mentions";
 import { KindGlyph } from "../ink/KindGlyph";
 import { errorCause, shownKind } from "../ink/FailureLine";
@@ -228,7 +229,7 @@ export const AskBar = () => {
   };
 
   watchPlaced(connected, { close, open });
-  watchAsks(connected.panels.asking, { open, text, setText, current, drafts, field: () => field, setCaret });
+  watchPanelAsks(connected.panels, { open, text, setText, current, drafts, field: () => field, setCaret });
 
   registerKeys({ kind: "app" }, [{
     action: CHORDS["ask.open"],
@@ -310,7 +311,7 @@ export const AskBar = () => {
 
   return (<>
     <Dialog open={over()} modal="trap-focus" closeOnOutsidePress onOpenChange={isOpen => { if (!isOpen) close(true); }}>
-      <DialogContent class="ask-bar" data-mode="over" aria-label={copy.askBarLabel} initialFocus={initialFocus} finalFocus={finalFocus} ref={setPanel}>
+      <Portal><DialogContent class="ask-bar" data-mode="over" aria-label={copy.askBarLabel} initialFocus={initialFocus} finalFocus={finalFocus} ref={setPanel}>
         <div class="ask-compose">
         <Mentions.Root inputValue={text()} onDismiss={() => setDismissed(true)} items={matching()} highlightedValue={highlighted()} onHighlightChange={setHighlighted} onSelect={complete}>
           <div class="ask-field"><div class="ask-body"><div class="ask-tint" role="presentation"><For each={tinted()} keyed={false}>{segment => <Show when={segment().mark} fallback={segment().text}>{mark => <mark class="ask-token" data-token={mark()} aria-label={mark() === "project" ? copy.askProjectToken(segment().text.slice(1)) : mark() === "mode" ? copy.askModeToken(segment().text.slice(1)) : mark() === "command" ? copy.askCommandToken(segment().text.slice(1)) : copy.askWorkstreamToken(segment().text.slice(1))}>{segment().text}</mark>}</Show>}</For><Show when={suggest.ghost()}>{rest => <span class="ask-ghost" aria-hidden="true">{rest()}</span>}</Show></div>
@@ -357,7 +358,7 @@ export const AskBar = () => {
         </MountedStatus>
         </div>
         <AskRows keys={scope} onOpened={() => close(false)} onStopped={value => restoreText(value, { text, setText, field: () => field, retain: retainSelection })} />
-      </DialogContent>
+      </DialogContent></Portal>
     </Dialog>
     <Show when={!over() && listed()}>
       <section class="ask-bar" data-mode="home" role="region" aria-label={copy.askBarLabel}>

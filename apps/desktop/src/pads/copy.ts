@@ -92,6 +92,13 @@ export const copy = {
   invalidDiagram: "Invalid diagram",
   mermaid: (value1: CopyValue) => `Mermaid: ${value1}`,
   statechart: (value1: CopyValue) => `Statechart: ${value1}`,
+  pickOptionCount: (count: number) => `Pick: a block holds 2 to 6 options, this one holds ${count}.`,
+  pickNoCaption: (letter: string) => `Pick: option ${letter} has no caption.`,
+  pickNoContent: (letter: string) => `Pick: option ${letter} has no content.`,
+  pickNoKind: (letter: string) => `Pick: option ${letter} is no Mermaid, Excalidraw, table or code block.`,
+  pickBlock: "Options",
+  pickFill: (who: string, letter: string) => `${who}picked ${letter}: `,
+  pickOption: (letter: string, caption: string) => `Option ${letter}: ${caption}`,
   /** @prose */
   statechartLayoutUnknown: "The chart could not be drawn.",
   /** @prose */

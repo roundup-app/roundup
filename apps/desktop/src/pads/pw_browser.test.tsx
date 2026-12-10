@@ -573,3 +573,28 @@ it("pw13_a_pad_with_a_kept_draft_opens_in_edit", async () => {
   await waitFor(() => expect(textbox()?.getAttribute("contenteditable")).toBe("true"));
   expect(walkEl()).toBeNull();
 });
+
+it("pk3_a_pick_in_a_walk_step_keeps_the_walk_open_and_sends_no_finish", async () => {
+  const code = "````ts\nconst x = 1;\n````";
+  const pick = `\`\`\`\`\`pick\nagent: chosen\n--- One\n${code}\n--- Two\n${code}\n\`\`\`\`\`\n`;
+  const m = await mount({ pads: { choice: `# Part 1\n\n${pick}\n# Part 2\nBody 2` } });
+  m.click("choice", "t-chosen");
+
+  const walk = await shown();
+
+  const second = await waitFor(() => {
+    const found = walk.querySelectorAll<HTMLElement>(".pick-option")[1];
+
+    if (!found) throw new Error("no pick block yet");
+
+    return found;
+  });
+
+  fireEvent.click(second);
+  fireEvent.click(second);
+
+  await waitFor(() => expect(document.querySelector<HTMLTextAreaElement>(".ask-input")?.value).toMatch(/picked B: $/));
+  expect(walkEl()).not.toBeNull();
+  expect(await step()).toEqual([1, 2]);
+  expect(m.messages()).toEqual([]);
+});

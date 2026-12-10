@@ -1,5 +1,5 @@
-//! herdr-core as a Terminal's host: the framed attach stream feeds the same
-//! `Chunk` broadcast, `ScreenState` and status records the PTY reader does, through `stream::read`.
+//! herdr-core as a Terminal's host: the framed attach stream feeds the same `Chunk` broadcast,
+//! `ScreenState` and status records the PTY reader does, through `stream::read`.
 use super::spawn::{OTHER_TERMINALS, check_program};
 use super::*;
 
@@ -136,8 +136,7 @@ pub(super) async fn finished_code(
 
 /// Publish everything `stream` carries to Terminal `number`'s output, screen, log and status
 /// records until the channel closes; returns the exit code the CLOSE named.
-/// MC10: as above; and when `relink` is given (MC14), again on the channel it finds after each lost
-/// connection.
+/// MC10: as above; and when `relink` is given (MC14), again on the channel it finds after each loss.
 pub(super) async fn feed(
     shared: &Shared,
     number: u64,
@@ -146,6 +145,8 @@ pub(super) async fn feed(
     screen: &Mutex<ScreenState>,
     output: &broadcast::Sender<Chunk>,
 ) -> Result<Option<i32>, Error> {
+    let dir = shared.pictures.join(number.to_string());
+    let mut cutter = pictures::Cutter::new(dir, relink.is_none());
     let mut reader = StreamReader {
         stream,
         closed: None,
@@ -153,7 +154,6 @@ pub(super) async fn feed(
         seam: reattach::Seam::default(),
     };
     let recorder = OnceLock::new();
-    let mut cutter = pictures::Cutter::new(shared.pictures.join(number.to_string()));
     while let Some(frame) = reader.frame().await {
         for cut in cutter.feed(&frame).chunks(READ_CHUNK) {
             stream::publish(shared, number, cut, &recorder, screen, output)?;

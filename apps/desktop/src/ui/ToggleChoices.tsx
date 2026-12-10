@@ -1,0 +1,21 @@
+import { Toggle, ToggleGroup } from "@ui-sdk/solid/toggle";
+import { For } from "solid-js";
+import type { JSX } from "@solidjs/web";
+
+export type ToggleChoice = { value: string; label: string; class?: string; content: JSX.Element };
+
+/** A labelled row of pressable choices over ui-sdk's ToggleGroup: one stays pressed, arrows move focus, pressing the pressed one again reports `null`; the caller owns the value. */
+export const ToggleChoices = (props: {
+  class?: string;
+  label: string;
+  choices: readonly ToggleChoice[];
+  value: string | null;
+  onValueChange: (value: string | null) => void;
+  onKeyDown?: (event: KeyboardEvent) => void;
+}): JSX.Element => (
+  <ToggleGroup class={props.class} aria-label={props.label} value={props.value === null ? [] : [props.value]} onValueChange={(value) => props.onValueChange(value[0] ?? null)} onKeyDown={props.onKeyDown}>
+    <For each={props.choices}>{(choice) => (
+      <Toggle value={choice.value} aria-label={choice.label} class={choice.class}>{choice.content}</Toggle>
+    )}</For>
+  </ToggleGroup>
+);
