@@ -12,6 +12,8 @@ use std::path::PathBuf;
 
 /// The most base64 one picture may hold across its chunks: 20 MB of picture.
 const MAX_BASE64: usize = 28 * 1024 * 1024;
+/// The most a picture file may hold: 20 MB.
+const MAX_FILE: u64 = 20 * 1024 * 1024;
 const PLACEMENT_KEYS: &[&str] = &["a", "U", "c", "r", "x", "y", "C", "z"];
 const APC_START: &[u8] = b"\x1b_G";
 const ST: &[u8] = b"\x1b\\";
@@ -29,12 +31,15 @@ pub(crate) struct Cutter {
     pending: Vec<u8>,
     assembling: Option<Assembling>,
     paths: HashMap<String, PathBuf>,
+    /// Whether a `t=f` or `t=t` path names a file on this machine: false for a remote Terminal's program.
+    local_files: bool,
 }
 
 impl Cutter {
-    pub(crate) fn new(dir: PathBuf) -> Self {
+    pub(crate) fn new(dir: PathBuf, local_files: bool) -> Self {
         Self {
             dir,
+            local_files,
             pending: Vec::new(),
             assembling: None,
             paths: HashMap::new(),
@@ -136,15 +141,29 @@ impl Cutter {
                 .find(|(k, _)| k == name)
                 .map(|(_, v)| v.as_str())
         };
-        if open.spoiled || get("f").unwrap_or("32") != "100" || get("t").unwrap_or("d") != "d" {
+        let medium = get("t").unwrap_or("d");
+        if open.spoiled || get("f").unwrap_or("32") != "100" || !matches!(medium, "d" | "f" | "t") {
             return Vec::new();
         }
-        let Ok(png) = base64::engine::general_purpose::STANDARD.decode(&open.base64) else {
+        let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(&open.base64) else {
             log::warn!("terminal picture: payload is not base64");
             return Vec::new();
         };
+        let file =
+            (medium != "d").then(|| PathBuf::from(String::from_utf8_lossy(&raw).into_owned()));
+        let png = match &file {
+            None => raw,
+            Some(_) if !self.local_files => return Vec::new(),
+            Some(path) => match read_file(path) {
+                Some(bytes) => bytes,
+                None => return Vec::new(),
+            },
+        };
         if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
             return Vec::new();
+        }
+        if let (Some(path), "t") = (&file, medium) {
+            let _ = std::fs::remove_file(path);
         }
         let digest: String = Sha256::digest(&png)
             .iter()
@@ -170,6 +189,19 @@ impl Cutter {
             None => Vec::new(),
         }
     }
+}
+
+/// U5984f: the file a `t=f` or `t=t` transmit names, only when it is a regular file of at most 20 MB.
+/// A symlink is no regular file here, so it is never followed.
+fn read_file(path: &std::path::Path) -> Option<Vec<u8>> {
+    if !path.is_absolute() {
+        return None;
+    }
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_FILE {
+        return None;
+    }
+    std::fs::read(path).ok()
 }
 
 fn picture(id: &str, path: &std::path::Path, keys: &[(String, String)]) -> Vec<u8> {
@@ -270,7 +302,7 @@ mod tests {
     }
 
     fn cut_in(dir: &tempfile::TempDir, chunk: usize) -> Vec<u8> {
-        let mut cutter = Cutter::new(dir.path().to_path_buf());
+        let mut cutter = Cutter::new(dir.path().to_path_buf(), true);
         let mut out = Vec::new();
         // An APC's three opening bytes arrive together; everything after them may be cut anywhere.
         let fixture = fixture();
@@ -317,10 +349,76 @@ mod tests {
         assert!(png.starts_with(b"\x89PNG"));
     }
 
+    fn transmit(cutter: &mut Cutter, medium: char, path: &std::path::Path) -> String {
+        let body = base64::engine::general_purpose::STANDARD.encode(path.to_str().unwrap());
+        let apc = format!("\x1b_Ga=T,t={medium},f=100,i=3;{body}\x1b\\");
+        String::from_utf8(cutter.feed(apc.as_bytes())).unwrap()
+    }
+
+    #[test]
+    fn u5984f_a_file_path_is_read_only_where_it_lives() {
+        let store = tempfile::tempdir().unwrap();
+        let src = tempfile::tempdir().unwrap();
+        let png = src.path().join("a.png");
+        std::fs::write(&png, b"\x89PNG\r\n\x1a\nbody").unwrap();
+        let mut cutter = Cutter::new(store.path().to_path_buf(), true);
+
+        let kept = transmit(&mut cutter, 'f', &png);
+        assert!(
+            kept.starts_with("\x1b]7503;picture;i=3;p=0;path="),
+            "{kept}"
+        );
+        assert!(png.exists(), "a t=f file stays");
+        std::fs::remove_file(&png).unwrap();
+        let stored = kept
+            .split("path=")
+            .nth(1)
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap();
+        assert!(
+            std::fs::read(stored).unwrap().ends_with(b"body"),
+            "the store outlives the program's file"
+        );
+
+        std::fs::write(&png, b"\x89PNG\r\n\x1a\nbody").unwrap();
+        assert!(transmit(&mut cutter, 't', &png).contains("path="));
+        assert!(!png.exists(), "a t=t file goes once read");
+
+        assert_eq!(transmit(&mut cutter, 'f', src.path()), "", "a directory");
+        assert_eq!(transmit(&mut cutter, 'f', &src.path().join("none.png")), "");
+        let big = src.path().join("big.png");
+        std::fs::File::create(&big)
+            .unwrap()
+            .set_len(MAX_FILE + 1)
+            .unwrap();
+        assert_eq!(transmit(&mut cutter, 'f', &big), "", "over 20 MB");
+        let text = src.path().join("t.png");
+        std::fs::write(&text, b"not a png").unwrap();
+        assert_eq!(transmit(&mut cutter, 'f', &text), "", "not an image");
+        std::fs::write(&png, b"\x89PNG\r\n\x1a\nbody").unwrap();
+        let mut remote = Cutter::new(store.path().to_path_buf(), false);
+        assert_eq!(
+            transmit(&mut remote, 't', &png),
+            "",
+            "a remote path is not read here"
+        );
+        assert!(png.exists(), "and a remote t=t path is not deleted here");
+        std::fs::write(&text, b"not a png").unwrap();
+        assert_eq!(transmit(&mut cutter, 't', &text), "");
+        assert!(text.exists(), "a t=t file that is no PNG stays");
+        assert_eq!(
+            transmit(&mut cutter, 's', &png),
+            "",
+            "shared memory is not read"
+        );
+    }
+
     #[test]
     fn u5984j_a_delete_names_the_picture_it_removes() {
         let dir = tempfile::tempdir().unwrap();
-        let mut cutter = Cutter::new(dir.path().to_path_buf());
+        let mut cutter = Cutter::new(dir.path().to_path_buf(), true);
         for (apc, osc) in [
             ("a=d,d=I,i=5", "a=d;d=I;i=5"),
             ("a=d,d=i,i=5,p=2", "a=d;d=i;i=5;p=2"),
