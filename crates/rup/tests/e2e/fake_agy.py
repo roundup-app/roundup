@@ -13,6 +13,7 @@ hook payloads are the ones recorded from a real session (`crates/agents/src/agy/
                       replays each `osc` as `ESC ] <osc> BEL` and runs the launch hook command for
                       each `hook` payload; when `FAKE_AGY_WAIT_STDIN=1`, waits for 1 byte on stdin
                       before replaying and again after each prompt `state=blocked`
+  FAKE_AGY_START_DELAY_MS (SD4): sleeps that long before the interactive start Signal.
   FAKE_AGY_INTERACTIVE=1 (AY8-AY10): fires `SessionStart`, runs `--prompt-interactive` through
                       `PreInvocation` -> `Stop` (pausing before `Stop` while `FAKE_AGY_HOLD_FIRST_TURN`
                       names a file that does not yet exist), and accepts typed prompts on stdin,
@@ -99,6 +100,7 @@ if replay_path:
 if os.environ.get("FAKE_AGY_INTERACTIVE") == "1":
     conv_id = str(uuid.uuid4())
     cwd = os.getcwd()
+    time.sleep(int(os.environ.get("FAKE_AGY_START_DELAY_MS", "0")) / 1000)
     opening = next(
         (arg.split("=", 1)[1] for arg in argv if arg.startswith("--prompt-interactive=")),
         None,

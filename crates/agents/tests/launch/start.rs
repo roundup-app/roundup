@@ -183,3 +183,19 @@ fn st5_yolo_ignores_settings_mode() {
     assert_eq!(file["permissions"]["defaultMode"], "bypassPermissions");
     assert_eq!(file["skipDangerousModePermissionPrompt"], true);
 }
+
+#[test]
+fn sd2_claude_code_launch_adds_each_dir() {
+    let s = setup();
+    let facts = LaunchFacts {
+        extra_dirs: vec!["/tmp/a".into(), "/tmp/b".into()],
+        ..LaunchFacts::default()
+    };
+    let (_, argv) = launch(&s, &facts, None);
+    let added: Vec<&str> = argv
+        .windows(2)
+        .filter(|pair| pair[0] == "--add-dir")
+        .map(|pair| pair[1].as_str())
+        .collect();
+    assert_eq!(added, ["/tmp/a", "/tmp/b"]);
+}

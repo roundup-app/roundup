@@ -203,3 +203,29 @@ async fn ay13_a_non_default_model_spawn_sends_the_parent_no_undelivered_message(
         .unwrap();
     assert!(shared.rail().undelivered_prompts().unwrap().is_empty());
 }
+
+#[tokio::test(start_paused = true)]
+async fn sd4_a_receipt_after_the_bound_submits_and_clears_the_undelivered_cause() {
+    let (_dir, _bus, shared) = crate::tests::shared_over_temp_dir(Arc::new(|| 0));
+    let shared = Arc::new_cyclic(|me| {
+        let mut inner = Arc::try_unwrap(shared).ok().unwrap();
+        inner.me = me.clone();
+        inner
+    });
+    let (id, attempt, _) = start_agy_with_order(&shared, "late receipt");
+    shared.bound_first_prompt(&id, &attempt, 0);
+    tokio::task::yield_now().await;
+    tokio::time::advance(crate::FIRST_PROMPT_BOUND + std::time::Duration::from_secs(1)).await;
+    tokio::task::yield_now().await;
+    assert_eq!(delivery_state(&shared, &id), InstructionState::Uncertain);
+    shared
+        .observe(
+            contracts::Actor::daemon(),
+            &id,
+            &attempt,
+            Observation::Signal(recorded("PreInvocation")),
+        )
+        .unwrap();
+    assert_eq!(delivery_state(&shared, &id), InstructionState::Submitted);
+    assert!(shared.rail().undelivered_prompts().unwrap().is_empty());
+}

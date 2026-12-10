@@ -526,3 +526,70 @@ async fn ay10_a_spawned_agy_child_with_a_prompt_is_working_so_a_wake_waits_for_i
     })
     .await;
 }
+
+/// An agy child spawned by a Door under a 400 ms first-prompt bound, with `env` added.
+async fn spawn_agy_child(env: &[(&str, &str)]) -> (daemon::Project, rpc::Client, String, String) {
+    let mut vars = vec![("ROUNDUP_FIRST_PROMPT_BOUND_MS", "400")];
+    vars.extend_from_slice(env);
+    let project = start(&vars);
+    let user = project.client().await;
+    let cwd = project.dir.path().to_string_lossy().into_owned();
+    let (door, door_client) = start_door_client(&project, &user).await;
+    let child = door_client
+        .request(
+            "agent.spawn",
+            json!({
+                "name": "agy-worker",
+                "cwd": cwd,
+                "engine": "agy",
+                "role": "job",
+                "order": {"kind": "work", "ask": "check the parser", "limits": []}
+            }),
+        )
+        .await
+        .unwrap();
+    let child = child["id"].as_str().unwrap().to_owned();
+    (project, user, door, child)
+}
+
+#[tokio::test]
+async fn sd4_a_receipt_after_the_bound_submits_and_report_succeeds() {
+    let (_project, user, door, child) = spawn_agy_child(&[
+        ("FAKE_AGY_INTERACTIVE", "1"),
+        ("FAKE_AGY_START_DELAY_MS", "900"),
+    ])
+    .await;
+    wait_status(&user, &child, "idle").await;
+    let instructions = user
+        .request("agent.instructions", json!({"id": child}))
+        .await
+        .unwrap();
+    assert_eq!(instructions["deliveries"][0]["state"], "submitted");
+    assert!(instructions["deliveries"][0]["cause"].is_null());
+    assert!(rail_node(&user, &child).await["undelivered"].is_null());
+    let messages = user
+        .request("message.list", json!({"to": door}))
+        .await
+        .unwrap();
+    assert!(
+        !messages.as_array().unwrap().iter().any(|msg| msg["body"]
+            .as_str()
+            .is_some_and(|b| b.contains("[undelivered]"))),
+        "{messages}"
+    );
+}
+
+#[tokio::test]
+async fn sd4_no_receipt_leaves_prepared_with_a_cause() {
+    let (_project, user, _door, child) = spawn_agy_child(&[]).await;
+    let state = daemon::poll_until("a first prompt without receipt", async || {
+        let instructions = user
+            .request("agent.instructions", json!({"id": child}))
+            .await
+            .unwrap();
+        (instructions["deliveries"][0]["state"] == "uncertain")
+            .then(|| instructions["deliveries"][0]["cause"].clone())
+    })
+    .await;
+    assert!(state.as_str().is_some_and(|cause| !cause.is_empty()));
+}
