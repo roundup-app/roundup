@@ -144,3 +144,14 @@ fn dcl5_inactive_turn_stalls_but_live_background_work_does_not() {
     a.now.store(6 * ten, Ordering::SeqCst);
     assert!(!a.adapter.stalled(ten));
 }
+
+#[test]
+fn b56_the_session_start_of_a_prompted_spawn_is_not_a_finish() {
+    let mut a = Clocked::new();
+    a.adapter = ClaudeCode::starting(|| 0);
+    a.adapter.awaiting_prompt = true;
+    assert_eq!(a.signal(0, "SessionStart"), Some(Kind::Working));
+    assert_eq!(a.signal(10, "UserPromptSubmit"), Some(Kind::Working));
+    assert_eq!(a.signal(20, "Stop"), Some(Kind::Idle));
+    assert_eq!(a.adapter.view().finished, 1);
+}
