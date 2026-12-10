@@ -12,6 +12,8 @@ use std::path::PathBuf;
 
 /// The most base64 one picture may hold across its chunks: 20 MB of picture.
 const MAX_BASE64: usize = 28 * 1024 * 1024;
+/// The most a picture file may hold: 20 MB.
+const MAX_FILE: u64 = 20 * 1024 * 1024;
 const PLACEMENT_KEYS: &[&str] = &["a", "U", "c", "r", "x", "y", "C", "z"];
 const APC_START: &[u8] = b"\x1b_G";
 const ST: &[u8] = b"\x1b\\";
@@ -136,12 +138,21 @@ impl Cutter {
                 .find(|(k, _)| k == name)
                 .map(|(_, v)| v.as_str())
         };
-        if open.spoiled || get("f").unwrap_or("32") != "100" || get("t").unwrap_or("d") != "d" {
+        let medium = get("t").unwrap_or("d");
+        if open.spoiled || get("f").unwrap_or("32") != "100" || !matches!(medium, "d" | "f" | "t") {
             return Vec::new();
         }
-        let Ok(png) = base64::engine::general_purpose::STANDARD.decode(&open.base64) else {
+        let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(&open.base64) else {
             log::warn!("terminal picture: payload is not base64");
             return Vec::new();
+        };
+        let png = if medium == "d" {
+            raw
+        } else {
+            match read_file(&raw, medium == "t") {
+                Some(bytes) => bytes,
+                None => return Vec::new(),
+            }
         };
         if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
             return Vec::new();
@@ -170,6 +181,24 @@ impl Cutter {
             None => Vec::new(),
         }
     }
+}
+
+/// U5984f: the file a `t=f` or `t=t` transmit names, only when it is a regular file of at most 20 MB.
+/// A `t=t` file is the program's temporary one, so it goes once read, as the Kitty spec says.
+fn read_file(path: &[u8], temporary: bool) -> Option<Vec<u8>> {
+    let path = std::path::Path::new(std::str::from_utf8(path).ok()?);
+    if !path.is_absolute() {
+        return None;
+    }
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_FILE {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    if temporary {
+        let _ = std::fs::remove_file(path);
+    }
+    Some(bytes)
 }
 
 fn picture(id: &str, path: &std::path::Path, keys: &[(String, String)]) -> Vec<u8> {
@@ -306,6 +335,61 @@ mod tests {
             dir.path().join(format!("{name}.png")).to_str().unwrap()
         );
         assert!(png.starts_with(b"\x89PNG"));
+    }
+
+    fn transmit(cutter: &mut Cutter, medium: char, path: &std::path::Path) -> String {
+        let body = base64::engine::general_purpose::STANDARD.encode(path.to_str().unwrap());
+        let apc = format!("\x1b_Ga=T,t={medium},f=100,i=3;{body}\x1b\\");
+        String::from_utf8(cutter.feed(apc.as_bytes())).unwrap()
+    }
+
+    #[test]
+    fn u5984f_a_file_path_is_read_only_where_it_lives() {
+        let store = tempfile::tempdir().unwrap();
+        let src = tempfile::tempdir().unwrap();
+        let png = src.path().join("a.png");
+        std::fs::write(&png, b"\x89PNG\r\n\x1a\nbody").unwrap();
+        let mut cutter = Cutter::new(store.path().to_path_buf());
+
+        let kept = transmit(&mut cutter, 'f', &png);
+        assert!(
+            kept.starts_with("\x1b]7503;picture;i=3;p=0;path="),
+            "{kept}"
+        );
+        assert!(png.exists(), "a t=f file stays");
+        std::fs::remove_file(&png).unwrap();
+        let stored = kept
+            .split("path=")
+            .nth(1)
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap();
+        assert!(
+            std::fs::read(stored).unwrap().ends_with(b"body"),
+            "the store outlives the program's file"
+        );
+
+        std::fs::write(&png, b"\x89PNG\r\n\x1a\nbody").unwrap();
+        assert!(transmit(&mut cutter, 't', &png).contains("path="));
+        assert!(!png.exists(), "a t=t file goes once read");
+
+        assert_eq!(transmit(&mut cutter, 'f', src.path()), "", "a directory");
+        assert_eq!(transmit(&mut cutter, 'f', &src.path().join("none.png")), "");
+        let big = src.path().join("big.png");
+        std::fs::File::create(&big)
+            .unwrap()
+            .set_len(MAX_FILE + 1)
+            .unwrap();
+        assert_eq!(transmit(&mut cutter, 'f', &big), "", "over 20 MB");
+        let text = src.path().join("t.png");
+        std::fs::write(&text, b"not a png").unwrap();
+        assert_eq!(transmit(&mut cutter, 'f', &text), "", "not an image");
+        assert_eq!(
+            transmit(&mut cutter, 's', &png),
+            "",
+            "shared memory is not read"
+        );
     }
 
     #[test]
