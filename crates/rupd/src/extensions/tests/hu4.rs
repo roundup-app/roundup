@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use todos::Notice;
 
 use super::{Fx, extensions, with};
+
+mod ow1;
 use crate::auto_tests::running_daemon;
 
 const HUM: &str = r#"import { appendFileSync } from "node:fs";
