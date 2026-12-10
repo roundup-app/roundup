@@ -488,7 +488,7 @@ impl Run {
     #[cfg(test)]
     pub(crate) fn fixture(clock: Clock, named: bool) -> Self {
         Self::new(
-            Fold::new(crate::claude_code::starting(move || clock())),
+            Fold::new(crate::claude_code::starting::starting(move || clock())),
             Ordinal::parse("1").unwrap(),
             "1".into(),
             "/".into(),
