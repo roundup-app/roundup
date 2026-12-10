@@ -1,4 +1,5 @@
-//! HU21: `rup ci setup [--secret <name>]` writes `.github/workflows/roundup-ci.yml` in the current
+//! HU21, HU99: `rup ci setup [--secret <name>] [--runner <label>] [--container <image>]
+//! [--env <NAME=value>]...` writes `.github/workflows/roundup-ci.yml` in the current
 //! repo and commits nothing.
 
 use std::path::Path;
@@ -7,6 +8,9 @@ use serde_json::Value;
 
 const TEMPLATE: &str = include_str!("ci_setup/roundup-ci.yml");
 const DEFAULT_SECRET: &str = "CLAUDE_CODE_OAUTH_TOKEN";
+const DEFAULT_RUNNER: &str = "ubuntu-latest";
+const USAGE: &str = "usage: rup ci setup [--secret <name>] [--runner <label>] \
+[--container <image>] [--env <NAME=value>]...";
 const COMMIT: &str = env!("ROUNDUP_BUILD_COMMIT");
 
 /// The words a secret, plugin or marketplace name may hold: they go into YAML and a shell line.
@@ -63,12 +67,73 @@ fn plugin_lines(settings: &Value) -> Result<String, String> {
         .join("\n          "))
 }
 
-/// The workflow for `commit`, with the plugins of `settings` and the repo secret `secret`.
-pub fn render(commit: &str, secret: &str, settings: &Value) -> Result<String, String> {
+/// What `rup ci setup` was asked to write.
+#[derive(Debug, Default)]
+pub struct Options {
+    pub secret: Option<String>,
+    pub runner: Option<String>,
+    pub container: Option<String>,
+    pub env: Vec<(String, String)>,
+}
+
+impl Options {
+    /// The flags after `rup ci setup`; every refusal carries the usage line.
+    pub fn parse(args: &[&str]) -> Result<Self, String> {
+        let bad = |why: String| format!("{why}\n{USAGE}");
+        let mut options = Self::default();
+        let mut rest = args.iter();
+        while let Some(&flag) = rest.next() {
+            let Some(&value) = rest.next() else {
+                return Err(bad(format!("{flag} needs a value")));
+            };
+            if value.contains(['\n', '\r']) {
+                return Err(bad(format!("the value of {flag} holds a newline")));
+            }
+            let slot = match flag {
+                "--secret" => &mut options.secret,
+                "--runner" => &mut options.runner,
+                "--container" => &mut options.container,
+                "--env" => {
+                    let pair = value
+                        .split_once('=')
+                        .filter(|(name, _)| shell_name(name))
+                        .ok_or_else(|| bad(format!("--env {value:?} is not NAME=value")))?;
+                    if options.env.iter().any(|(name, _)| name == pair.0) {
+                        return Err(bad(format!("--env {} is given twice", pair.0)));
+                    }
+                    options.env.push((pair.0.to_owned(), pair.1.to_owned()));
+                    continue;
+                }
+                _ => return Err(bad(format!("unknown argument {flag:?}"))),
+            };
+            if value.is_empty() || slot.replace(value.to_owned()).is_some() {
+                return Err(bad(format!("{flag} needs one non-empty value")));
+            }
+        }
+        Ok(options)
+    }
+}
+
+fn shell_name(name: &str) -> bool {
+    name.chars().next().is_some_and(|c| !c.is_ascii_digit())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// A JSON string is a double-quoted YAML scalar, so `${{ }}`, `: ` and `#` stay inside it.
+fn quoted(value: &str) -> String {
+    Value::from(value).to_string()
+}
+
+/// The workflow for `commit`, with the plugins of `settings` and what `options` names.
+pub fn render(commit: &str, options: &Options, settings: &Value) -> Result<String, String> {
+    let secret = options.secret.as_deref().unwrap_or(DEFAULT_SECRET);
     if !plain(secret) {
         return Err(format!(
             "secret name {secret:?} has characters setup refuses"
         ));
+    }
+    if options.env.iter().any(|(name, _)| name == DEFAULT_SECRET) {
+        return Err(format!("--env {DEFAULT_SECRET} is set by --secret"));
     }
     let plugins = plugin_lines(settings)?;
     let plugins = if plugins.is_empty() {
@@ -76,14 +141,31 @@ pub fn render(commit: &str, secret: &str, settings: &Value) -> Result<String, St
     } else {
         plugins
     };
+    let runner = options
+        .runner
+        .as_deref()
+        .map_or_else(|| DEFAULT_RUNNER.to_owned(), quoted);
+    let container = options
+        .container
+        .as_deref()
+        .map(|image| format!("\n    container: {}", quoted(image)))
+        .unwrap_or_default();
+    let env: String = options
+        .env
+        .iter()
+        .map(|(name, value)| format!("\n          {name}: {}", quoted(value)))
+        .collect();
     Ok(TEMPLATE
         .replace("@COMMIT@", commit)
+        .replace("@RUNNER@", &runner)
+        .replace("@CONTAINER@", &container)
+        .replace("@ENV@", &env)
         .replace("@SECRET@", secret)
         .replace("@PLUGINS@", &plugins))
 }
 
 /// Write the file under `repo`; the message names what to commit.
-pub fn setup(repo: &Path, secret: &str, commit: &str) -> Result<String, String> {
+pub fn setup(repo: &Path, options: &Options, commit: &str) -> Result<String, String> {
     if commit.is_empty() {
         return Err("this rup was built without a git commit to pin".into());
     }
@@ -92,7 +174,8 @@ pub fn setup(repo: &Path, secret: &str, commit: &str) -> Result<String, String> 
             .map_err(|err| format!(".claude/settings.json is not JSON: {err}"))?,
         Err(_) => Value::Null,
     };
-    let file = render(commit, secret, &settings)?;
+    let secret = options.secret.as_deref().unwrap_or(DEFAULT_SECRET);
+    let file = render(commit, options, &settings)?;
     let dir = repo.join(".github/workflows");
     std::fs::create_dir_all(&dir)
         .map_err(|err| format!("cannot create {}: {err}", dir.display()))?;
@@ -104,15 +187,11 @@ pub fn setup(repo: &Path, secret: &str, commit: &str) -> Result<String, String> 
     ))
 }
 
-/// `rup ci setup [--secret <name>]`.
+/// `rup ci setup` with its flags.
 pub fn run(args: &[&str]) -> Result<(), String> {
-    let secret = match args {
-        [] => DEFAULT_SECRET,
-        ["--secret", name] => name,
-        _ => return Err("usage: rup ci setup [--secret <name>]".into()),
-    };
+    let options = Options::parse(args)?;
     let here = std::env::current_dir().map_err(|err| err.to_string())?;
-    println!("{}", setup(&here, secret, COMMIT)?);
+    println!("{}", setup(&here, &options, COMMIT)?);
     Ok(())
 }
 
