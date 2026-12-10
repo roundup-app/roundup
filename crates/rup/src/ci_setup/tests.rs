@@ -255,11 +255,37 @@ fn hu99_env_values_are_quoted_yaml_strings() {
 }
 
 #[test]
-fn hu99_an_env_value_holding_a_marker_stays_literal() {
+fn hu107_a_value_holding_a_placeholder_is_written_literally() {
     let dir = repo(Some(&two_plugins()));
-    let options = opts(&["--env", "X=@PLUGINS@", "--env", "Y=@SECRET@"]);
+    let options = opts(&[
+        "--runner",
+        "@COMMIT@",
+        "--container",
+        "@ENV@",
+        "--secret",
+        "@PLUGINS@",
+        "--env",
+        "X=@PLUGINS@",
+        "--env",
+        "Y=@SECRET@",
+        "--env",
+        "Z=@COMMIT@@ENV@",
+    ]);
     setup(dir.path(), &options, A).unwrap();
-    let env = signing_env(&parsed(&written(&dir)), "dispatch");
+    let text = written(&dir);
+    let file = parsed(&text);
+    for job in ["dispatch", "resume"] {
+        assert_eq!(file["jobs"][job]["runs-on"], "@COMMIT@");
+        assert_eq!(file["jobs"][job]["container"], "@ENV@");
+    }
+    let env = signing_env(&file, "dispatch");
     assert_eq!(env["X"], "@PLUGINS@");
     assert_eq!(env["Y"], "@SECRET@");
+    assert_eq!(env["Z"], "@COMMIT@@ENV@");
+    assert!(text.contains("secrets.@PLUGINS@ }}"));
+    assert_eq!(text.matches(&format!("\"{A}\"")).count(), 1);
+    assert_eq!(
+        text.matches("claude plugin install sound@moo.md").count(),
+        1
+    );
 }
