@@ -52,6 +52,12 @@ async fn idle_job(f: &Fixture, role: &str) -> (String, String) {
         .to_owned();
     std::fs::remove_file(f.dir.path().join("pid")).unwrap();
     f.session_start(&id, CONVERSATION, "startup").await.unwrap();
+    let attempt = f.attempt(&id).await;
+    for event in ["UserPromptSubmit", "Stop"] {
+        f.signal_payload(&id, &attempt, json!({"hook_event_name": event}))
+            .await
+            .unwrap();
+    }
     (id, pid)
 }
 
