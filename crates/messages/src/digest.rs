@@ -432,7 +432,16 @@ impl Seen {
         }
         let mut book = self.book();
         let mut pushes = Vec::new();
-        for &child_id in children {
+        // A Door that was not in `state` until now brings its children's first comparison with it:
+        // an event that named them earlier found no parent to compare against.
+        let mut compared: Vec<&str> = Vec::new();
+        for &id in children {
+            compared.push(id);
+            if View::node(state, id).is_some_and(|node| node.kind == NodeKind::Workstream) {
+                compared.extend(View::children(state, id).into_iter().map(|child| child.id));
+            }
+        }
+        for &child_id in &compared {
             let Some(child) = View::node(state, child_id).filter(|node| node.status.is_some())
             else {
                 continue;

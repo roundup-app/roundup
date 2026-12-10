@@ -480,16 +480,17 @@ fn rc8901h_an_event_costs_the_same_at_100x_the_store() {
         });
         thread_cpu_nanos().saturating_sub(began)
     };
-    let mut s_samples = Vec::with_capacity(5);
-    let mut b_samples = Vec::with_capacity(5);
-    for _ in 0..5 {
+    let mut s_samples = Vec::with_capacity(9);
+    let mut b_samples = Vec::with_capacity(9);
+    for _ in 0..9 {
         s_samples.push(run_cpu_batch(&small, &mut s_fold, &s_seen, &s_settle));
         b_samples.push(run_cpu_batch(&big, &mut b_fold, &b_seen, &b_settle));
     }
     s_samples.sort_unstable();
     b_samples.sort_unstable();
-    let s_cpu = s_samples[2];
-    let b_cpu = b_samples[2];
+    // The fastest batch: a loaded CI core only adds CPU time, never removes it.
+    let s_cpu = s_samples[0];
+    let b_cpu = b_samples[0];
     assert!(
         b_cpu.abs_diff(s_cpu) * 10 <= s_cpu.max(1),
         "digest event CPU was {s_cpu} ns at 1x and {b_cpu} ns at 100x"

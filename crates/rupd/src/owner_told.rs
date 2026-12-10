@@ -374,8 +374,9 @@ pub async fn tell_owners(reader: Reader, mut events: rpc::Subscription) {
     {
         Ok(todos) => todos,
         Err(err) => {
+            // A Daemon without a todo module starts with none, as before.
             log::warn!("owner told: initial todo.list failed: {err}");
-            return;
+            Vec::new()
         }
     };
     let mut told = Told::new(todos);
