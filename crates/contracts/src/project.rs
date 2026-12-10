@@ -12,6 +12,15 @@ pub struct Worktrees {
     pub check: Option<String>,
 }
 
+/// I12: what `project.setWorktrees` takes. An omitted `on` leaves Worktrees as it is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct SetWorktrees {
+    #[serde(default)]
+    pub on: Option<bool>,
+    /// The command Landing runs in a Worktree before it fast-forwards the Base.
+    pub check: Option<String>,
+}
+
 /// G2542a, G2542c: the Project's prepared-directory mode, set only by explicit local user
 /// configuration. A non-empty `enrolled` turns the mode on (with `worktrees` on); each path is
 /// an existing Worktree of this repository that the Project already prepared.

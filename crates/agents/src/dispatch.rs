@@ -702,18 +702,21 @@ impl Agents {
     async fn project_set_worktrees(
         &self,
         _ctx: &Ctx,
-        p: contracts::project::Worktrees,
+        p: contracts::project::SetWorktrees,
     ) -> Result<(), RpcError> {
         let shared = &self.shared;
         {
-            let Worktrees { on, check } = p;
+            let contracts::project::SetWorktrees { on, check } = p;
             if check.as_deref() == Some("") {
                 return Err(RpcError::new(
                     code::INVALID_PARAMS,
                     "check must not be empty",
                 ));
             }
-            let was_on = shared.rail().get_worktrees()?.on;
+            let current = shared.rail().get_worktrees()?;
+            let was_on = current.on;
+            let on = on.unwrap_or(was_on);
+            let check = check.or(current.check);
             shared.rail().set_worktrees(&Worktrees { on, check })?;
             if on && !was_on {
                 shared.refresh_remote_later();

@@ -22,7 +22,7 @@ mod help;
 mod schema;
 pub use help::help_text;
 use help::{example, first_sentence, help, usage_error};
-use schema::{Field, Kind, fields_of, kebab};
+use schema::{Field, Kind, bool_arg, bool_flag, fields_of, kebab};
 
 /// One command of the tree.
 struct Spec {
@@ -213,7 +213,7 @@ fn arg_for(field: &Field) -> Arg {
             .value_name(flag.trim_end_matches('s').to_owned()),
         (_, true) => arg,
         (Kind::Bool, false) => {
-            let arg = arg.long(flag).action(ArgAction::SetTrue).required(false);
+            let arg = bool_arg(arg, flag);
             if field.name == "quiet" {
                 arg.short('q')
             } else {
@@ -465,7 +465,7 @@ fn value_of(
         },
         Kind::Int => matches.get_one::<i64>(name).map(|n| Value::from(*n)),
         Kind::Number => matches.get_one::<f64>(name).map(|n| Value::from(*n)),
-        Kind::Bool => matches.get_flag(name).then_some(Value::Bool(true)),
+        Kind::Bool => matches.get_one::<bool>(name).map(|on| Value::Bool(*on)),
         Kind::Json => match matches.get_one::<String>(name) {
             // ST1: `@file` names a file that holds the JSON.
             Some(raw) => match raw.strip_prefix('@') {
@@ -507,7 +507,7 @@ fn arguments(spec: &Spec, leaf: &ArgMatches) -> Result<JsonObject, Usage> {
     let mut input = Input { read: false };
     let mut out = Map::new();
     if spec.offered.method == "terminal.write" {
-        let enter = !leaf.get_flag("no-enter");
+        let enter = !bool_flag(leaf, "no-enter");
         let data = match (
             leaf.get_one::<String>("base64"),
             leaf.get_one::<String>("text"),
@@ -725,7 +725,7 @@ async fn call(spec: &Spec, leaf: &ArgMatches, matches: &ArgMatches) -> ExitCode 
     match invoke(spec, &actor, arguments, json).await {
         Ok((params, result)) => {
             // I11: `-q` shapes the printing, so it is not a param.
-            let params = if spec.offered.method == "api.list" && leaf.get_flag("quiet") {
+            let params = if spec.offered.method == "api.list" && bool_flag(leaf, "quiet") {
                 serde_json::json!({ "quiet": true })
             } else {
                 params
@@ -870,8 +870,8 @@ async fn events(spec: &Spec, leaf: &ArgMatches) -> ExitCode {
         Ok(after) => after,
         Err(_) => return bad_usage("--after takes an Event number, 0 or more"),
     };
-    let follow = leaf.get_flag("follow");
-    let kept = leaf.get_flag("kept");
+    let follow = bool_flag(leaf, "follow");
+    let kept = bool_flag(leaf, "kept");
     let subscribe = async {
         let socket = rpc::socket_path().map_err(|err| Failure::Gone(err.to_string()))?;
         let shown = socket.display().to_string();

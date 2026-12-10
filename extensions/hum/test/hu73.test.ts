@@ -84,9 +84,8 @@ describe("HU73", () => {
 
 	it("hu73_setup_sets_the_check_and_the_default_kind", () => {
 		expect(SETUP_STEPS).toContain("rup hum default-kind");
-		expect(SETUP_STEPS).toContain("rup project get");
-		expect(SETUP_STEPS).toContain('--check "<command>"');
-		expect(SETUP_STEPS).toMatch(/pass its `on` unchanged/);
+		expect(SETUP_STEPS).toContain('rup project set-worktrees --check "<command>"');
+		expect(SETUP_STEPS).not.toContain("rup project get");
 
 		const setting = manifest.settings.find((s: { name: string }) => s.name === "defaultKind");
 

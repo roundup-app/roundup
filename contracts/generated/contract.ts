@@ -159,7 +159,7 @@ export const CONTRACT = {
     "project.setModels": "ba29e6d3c350b210",
     "project.setPrepared": "bb3878797e8ab3cb",
     "project.setWorkstreamCap": "d7f79377655cd3d6",
-    "project.setWorktrees": "6c93fbee222debed",
+    "project.setWorktrees": "6c731e86e66bd75d",
     "project.start": "40e8b5c3800e6d3f",
     "project.todoAssign": "f22b24f3960f1541",
     "project.todoUpdate": "418b2d53062aa489",
