@@ -315,7 +315,10 @@ const d2 = (page: Page): Measure =>
       // U8012c: the change map's gap is half a space-1 step.
       const mapGap = el.matches(".change-map") && (property === "row-gap" || property === "column-gap") && value === (px(page.token("space-1") ?? "") ?? NaN) / 2;
 
-      const conforms = keyGap || mapGap ? true : chipSide ? chipPadding === 5 && value === chipPadding : chipVertical ? value === 0
+      // ui-sdk positions a slider thumb with an inline `margin-inline: auto`, which resolves to the free width of its track.
+      const thumbMargin = el.matches('[data-slot="slider-thumb"]') && /^margin-(left|right)$/.test(property);
+
+      const conforms = keyGap || mapGap || thumbMargin ? true : chipSide ? chipPadding === 5 && value === chipPadding : chipVertical ? value === 0
         : value === null || SPACE_STEPS.has(value) || padSpaces.some(step => Math.abs(value - step) < 0.01) || (property === treeSide && (treePadding ?? padPadding ?? flowPadding) !== null && value === (treePadding ?? padPadding ?? flowPadding));
 
       if (!conforms && !(/^(margin|padding)-/.test(property) && vendorWins(page, el, property))) return { [property]: style.getPropertyValue(property) };

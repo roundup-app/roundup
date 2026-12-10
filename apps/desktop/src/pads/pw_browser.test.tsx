@@ -598,3 +598,26 @@ it("pk3_a_pick_in_a_walk_step_keeps_the_walk_open_and_sends_no_finish", async ()
   expect(await step()).toEqual([1, 2]);
   expect(m.messages()).toEqual([]);
 });
+
+it("ty3_a_toy_in_a_walk_step_keeps_the_walk_open_and_sends_no_finish", async () => {
+  const toy = "`````toy\nagent: chosen\nmodel: retry\ntitle: tries\nattempts: 4 | 1..8\nwait: 100 | 50..2000\n`````\n";
+  const m = await mount({ pads: { choice: `# Part 1\n\n${toy}\n# Part 2\nBody 2` } });
+  m.click("choice", "t-chosen");
+
+  const walk = await shown();
+
+  const use = await waitFor(() => {
+    const found = walk.querySelector<HTMLElement>(".toy-use");
+
+    if (!found) throw new Error("no toy block yet");
+
+    return found;
+  });
+
+  fireEvent.click(use);
+
+  await waitFor(() => expect(document.querySelector<HTMLTextAreaElement>(".ask-input")?.value).toMatch(/set tries: attempts 4, wait 100 .*: $/));
+  expect(walkEl()).not.toBeNull();
+  expect(await step()).toEqual([1, 2]);
+  expect(m.messages()).toEqual([]);
+});
