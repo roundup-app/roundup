@@ -17,6 +17,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 provenance = { path = "../provenance" }
 tempfile.workspace = true
+sha2 = "0.10"
 
 base64.workspace = true
 portable-pty = { workspace = true, optional = true }

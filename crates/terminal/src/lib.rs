@@ -13,6 +13,7 @@ pub use host::{MachineLoad, record_core};
 mod input;
 mod integration;
 mod output;
+mod pictures;
 mod program;
 mod read_only;
 mod reattach;
@@ -225,6 +226,8 @@ struct Shared {
     /// TS9271: the App's most recent `terminal.resize` dimensions for this Project, packed as
     /// `(cols << 16) | rows`; `0` until the App resizes a Terminal.
     last_size: AtomicU32,
+    /// U5984c: `<data dir>/pictures`, one folder a Terminal.
+    pictures: std::path::PathBuf,
 }
 
 impl Shared {
@@ -343,6 +346,7 @@ impl Terminals {
                 status: broadcast::channel(EVENT_BACKLOG).0,
                 answer_status_query: AtomicBool::new(false),
                 last_size: AtomicU32::new(0),
+                pictures: dir.join("pictures"),
             }),
             integration_dir: dir.join("shell-integration"),
             next: AtomicU64::new(1),

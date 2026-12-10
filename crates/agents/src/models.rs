@@ -179,20 +179,12 @@ pub fn check_listed(
             && !listed.iter().any(|choice| choice.id == *id)
             && !(what == "model" && offer.id == agy::engine().0 && agy::is_tier(id))
         {
+            let offered: Vec<&str> = listed.iter().map(|choice| choice.id.as_str()).collect();
             return Err(invalid(format!(
-                "{what} {id:?} is not one the Engine lists"
+                "{what} {id:?} is not one the Engine lists: {}",
+                offered.join(", ")
             )));
         }
-    }
-    Ok(())
-}
-
-/// M12: an Agent's call sets no Effort; only the user does. Its `model` is checked as any
-/// call's is, against the Engine's list. An Engine the call names is `check_engine`'s, at the
-/// boundary, before any parked Engine is materialized.
-pub fn check_agents_choice(effort: Option<&str>) -> Result<(), RpcError> {
-    if effort.is_some() {
-        return Err(invalid("only the user sets an effort: omit effort".into()));
     }
     Ok(())
 }

@@ -1,5 +1,5 @@
-//! herdr-core as a Terminal's host: the framed attach stream feeds the same
-//! `Chunk` broadcast, `ScreenState` and status records the PTY reader does, through `stream::read`.
+//! herdr-core as a Terminal's host: the framed attach stream feeds the same `Chunk` broadcast,
+//! `ScreenState` and status records the PTY reader does, through `stream::read`.
 use super::spawn::{OTHER_TERMINALS, check_program};
 use super::*;
 
@@ -9,7 +9,6 @@ use super::*;
 pub(super) type Relink = Box<
     dyn FnMut() -> std::pin::Pin<Box<dyn Future<Output = Option<herdr::Stream>> + Send>> + Send,
 >;
-
 /// How long a reattach's repaint may stay quiet while its seam is looked for.
 const SEAM_QUIET: Duration = Duration::from_millis(300);
 
@@ -137,8 +136,7 @@ pub(super) async fn finished_code(
 
 /// Publish everything `stream` carries to Terminal `number`'s output, screen, log and status
 /// records until the channel closes; returns the exit code the CLOSE named.
-/// MC10: as above; and when `relink` is given (MC14), again on the channel it finds after each lost
-/// connection.
+/// MC10: as above; and when `relink` is given (MC14), again on the channel it finds after each loss.
 pub(super) async fn feed(
     shared: &Shared,
     number: u64,
@@ -147,6 +145,8 @@ pub(super) async fn feed(
     screen: &Mutex<ScreenState>,
     output: &broadcast::Sender<Chunk>,
 ) -> Result<Option<i32>, Error> {
+    let dir = shared.pictures.join(number.to_string());
+    let mut cutter = pictures::Cutter::new(dir, relink.is_none());
     let mut reader = StreamReader {
         stream,
         closed: None,
@@ -155,8 +155,8 @@ pub(super) async fn feed(
     };
     let recorder = OnceLock::new();
     while let Some(frame) = reader.frame().await {
-        for chunk in frame.chunks(READ_CHUNK) {
-            stream::publish(shared, number, chunk, &recorder, screen, output)?;
+        for cut in cutter.feed(&frame).chunks(READ_CHUNK) {
+            stream::publish(shared, number, cut, &recorder, screen, output)?;
         }
         // A flood's frames are always ready, so only a yield stops the task holding its worker, and the
         // echoes behind it, for tokio's whole budget (TE9163b); X14: a program being stopped is drained at once.

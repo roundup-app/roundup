@@ -392,9 +392,9 @@ async fn a36_a_door_start_carries_its_own_pair() {
     assert_eq!(door.model().as_deref(), Some("opus"));
 }
 
-/// M12's rule, enforced by the Daemon: an Agent's call takes any listed Model and no Effort.
+/// M12 and M18, enforced by the Daemon: an Agent's call takes any listed Model and Effort.
 #[tokio::test]
-async fn a36_an_agents_spawn_takes_any_listed_model_and_no_effort() {
+async fn a36_an_agents_spawn_takes_any_listed_model_and_effort() {
     let run = run();
     let user = run.project.client().await;
     let parent = run.spawn(&user, json!({})).await;
@@ -412,11 +412,14 @@ async fn a36_an_agents_spawn_takes_any_listed_model_and_no_effort() {
         client
     };
 
-    let effort = agent
-        .request("agent.spawn", json!({ "cwd": run.cwd(), "effort": "low" }))
+    let unlisted = agent
+        .request(
+            "agent.spawn",
+            json!({ "cwd": run.cwd(), "effort": "no-such" }),
+        )
         .await
         .unwrap_err();
-    assert_eq!(effort.code, rpc::code::INVALID_PARAMS);
+    assert_eq!(unlisted.code, rpc::code::INVALID_PARAMS);
     let child = agent
         .request(
             "agent.spawn",
