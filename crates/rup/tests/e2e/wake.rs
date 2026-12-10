@@ -737,7 +737,10 @@ async fn held_child(project: &Project, user: &rpc::Client, parent: &str) -> Stri
 async fn b56_a_wake_set_right_after_a_spawn_fires_only_after_the_first_turn() {
     let gate = tempfile::tempdir().unwrap();
     let release = gate.path().join("release");
-    let project = start(&[("FAKE_CLAUDE_HOLD_FIRST_TURN", release.to_str().unwrap())]);
+    let project = start(&[
+        ("FAKE_CLAUDE_HOLD_FIRST_TURN", release.to_str().unwrap()),
+        ("ROUNDUP_CHANNEL_DEADLINE_MS", "100"),
+    ]);
     let user = project.client().await;
     let door = start_door(&user).await;
     let waiter = named(&project, &user, "waiter", None).await;
@@ -755,7 +758,10 @@ async fn b56_a_wake_set_right_after_a_spawn_fires_only_after_the_first_turn() {
 async fn b56_the_pre_prompt_idle_makes_no_digest_push_and_no_idle_kind() {
     let gate = tempfile::tempdir().unwrap();
     let release = gate.path().join("release");
-    let project = start(&[("FAKE_CLAUDE_HOLD_FIRST_TURN", release.to_str().unwrap())]);
+    let project = start(&[
+        ("FAKE_CLAUDE_HOLD_FIRST_TURN", release.to_str().unwrap()),
+        ("ROUNDUP_CHANNEL_DEADLINE_MS", "100"),
+    ]);
     let user = project.client().await;
     let door = start_door(&user).await;
     let child = held_child(&project, &user, &door).await;
