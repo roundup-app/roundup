@@ -90,12 +90,36 @@ impl crate::NoteInbox for Gate {
 #[tokio::test(start_paused = true)]
 async fn hm8660a_rail_tree_answers_while_a_flush_sends() {
     let dir = tempfile::tempdir().unwrap();
-    let (messages, rail, _) = setup(dir.path());
+    let rail = Arc::new(crate::inbox::tests::BatchRail::default());
+    lock(&rail.nodes).push(live("m"));
+    let env = crate::Env {
+        touches: Arc::new(provenance::Touches::in_memory().unwrap()),
+        clock: Arc::new(|| 100_000),
+        fault: Arc::new(|_| Ok(())),
+    };
+    let messages = Messages::open_with(dir.path(), rpc::Bus::new(), rail.clone(), env).unwrap();
+    messages.listen();
+    lock(&messages.inner.store)
+        .set_generation(
+            "m",
+            crate::store::ReceiverState {
+                attempt: 1,
+                revision: 2,
+                closed_revision: -1,
+                closed: false,
+            },
+        )
+        .unwrap();
     let gate = Arc::new(Gate {
         entered: tokio::sync::Notify::new(),
         open: tokio::sync::Notify::new(),
     });
     messages.set_inbox(gate.clone());
+    for node in lock(&rail.nodes).iter_mut() {
+        if let Some(status) = node.door_mut().and_then(|door| door.status.as_mut()) {
+            status.kind = contracts::Kind::Idle;
+        }
+    }
     messages
         .inner
         .pushes
