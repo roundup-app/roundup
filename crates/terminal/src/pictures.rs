@@ -520,7 +520,7 @@ mod tests {
         let live = referenced(log.as_bytes());
         assert_eq!(live.len(), 1);
         assert_eq!(live.get("2"), Some(&new));
-        sweep(dir.path(), &[new.clone()]);
+        sweep(dir.path(), std::slice::from_ref(&new));
         assert!(!old.exists() && new.exists());
     }
 }
