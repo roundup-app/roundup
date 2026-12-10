@@ -654,16 +654,18 @@ Measured 2026-12-10 in the Atlas helper (hidden macOS login, Apple silicon) on a
 | Row | Bar | Reading | Verdict |
 |---|---|---|---|
 | App main CPU, one Terminal, 200 pictures | ≤ 0.4 s | 0.17 s | pass (1 Terminal, not 10) |
-| WebView CPU, same | ≤ 0.66 s | 0.73 s | over: #9497 |
+| WebView CPU, same | ≤ 0.66 s | 1.37 s (run 1, replay into a Terminal opened 20 s before), 0.87 s (run 2, fresh App) | over: #9497 (0.73 s at `4d2e74af42`) |
 | Daemon CPU, same | ≤ 0.6 s | 0.20 s | pass |
 | herdr-core (core + holder + connect) | within 10% of `main` | 0.30 s (0.16 + 0.11 + 0.03) | not compared |
-| WebView memory after 200 pictures | ≤ +20 MB | +177 MB at once (204 → 381 MB), +177 MB after 60 s | over: #9496 |
-| Memory back after views close | within 10 MB | 396 → 398 MB after the view was minimised | over: #9496 |
+| WebView memory after 200 pictures | ≤ +20 MB | run 1: +157 MB at once (203 → 360 MB), +157 MB after 60 s; run 2: +176 MB at once (211 → 387 MB) | over: #9496 (+177 MB at `4d2e74af42`) |
+| Memory back after views close | within 10 MB | 203 → 361 MB after the Terminal was closed and the App minimised (run 1; no drop) | over: #9496 (396 → 398 MB at `4d2e74af42`) |
 | Pictures drawn | all in view | 8 of 8 in the 40-row view (5 rows each), no missing-glyph box under a picture; 20 files stored | pass |
 | Reopen: pictures drawn again | all in view | minimise, then reopen the Terminal tab: 8 of 8 drawn again | pass (in view; rows scrolled out not counted) |
 | Keystroke echo p95 | within 10% of `main` | not measured: `just perf-keystroke` opens a window on the owner's desktop and the helper has no Rust toolchain | — |
 | 10 idle Agents, pictures in view, 60 s | all < 1% CPU | 1 Terminal, 60 s after the replay: every process ≤ 0.01 s CPU | pass (1 Terminal, not 10) |
 | Codex pet 60 s | flat ±10 MB, ≤ 1 MB files | not measured | — |
+
+Re-measured 2026-12-10 in the Atlas helper on a debug-identifier bundle built from `main` at `8fd291b97b` (holds #9500 and #9502), same `kitty200.bin` replay and 50 ms `ps` sampling of the App's WebContent process. Two replays on two fresh Apps; the WebView figures above are those two readings, not a median. All 200 pictures still drew (8 of 8 in view). Closing the Terminal tab and minimising released nothing: WebContent stayed at 361 MB for 30 s. The Terminal is not the holder, so the next suspect is WebKit's image cache (#9496).
 
 Before (build `0887e7f1a7`, #9441): WebView CPU 0.78 s; memory +168 MB at once, +259 MB after 60 s; no picture drew; reopen 0 drawn.
 
