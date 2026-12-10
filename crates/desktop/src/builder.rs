@@ -107,7 +107,8 @@ pub(crate) fn build_with_feedback<R: Runtime>(
                 .and_then(|dir| {
                     // U5984q: a Dev Fork or `ROUNDUP_DATA_DIR` keeps the Daemon's pictures outside `$APPDATA`.
                     let pictures = data_dir.as_deref().unwrap_or(&dir).join("projects");
-                    if let Err(error) = app.asset_protocol_scope().allow_directory(&pictures, true) {
+                    if let Err(error) = app.asset_protocol_scope().allow_directory(&pictures, true)
+                    {
                         diagnostics::failure("allow picture folders", &error);
                     }
                     state.use_data_dir(dir)
