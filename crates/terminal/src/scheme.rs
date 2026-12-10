@@ -12,7 +12,6 @@ use contracts::terminal::{Scheme, SchemeParams};
 pub(crate) enum Query {
     Foreground,
     Background,
-    Version,
     DeviceAttributes,
     Scheme,
 }
@@ -45,7 +44,6 @@ impl Palette {
         match query {
             Query::Foreground => osc_colour(10, self.foreground),
             Query::Background => osc_colour(11, self.background),
-            Query::Version => version(),
             Query::DeviceAttributes => b"\x1b[?62;22c".to_vec(),
             Query::Scheme => self.notice(),
         }
@@ -59,12 +57,6 @@ impl Palette {
         };
         format!("\x1b[?997;{code}n").into_bytes()
     }
-}
-
-/// XTVERSION: names roundup, never another terminal, so a program takes only the paths the Terminal draws.
-/// It needs no scheme, so it is answered before the App sets one.
-pub(crate) fn version() -> Vec<u8> {
-    b"\x1bP>|roundup\x1b\\".to_vec()
 }
 
 fn osc_colour(code: u8, [r, g, b]: [u8; 3]) -> Vec<u8> {
@@ -97,7 +89,7 @@ pub(crate) fn from_osc(params: &[&[u8]]) -> Option<Request> {
     }
 }
 
-/// A CSI the parser did not handle: XTVERSION, DA1, DSR 996, or mode 2031 set or reset.
+/// A CSI the parser did not handle: DA1, DSR 996, or mode 2031 set or reset.
 pub(crate) fn from_csi(
     first: Option<u8>,
     second: Option<u8>,
@@ -105,9 +97,6 @@ pub(crate) fn from_csi(
     last: char,
 ) -> Option<Request> {
     match (first, second, last) {
-        (Some(b'>'), None, 'q') if matches!(params, [] | [[] | [0]]) => {
-            Some(Request::Ask(Query::Version))
-        }
         (None, None, 'c') if matches!(params, [] | [[] | [0]]) => {
             Some(Request::Ask(Query::DeviceAttributes))
         }

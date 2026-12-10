@@ -524,7 +524,7 @@ export const createXtermEmulators = (
     });
 
     // X17: the Daemon answers a program's colour query and DA1 from the App's scheme, shown or not; a second reply from here would reach the program twice.
-    // U6146: so does XTVERSION, where xterm.js would name itself beside the Daemon's `roundup`.
+    // U6146: so does XTVERSION, where xterm.js would name itself beside herdr-core's Ghostty.
     for (const handler of [
       terminal.parser.registerOscHandler(10, (data) => data === "?"),
       terminal.parser.registerOscHandler(11, (data) => data === "?"),
