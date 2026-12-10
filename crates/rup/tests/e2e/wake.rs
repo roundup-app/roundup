@@ -701,6 +701,89 @@ async fn b44_a_note_in_flight_at_the_kill_is_written_again_not_made_again() {
     still(&user, &door, "[wake]", 1).await;
 }
 
+async fn kind_of(user: &rpc::Client, id: &str) -> String {
+    let tree = user.request("rail.tree", Value::Null).await.unwrap();
+    let node = tree
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["id"] == id)
+        .unwrap();
+    node["status"]["kind"].as_str().unwrap().to_owned()
+}
+
+/// A child spawned with a prompt whose first turn the fake `claude` holds until the returned
+/// file exists, past the point where its Kind would read `idle` before the prompt.
+async fn held_child(project: &Project, user: &rpc::Client, parent: &str) -> String {
+    let id = user
+        .request(
+            "agent.spawn",
+            json!({"cwd":project.dir.path(), "name":"held", "prompt":"held: go", "parent": parent}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    poll_until("the child past starting", async || {
+        (kind_of(user, &id).await != "starting").then_some(())
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    id
+}
+
+#[tokio::test]
+async fn b56_a_wake_set_right_after_a_spawn_fires_only_after_the_first_turn() {
+    let gate = tempfile::tempdir().unwrap();
+    let release = gate.path().join("release");
+    let log = gate.path().join("prompts.jsonl");
+    let project = start(&[
+        ("FAKE_CLAUDE_PROMPT_LOG", log.to_str().unwrap()),
+        ("FAKE_CLAUDE_HOLD_FIRST_TURN", release.to_str().unwrap()),
+        ("ROUNDUP_CHANNEL_DEADLINE_MS", "100"),
+    ]);
+    let user = project.client().await;
+    let door = start_door(&user).await;
+    let waiter = named(&project, &user, "waiter", None).await;
+    let child = held_child(&project, &user, &door).await;
+    let as_w = client_as(&project, actor(ActorKind::Agent, &waiter)).await;
+    let reply = ask(&as_w, &[&child], false).await.unwrap();
+    assert_eq!(reply["fired"], false, "{reply}");
+    still(&user, &waiter, "[wake]", 0).await;
+    std::fs::write(&release, "").unwrap();
+    assert_eq!(notes(&user, &waiter, "[wake]", 1).await.len(), 1);
+    still(&user, &waiter, "[wake]", 1).await;
+}
+
+#[tokio::test]
+async fn b56_the_pre_prompt_idle_makes_no_digest_push_and_no_idle_kind() {
+    let gate = tempfile::tempdir().unwrap();
+    let release = gate.path().join("release");
+    let log = gate.path().join("prompts.jsonl");
+    let project = start(&[
+        ("FAKE_CLAUDE_PROMPT_LOG", log.to_str().unwrap()),
+        ("FAKE_CLAUDE_HOLD_FIRST_TURN", release.to_str().unwrap()),
+        ("ROUNDUP_CHANNEL_DEADLINE_MS", "100"),
+    ]);
+    let user = project.client().await;
+    let door = start_door(&user).await;
+    let child = held_child(&project, &user, &door).await;
+    assert_ne!(kind_of(&user, &child).await, "idle");
+    assert_ne!(kind_of(&user, &door).await, "starting");
+    assert!(
+        messages(&user, &door, "[digest]")
+            .await
+            .iter()
+            .all(|m| !m["body"].as_str().unwrap().contains("held is idle"))
+    );
+    std::fs::write(&release, "").unwrap();
+    poll_until("the first turn to end", async || {
+        (kind_of(&user, &child).await == "idle").then_some(())
+    })
+    .await;
+}
+
 const MINUTE_MS: i64 = 60_000;
 
 async fn ask_within(who: &rpc::Client, ids: &[&str], within: u32) -> Result<Value, rpc::RpcError> {

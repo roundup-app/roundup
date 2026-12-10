@@ -119,6 +119,7 @@ impl Agents {
                 log::warn!("agents: {}: {}; kept", node.id, error.message);
             }
         }
+        let undelivered_rev = rail.undelivered_rev();
         let agents = Self {
             shared: Arc::new_cyclic(|me| Shared {
                 github: crate::github_fold::GithubFold::default(),
@@ -143,13 +144,12 @@ impl Agents {
                 channel_wait: std::env::var_os("ROUNDUP_CHANNEL_WAIT").is_none_or(|v| v != "off"),
                 posted: Default::default(),
                 drafts: Default::default(),
-                rail_view: rail_view::State {
-                    statuses: Default::default(),
-                    moved: Default::default(),
-                    opened: now_ms().max(0),
-                    data_dir: dir.to_owned(),
-                    launcher: launcher.clone(),
-                },
+                rail_view: rail_view::State::new(
+                    now_ms().max(0),
+                    dir.to_owned(),
+                    launcher.clone(),
+                    undelivered_rev,
+                ),
                 me: me.clone(),
                 resume_effect: None,
                 spares: Default::default(),
@@ -656,11 +656,13 @@ pub(super) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let bus = Bus::new();
         let terminals = Arc::new(Terminals::open(dir.path(), bus.clone()).unwrap());
+        let rail = rail::Rail::open(&dir.path().join("agents.db")).unwrap();
+        let undelivered_rev = rail.undelivered_rev();
         let shared = Arc::new(Shared {
             github: crate::github_fold::GithubFold::default(),
             git: worktree::Git::from_env(),
             project_dir: dir.path().to_owned(),
-            rail: Mutex::new(rail::Rail::open(&dir.path().join("agents.db")).unwrap()),
+            rail: Mutex::new(rail),
             runs: Mutex::new(HashMap::new()),
             door_lifecycle: tokio::sync::RwLock::new(()),
             bus: bus.clone(),
@@ -676,18 +678,17 @@ pub(super) mod tests {
             channel_wait: true,
             posted: Default::default(),
             drafts: Default::default(),
-            rail_view: rail_view::State {
-                statuses: Default::default(),
-                moved: Default::default(),
-                opened: 0,
-                data_dir: dir.path().to_owned(),
-                launcher: crate::Launcher::new(
+            rail_view: rail_view::State::new(
+                0,
+                dir.path().to_owned(),
+                crate::Launcher::new(
                     "claude",
                     dir.path().join("claude.json"),
                     dir.path().join("rup"),
                     None,
                 ),
-            },
+                undelivered_rev,
+            ),
             me: std::sync::Weak::new(),
             resume_effect: None,
             spares: Default::default(),
@@ -771,11 +772,13 @@ pub(super) mod tests {
     pub(crate) fn shared_with_a_failing_kill() -> Arc<Shared> {
         let dir = tempfile::tempdir().unwrap();
         let bus = Bus::new();
+        let rail = rail::Rail::open(&dir.path().join("agents.db")).unwrap();
+        let undelivered_rev = rail.undelivered_rev();
         Arc::new(Shared {
             github: crate::github_fold::GithubFold::default(),
             git: worktree::Git::from_env(),
             project_dir: dir.path().to_owned(),
-            rail: Mutex::new(rail::Rail::open(&dir.path().join("agents.db")).unwrap()),
+            rail: Mutex::new(rail),
             runs: Mutex::new(HashMap::new()),
             door_lifecycle: tokio::sync::RwLock::new(()),
             bus: bus.clone(),
@@ -791,18 +794,17 @@ pub(super) mod tests {
             channel_wait: true,
             posted: Default::default(),
             drafts: Default::default(),
-            rail_view: rail_view::State {
-                statuses: Default::default(),
-                moved: Default::default(),
-                opened: 0,
-                data_dir: dir.path().to_owned(),
-                launcher: crate::Launcher::new(
+            rail_view: rail_view::State::new(
+                0,
+                dir.path().to_owned(),
+                crate::Launcher::new(
                     "claude",
                     dir.path().join("claude.json"),
                     dir.path().join("rup"),
                     None,
                 ),
-            },
+                undelivered_rev,
+            ),
             me: std::sync::Weak::new(),
             resume_effect: None,
             spares: Default::default(),
@@ -878,11 +880,13 @@ pub(super) mod tests {
     pub(crate) fn shared_with_a_flaky_kill() -> (tempfile::TempDir, Arc<Shared>) {
         let dir = tempfile::tempdir().unwrap();
         let bus = Bus::new();
+        let rail = rail::Rail::open(&dir.path().join("agents.db")).unwrap();
+        let undelivered_rev = rail.undelivered_rev();
         let shared = Arc::new(Shared {
             github: crate::github_fold::GithubFold::default(),
             git: worktree::Git::from_env(),
             project_dir: dir.path().to_owned(),
-            rail: Mutex::new(rail::Rail::open(&dir.path().join("agents.db")).unwrap()),
+            rail: Mutex::new(rail),
             runs: Mutex::new(HashMap::new()),
             door_lifecycle: tokio::sync::RwLock::new(()),
             bus: bus.clone(),
@@ -898,18 +902,17 @@ pub(super) mod tests {
             channel_wait: true,
             posted: Default::default(),
             drafts: Default::default(),
-            rail_view: rail_view::State {
-                statuses: Default::default(),
-                moved: Default::default(),
-                opened: 0,
-                data_dir: dir.path().to_owned(),
-                launcher: crate::Launcher::new(
+            rail_view: rail_view::State::new(
+                0,
+                dir.path().to_owned(),
+                crate::Launcher::new(
                     "claude",
                     dir.path().join("claude.json"),
                     dir.path().join("rup"),
                     None,
                 ),
-            },
+                undelivered_rev,
+            ),
             me: std::sync::Weak::new(),
             resume_effect: None,
             spares: Default::default(),
