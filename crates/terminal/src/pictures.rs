@@ -33,13 +33,31 @@ pub(crate) struct Cutter {
     paths: HashMap<String, PathBuf>,
     /// Whether a `t=f` or `t=t` path names a file on this machine: false for a remote Terminal's program.
     local_files: bool,
+    /// U5984m: files written whose OSC the log may not carry yet; the snapshot's sweep keeps them.
+    unwritten: Unpublished,
 }
 
+/// Picture files a cutter has written and `publish` may not have logged yet.
+pub(crate) type Unpublished = std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>;
+
 impl Cutter {
-    pub(crate) fn new(dir: PathBuf, local_files: bool) -> Self {
+    /// The cutter of Terminal `number`, sharing its screen's list of unlogged files.
+    pub(crate) fn open(
+        shared: &crate::Shared,
+        number: u64,
+        local_files: bool,
+        screen: &std::sync::Mutex<crate::screen::ScreenState>,
+    ) -> Result<Self, crate::Error> {
+        let unwritten = Arc::clone(&screen.locked("terminal screen lock")?.unpublished);
+        let dir = shared.pictures.join(number.to_string());
+        Ok(Self::new(dir, local_files, unwritten))
+    }
+
+    fn new(dir: PathBuf, local_files: bool, unwritten: Unpublished) -> Self {
         Self {
             dir,
             local_files,
+            unwritten,
             pending: Vec::new(),
             assembling: None,
             paths: HashMap::new(),
@@ -47,7 +65,11 @@ impl Cutter {
     }
 
     /// `bytes` with each complete picture APC replaced; the tail of a split one waits for the next call.
+    /// The caller has published the last feed's output before it calls again, so its files are logged.
     pub(crate) fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
+        if let Ok(mut held) = self.unwritten.lock() {
+            held.clear();
+        }
         let mut out = Vec::with_capacity(bytes.len());
         // Where the pending APC's terminator may begin: its last byte could be the terminator's ESC.
         let resume = self.pending.len().saturating_sub(1);
@@ -170,6 +192,9 @@ impl Cutter {
             .map(|byte| format!("{byte:02x}"))
             .collect();
         let path = self.dir.join(format!("{digest}.png"));
+        if let Ok(mut held) = self.unwritten.lock() {
+            held.push(path.clone());
+        }
         if let Err(err) = store(&path, &png) {
             log::warn!("terminal picture: {err}");
             return Vec::new();
@@ -378,7 +403,7 @@ mod tests {
     }
 
     fn cut_in(dir: &tempfile::TempDir, chunk: usize) -> Vec<u8> {
-        let mut cutter = Cutter::new(dir.path().to_path_buf(), true);
+        let mut cutter = Cutter::new(dir.path().to_path_buf(), true, Default::default());
         let mut out = Vec::new();
         // An APC's three opening bytes arrive together; everything after them may be cut anywhere.
         let fixture = fixture();
@@ -494,7 +519,7 @@ mod tests {
     #[test]
     fn u5984j_a_delete_names_the_picture_it_removes() {
         let dir = tempfile::tempdir().unwrap();
-        let mut cutter = Cutter::new(dir.path().to_path_buf(), true);
+        let mut cutter = Cutter::new(dir.path().to_path_buf(), true, Default::default());
         for (apc, osc) in [
             ("a=d,d=I,i=5", "a=d;d=I;i=5"),
             ("a=d,d=i,i=5,p=2", "a=d;d=i;i=5;p=2"),
@@ -522,5 +547,24 @@ mod tests {
         assert_eq!(live.get("2"), Some(&new));
         sweep(dir.path(), std::slice::from_ref(&new));
         assert!(!old.exists() && new.exists());
+    }
+
+    #[test]
+    fn u5984m_a_snapshot_keeps_a_picture_the_stream_is_about_to_reference() {
+        let dir = tempfile::tempdir().unwrap();
+        let unwritten = Unpublished::default();
+        let mut cutter = Cutter::new(dir.path().to_path_buf(), true, unwritten.clone());
+        let out = cutter.feed(&fixture());
+        let path = referenced(&out).into_values().next().unwrap();
+        let held = unwritten.lock().unwrap().clone();
+        assert_eq!(held, vec![path.clone()]);
+        sweep(dir.path(), &held);
+        assert!(path.exists(), "written, not yet logged");
+        sweep(dir.path(), &[path.clone()]);
+        assert!(path.exists(), "logged");
+        cutter.feed(b"x");
+        assert!(unwritten.lock().unwrap().is_empty());
+        sweep(dir.path(), &[]);
+        assert!(!path.exists(), "never published goes");
     }
 }
