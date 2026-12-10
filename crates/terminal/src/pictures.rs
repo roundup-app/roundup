@@ -31,12 +31,15 @@ pub(crate) struct Cutter {
     pending: Vec<u8>,
     assembling: Option<Assembling>,
     paths: HashMap<String, PathBuf>,
+    /// Whether a `t=f` or `t=t` path names a file on this machine: false for a remote Terminal's program.
+    local_files: bool,
 }
 
 impl Cutter {
-    pub(crate) fn new(dir: PathBuf) -> Self {
+    pub(crate) fn new(dir: PathBuf, local_files: bool) -> Self {
         Self {
             dir,
+            local_files,
             pending: Vec::new(),
             assembling: None,
             paths: HashMap::new(),
@@ -146,16 +149,21 @@ impl Cutter {
             log::warn!("terminal picture: payload is not base64");
             return Vec::new();
         };
-        let png = if medium == "d" {
-            raw
-        } else {
-            match read_file(&raw, medium == "t") {
+        let file =
+            (medium != "d").then(|| PathBuf::from(String::from_utf8_lossy(&raw).into_owned()));
+        let png = match &file {
+            None => raw,
+            Some(_) if !self.local_files => return Vec::new(),
+            Some(path) => match read_file(path) {
                 Some(bytes) => bytes,
                 None => return Vec::new(),
-            }
+            },
         };
         if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
             return Vec::new();
+        }
+        if let (Some(path), "t") = (&file, medium) {
+            let _ = std::fs::remove_file(path);
         }
         let digest: String = Sha256::digest(&png)
             .iter()
@@ -184,21 +192,16 @@ impl Cutter {
 }
 
 /// U5984f: the file a `t=f` or `t=t` transmit names, only when it is a regular file of at most 20 MB.
-/// A `t=t` file is the program's temporary one, so it goes once read, as the Kitty spec says.
-fn read_file(path: &[u8], temporary: bool) -> Option<Vec<u8>> {
-    let path = std::path::Path::new(std::str::from_utf8(path).ok()?);
+/// A symlink is no regular file here, so it is never followed.
+fn read_file(path: &std::path::Path) -> Option<Vec<u8>> {
     if !path.is_absolute() {
         return None;
     }
-    let meta = std::fs::metadata(path).ok()?;
+    let meta = std::fs::symlink_metadata(path).ok()?;
     if !meta.is_file() || meta.len() > MAX_FILE {
         return None;
     }
-    let bytes = std::fs::read(path).ok()?;
-    if temporary {
-        let _ = std::fs::remove_file(path);
-    }
-    Some(bytes)
+    std::fs::read(path).ok()
 }
 
 fn picture(id: &str, path: &std::path::Path, keys: &[(String, String)]) -> Vec<u8> {
@@ -290,7 +293,7 @@ mod tests {
     }
 
     fn cut_in(dir: &tempfile::TempDir, chunk: usize) -> Vec<u8> {
-        let mut cutter = Cutter::new(dir.path().to_path_buf());
+        let mut cutter = Cutter::new(dir.path().to_path_buf(), true);
         let mut out = Vec::new();
         // An APC's three opening bytes arrive together; everything after them may be cut anywhere.
         let fixture = fixture();
@@ -349,7 +352,7 @@ mod tests {
         let src = tempfile::tempdir().unwrap();
         let png = src.path().join("a.png");
         std::fs::write(&png, b"\x89PNG\r\n\x1a\nbody").unwrap();
-        let mut cutter = Cutter::new(store.path().to_path_buf());
+        let mut cutter = Cutter::new(store.path().to_path_buf(), true);
 
         let kept = transmit(&mut cutter, 'f', &png);
         assert!(
@@ -385,6 +388,17 @@ mod tests {
         let text = src.path().join("t.png");
         std::fs::write(&text, b"not a png").unwrap();
         assert_eq!(transmit(&mut cutter, 'f', &text), "", "not an image");
+        std::fs::write(&png, b"\x89PNG\r\n\x1a\nbody").unwrap();
+        let mut remote = Cutter::new(store.path().to_path_buf(), false);
+        assert_eq!(
+            transmit(&mut remote, 't', &png),
+            "",
+            "a remote path is not read here"
+        );
+        assert!(png.exists(), "and a remote t=t path is not deleted here");
+        std::fs::write(&text, b"not a png").unwrap();
+        assert_eq!(transmit(&mut cutter, 't', &text), "");
+        assert!(text.exists(), "a t=t file that is no PNG stays");
         assert_eq!(
             transmit(&mut cutter, 's', &png),
             "",
@@ -395,7 +409,7 @@ mod tests {
     #[test]
     fn a_delete_becomes_a_short_osc() {
         let dir = tempfile::tempdir().unwrap();
-        let mut cutter = Cutter::new(dir.path().to_path_buf());
+        let mut cutter = Cutter::new(dir.path().to_path_buf(), true);
         let out = cutter.feed(b"a\x1b_Ga=d,d=I,i=5;\x1b\\b");
         assert_eq!(out, b"a\x1b]7503;delete;a=d\x1b\\b");
     }
