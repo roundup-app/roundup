@@ -17,8 +17,15 @@ fn fixture() -> Vec<u8> {
 
 /// A Terminal whose program prints the fixture, and what its subscribers received.
 async fn played(dir: &tempfile::TempDir) -> (terminal::Terminals, String, String) {
+    played_bytes(dir, &fixture()).await
+}
+
+async fn played_bytes(
+    dir: &tempfile::TempDir,
+    bytes: &[u8],
+) -> (terminal::Terminals, String, String) {
     let bin = dir.path().join("fixture.bin");
-    std::fs::write(&bin, fixture()).unwrap();
+    std::fs::write(&bin, bytes).unwrap();
     let (terminals, _) = open(dir);
     let mut spawned = terminals
         .spawn(sh(dir.path(), &format!("cat '{}'", bin.display())))
@@ -82,5 +89,59 @@ async fn u5984d_a_snapshot_lists_the_pictures_the_log_references() {
     let listed = terminals.snapshot(&id).unwrap().pictures.unwrap();
     assert_eq!(listed.get("7161573"), Some(&path));
     assert!(std::path::Path::new(&path).exists());
+    terminals.kill(&id).await.ok();
+}
+
+fn path_of(picture: &str) -> std::path::PathBuf {
+    picture
+        .split(';')
+        .find_map(|field| field.strip_prefix("path="))
+        .unwrap()
+        .into()
+}
+
+/// A real Codex 0.175.0 `/pets` run: three frames of `a=T … C=1` at a saved cursor, each after a delete.
+#[tokio::test]
+async fn u5984e_a_codex_pet_frame_replaces_the_last() {
+    let dir = tempfile::tempdir().unwrap();
+    let bytes = include_bytes!("../fixtures/codex-pets-kitty.bin");
+    let (terminals, id, printed) = played_bytes(&dir, bytes).await;
+    let frames = pictures_in(&printed);
+    let placed: Vec<&str> = frames
+        .iter()
+        .copied()
+        .filter(|f| f.starts_with("picture;"))
+        .collect();
+    assert_eq!(placed.len(), 3);
+    for frame in &placed {
+        assert!(frame.len() < 512);
+        for key in ["a=T", "c=9", "r=5", "C=1"] {
+            assert!(frame.split(';').any(|f| f == key), "{frame} lacks {key}");
+        }
+    }
+    assert!(frames.iter().any(|f| f.starts_with("delete;")));
+
+    let snapshot = terminals.snapshot(&id).unwrap();
+    let mut shown = vt100::Parser::new(snapshot.rows, snapshot.cols, 0);
+    shown.process(&STANDARD.decode(&snapshot.data).unwrap());
+    let mut plain = vt100::Parser::new(snapshot.rows, snapshot.cols, 0);
+    plain.process(bytes);
+    assert_eq!(
+        shown.screen().cursor_position(),
+        plain.screen().cursor_position()
+    );
+
+    let listed = snapshot.pictures.unwrap();
+    assert_eq!(listed.len(), 1);
+    let last = path_of(placed[2]);
+    assert_eq!(
+        listed.get("49374").map(std::path::Path::new),
+        Some(last.as_path())
+    );
+    for old in &placed[..2] {
+        let old = path_of(old);
+        assert!(old == last || !old.exists(), "{} stays", old.display());
+    }
+    assert!(last.exists());
     terminals.kill(&id).await.ok();
 }

@@ -300,6 +300,10 @@ impl Daemon {
                 }
             }
             ActorKind::Ext if self.extensions.may_own_todos(&owner.id) => Ok(()),
+            ActorKind::Ext => Err(RpcError::new(
+                code::INVALID_PARAMS,
+                self.extensions.owner_refusal(&owner.id),
+            )),
             _ => Err(RpcError::new(
                 code::INVALID_PARAMS,
                 "an owner is the user, an Agent or an Extension granted todos.own",

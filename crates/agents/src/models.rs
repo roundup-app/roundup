@@ -33,7 +33,7 @@ impl Adapter {
         clock: impl Fn() -> i64 + Send + 'static,
     ) -> (Box<dyn crate::AgentAdapter + Send>, crate::View) {
         match self {
-            Self::ClaudeCode => claude_code::starting(clock),
+            Self::ClaudeCode => claude_code::starting::starting(clock),
             Self::OpenCode => opencode::starting(clock),
             Self::Codex => codex::starting(clock),
             Self::Agy => agy::starting(clock),
@@ -47,7 +47,7 @@ impl Adapter {
     ) -> (Box<dyn crate::AgentAdapter + Send>, crate::View) {
         match self {
             Self::Agy => agy::starting_prompted(clock),
-            Self::ClaudeCode => claude_code::starting_prompted(clock),
+            Self::ClaudeCode => claude_code::starting::starting_prompted(clock),
             other => other.starting(clock),
         }
     }

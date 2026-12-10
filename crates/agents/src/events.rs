@@ -226,6 +226,13 @@ impl Shared {
         }
     }
 
+    /// TS13: whether the Terminal's screen shows Claude Code's prompt with nothing typed.
+    fn at_empty_prompt(&self, terminal: &str) -> bool {
+        self.terminals
+            .read_screen(terminal, None)
+            .is_ok_and(|screen| crate::jobs::prompt_row_empty(&screen.lines))
+    }
+
     /// PS9.2, AY7: Terminal `terminal`'s program status reaches the Agent running in it when its
     /// Adapter opts into `Observation::Program`; hooked Claude Code keeps only its Signals (PS9.1).
     pub(super) fn observe_program(
@@ -239,8 +246,12 @@ impl Shared {
                 return None;
             };
             let view = run.view();
-            (run.terminal_id() == terminal && !run.ended() && view.status_source.reads_program())
-                .then(|| (id.to_string(), run.attempt().to_string(), view.next_due))
+            (run.terminal_id() == terminal
+                && !run.ended()
+                && view.status_source.reads_program()
+                && (view.status_source != crate::StatusSource::HooksUntilPrompt
+                    || self.at_empty_prompt(terminal)))
+            .then(|| (id.to_string(), run.attempt().to_string(), view.next_due))
         });
         if let Some((id, attempt, before_due)) = found
             && let Ok(after_due) = self.observe(

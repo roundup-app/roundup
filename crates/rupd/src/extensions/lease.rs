@@ -44,6 +44,21 @@ impl Host {
         })
     }
 
+    /// OW1: why `actor_id` may not own a Todo: no such Extension (with the `ext:<dir>` near match), or no `todos.own`.
+    pub(crate) fn owner_refusal(&self, actor_id: &str) -> String {
+        let state = self.state.lock();
+        if state.loaded.keys().any(|dir| node_id(dir) == actor_id) {
+            return format!("Extension `{actor_id}` is not granted todos.own");
+        }
+        if state.loaded.keys().any(|dir| dir == actor_id) {
+            return format!(
+                "no Extension `{actor_id}`; did you mean `{}`?",
+                node_id(actor_id)
+            );
+        }
+        format!("no Extension `{actor_id}`")
+    }
+
     pub(super) fn is_live(&self, actor_id: &str) -> bool {
         self.state
             .lock()
