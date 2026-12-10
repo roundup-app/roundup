@@ -187,7 +187,10 @@ fn offer(
         ),
         input,
         audience: Audience::Agent,
-        delivery: if matches!(method, "project.open" | "project.start") {
+        delivery: if matches!(
+            method,
+            "project.open" | "project.start" | "project.todoUpdate" | "project.todoAssign"
+        ) {
             Delivery::WaitsForUser
         } else {
             Delivery::Answer

@@ -4,11 +4,10 @@ import { createEffect, createSignal, Show, untrack } from "solid-js";
 import { Dialog } from "../ui/Dialog";
 import { queueFocus } from "../keys/focus";
 import type { ProjectsState } from "../state/projects";
-import { outcomeOf, RpcError, type ActionRequest, type ActionReply, type AppSeam } from "../app/seam";
+import { outcomeOf, RpcError, type ProjectRequest, type ActionReply, type AppSeam } from "../app/seam";
+import { applied } from "../app/pending";
 import { withAppSettings } from "../settings/preferences";
 import { copy } from "./copy";
-
-type ProjectRequest = Extract<ActionRequest, { method: "project.open" | "project.start" }>;
 
 type Confirmation =
   | { kind: "confirmation"; request: ProjectRequest; sourceName: string; choose: (open: boolean) => void }
@@ -16,6 +15,34 @@ type Confirmation =
   | { kind: "failure"; request: ProjectRequest; message: string; unknown: boolean; dismiss: () => void };
 
 /** One FIFO of request-bound decisions, owned by the App rather than the selected Project. */
+type TodoRequest = Extract<ProjectRequest, { method: "project.todoUpdate" | "project.todoAssign" }>;
+
+const isTodoRequest = (request: ProjectRequest): request is TodoRequest =>
+  request.method === "project.todoUpdate" || request.method === "project.todoAssign";
+
+const finish = async (projects: ProjectsState, forProject: (path: string) => AppSeam, request: ProjectRequest, path: string, signal: AbortSignal, lost: () => ActionReply): Promise<ActionReply> => {
+  if (!isTodoRequest(request)) return { jsonrpc: "2.0", id: request.id, result: { path } };
+  const target = await projects.opened(path);
+
+  if (!target || signal.aborted) return lost();
+  const calls = withAppSettings(forProject(target.path), () => false);
+
+  // A refused Todo change answers the Agent with the target's own error; the Project opened, so no dialog.
+  const call = () => request.method === "project.todoUpdate"
+    ? applied(() => calls.rpc("todo.update", { id: request.params.id, title: request.params.title, body: request.params.body }))
+    : applied(() => calls.rpc("todo.assign", { id: request.params.id, owner: request.params.owner }));
+
+  try {
+    const result = await call();
+
+    return signal.aborted ? lost() : { jsonrpc: "2.0", id: request.id, result };
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+
+    return signal.aborted ? lost() : { jsonrpc: "2.0", id: request.id, error: { code: error instanceof RpcError ? error.code : -32603, message: error.message } };
+  }
+};
+
 export const createProjectOpening = (projects: ProjectsState, forProject: (path: string) => AppSeam) => {
   const [pending, setPending] = createSignal<Confirmation[]>([]);
 
@@ -141,7 +168,7 @@ export const createProjectOpening = (projects: ProjectsState, forProject: (path:
         return { jsonrpc: "2.0", id, result: { path: opened.path, kind, id: node.id } };
       }
 
-      return { jsonrpc: "2.0", id, result: { path: opened.path } };
+      return await finish(projects, forProject, request, opened.path, signal, lost);
     } catch (error) {
       if (!(error instanceof Error)) throw error;
 

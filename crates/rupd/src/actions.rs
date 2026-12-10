@@ -115,7 +115,7 @@ impl Answerer {
             }
             app.pending.insert(id, tx);
         }
-        let answer = if matches!(method, "project.open" | "project.start") {
+        let answer = if method.starts_with("project.") {
             // Consent has no clock deadline; losing the registered connection ends the wait.
             rx.await.ok()
         } else {
@@ -164,7 +164,7 @@ impl Daemon {
         method: &str,
         path: &str,
         machine: Option<&str>,
-        start: Option<&contracts::project::StartParams>,
+        fields: Option<Value>,
     ) -> Result<(String, Value), RpcError> {
         let folder = std::path::Path::new(path);
         if !folder.is_absolute() {
@@ -201,10 +201,10 @@ impl Daemon {
                     })?;
                 Some(json!({"id": node.id, "name": node.name}))
             }
-            ActorKind::User if start.is_none() => None,
+            ActorKind::User if fields.is_none() => None,
             ActorKind::User => {
                 return Err(RpcError::forbidden(
-                    "Project start requires an existing Agent or Door",
+                    "this Project call requires an existing Agent or Door",
                 ));
             }
             ActorKind::Ext => {
@@ -217,12 +217,8 @@ impl Daemon {
         if let (Some(machine), Some(object)) = (machine, request.as_object_mut()) {
             object.insert("machine".to_owned(), json!(machine));
         }
-        if let Some(start) = &start
-            && let Some(object) = request.as_object_mut()
-        {
-            object.insert("kind".to_owned(), json!(start.kind));
-            object.insert("name".to_owned(), json!(start.name));
-            object.insert("prompt".to_owned(), json!(start.prompt));
+        if let (Some(Value::Object(fields)), Some(object)) = (fields, request.as_object_mut()) {
+            object.extend(fields);
         }
         match self.actions.relay(method, request).await {
             Relay::NoApp => Err(app_closed()),
@@ -294,7 +290,13 @@ impl Daemon {
             return Err(invalid("the Mode prompt is too long".into()));
         }
         let (path, value) = self
-            .project_relay(conn, "project.start", &start.path, None, Some(&start))
+            .project_relay(
+                conn,
+                "project.start",
+                &start.path,
+                None,
+                Some(json!({"kind": start.kind, "name": start.name, "prompt": start.prompt})),
+            )
             .await?;
         let started: contracts::project::StartedRow =
             serde_json::from_value(value).map_err(RpcError::internal)?;
@@ -306,6 +308,45 @@ impl Daemon {
         self.ctx(conn.actor.clone())
             .touch(Verb::Wrote, &format!("project:{}", started.path))?;
         Ok(started)
+    }
+
+    /// X9480a: a Todo call at another Project goes to the App, which makes it on that Project's
+    /// own connection; nothing starts there. `done` is what the App must have answered.
+    async fn project_todo(
+        &self,
+        conn: &Conn,
+        method: &str,
+        path: &str,
+        fields: Value,
+    ) -> Result<contracts::todo::Todo, RpcError> {
+        let (path, value) = self
+            .project_relay(conn, method, path, None, Some(fields))
+            .await?;
+        let todo: contracts::todo::Todo =
+            serde_json::from_value(value).map_err(RpcError::internal)?;
+        self.ctx(conn.actor.clone())
+            .touch(Verb::Wrote, &format!("project:{path}"))?;
+        Ok(todo)
+    }
+
+    pub(super) async fn project_todo_update(
+        &self,
+        conn: &mut Conn,
+        p: contracts::project::TodoUpdateParams,
+    ) -> Result<contracts::todo::Todo, RpcError> {
+        let fields = json!({"id": p.id, "title": p.title, "body": p.body});
+        self.project_todo(conn, "project.todoUpdate", &p.path, fields)
+            .await
+    }
+
+    pub(super) async fn project_todo_assign(
+        &self,
+        conn: &mut Conn,
+        p: contracts::project::TodoAssignParams,
+    ) -> Result<contracts::todo::Todo, RpcError> {
+        let fields = json!({"id": p.id, "owner": p.owner});
+        self.project_todo(conn, "project.todoAssign", &p.path, fields)
+            .await
     }
 
     pub(super) async fn action_serve(&self, conn: &mut Conn) -> Result<(), RpcError> {

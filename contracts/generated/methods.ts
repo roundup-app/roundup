@@ -192,6 +192,8 @@ import type { SetMachine as project_SetMachine } from "./project/SetMachine";
 import type { SetWorktrees as project_SetWorktrees } from "./project/SetWorktrees";
 import type { StartParams as project_StartParams } from "./project/StartParams";
 import type { StartedRow as project_StartedRow } from "./project/StartedRow";
+import type { TodoAssignParams as project_TodoAssignParams } from "./project/TodoAssignParams";
+import type { TodoUpdateParams as project_TodoUpdateParams } from "./project/TodoUpdateParams";
 import type { FindParams as search_FindParams } from "./search/FindParams";
 import type { Found as search_Found } from "./search/Found";
 import type { CatchUp as terminal_CatchUp } from "./terminal/CatchUp";
@@ -433,6 +435,8 @@ export type RpcMethods = {
   "feedback.check": { params: null; result: feedback_Check };
   "project.open": { params: project_OpenParams; result: project_Opened };
   "project.start": { params: project_StartParams; result: project_StartedRow };
+  "project.todoUpdate": { params: project_TodoUpdateParams; result: todo_Todo };
+  "project.todoAssign": { params: project_TodoAssignParams; result: todo_Todo };
   "action.serve": { params: null; result: null };
   "action.list": { params: null; result: action_ActionRow[] };
   "action.userList": { params: null; result: action_ActionRow[] };

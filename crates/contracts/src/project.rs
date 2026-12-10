@@ -154,6 +154,25 @@ pub struct StartedRow {
     pub id: String,
 }
 
+/// X9480a: change a Todo of another open Project through the App; no row or Worktree is made.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TodoUpdateParams {
+    pub path: String,
+    pub id: u32,
+    pub title: Option<String>,
+    pub body: Option<String>,
+}
+
+/// X9480a, X9480b: hand a Todo of another open Project to an owner through the App.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TodoAssignParams {
+    pub path: String,
+    pub id: u32,
+    pub owner: Option<crate::Owner>,
+}
+
 /// M8: ask the App to give this Project another name (S10's rule, but never empty).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct RenameParams {

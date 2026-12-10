@@ -92,9 +92,16 @@ export const actionRequestSchema = v.variant("method", [
   v.object({ id: v.number(), method: v.literal("link.read"), params: v.object({ url: v.string() }) }),
   v.object({ id: v.number(), method: v.literal("project.open"), params: v.object({ path: v.string(), machine: v.optional(v.string()), source: v.string(), agent: v.nullable(v.object({ id: v.string(), name: v.string() })) }) }),
   v.object({ id: v.number(), method: v.literal("project.start"), params: v.object({ kind: v.picklist(["agent", "workstream", "mode"]), name: v.string(), prompt: v.string(), path: v.string(), source: v.string(), agent: v.object({ id: v.string(), name: v.string() }) }) }),
+  v.object({ id: v.number(), method: v.literal("project.todoUpdate"), params: v.object({ id: v.number(), title: v.nullable(v.string()), body: v.nullable(v.string()), path: v.string(), source: v.string(), agent: v.object({ id: v.string(), name: v.string() }) }) }),
+  v.object({ id: v.number(), method: v.literal("project.todoAssign"), params: v.object({ id: v.number(), owner: v.nullable(v.union([v.string(), v.object({ kind: v.picklist(["user", "agent", "ext"]), id: v.string(), parent: v.nullable(v.string()) })])), path: v.string(), source: v.string(), agent: v.object({ id: v.string(), name: v.string() }) }) }),
 ]);
 
 export type ActionRequest = v.InferOutput<typeof actionRequestSchema>;
+
+/** A request the App answers by opening a Project, then acting in it (A5765, X9480). */
+export type ProjectRequest = Extract<ActionRequest, { method: `project.${string}` }>;
+
+export const isProjectRequest = (request: ActionRequest): request is ProjectRequest => request.method.startsWith("project.");
 
 export type ActionReply = { jsonrpc: "2.0"; id: number; result: object } | { jsonrpc: "2.0"; id: number; error: { code: number; message: string } };
 

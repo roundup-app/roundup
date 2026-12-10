@@ -289,6 +289,14 @@ const TOOLS: &[(&str, &str)] = &[
         "start an Agent, Workstream or Mode in a target Project through the App; return its canonical path, kind and row id",
     ),
     (
+        "project_todoUpdate",
+        "change the title or body of a Todo in another open Project through the App; start no Agent there",
+    ),
+    (
+        "project_todoAssign",
+        "assign a Todo in another open Project, or leave it unassigned, through the App; start no Agent there",
+    ),
+    (
         "project_rename",
         "ask the App to give this Project another name; the answer means asked, not done",
     ),

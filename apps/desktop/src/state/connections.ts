@@ -3,7 +3,7 @@ import type { ShelfRequest } from "./projectView";
 import type { RailNode } from "@contracts/agent/RailNode";
 import type { Requested } from "@contracts/project/Requested";
 import { RpcError } from "../app/seam";
-import type { App as AppCalls, ActionReply, ActionRequest, Project } from "../app/seam";
+import { isProjectRequest, type App as AppCalls, type ActionReply, type ActionRequest, type ProjectRequest, type Project } from "../app/seam";
 import { projectKeyOf } from "../projectLink";
 import { applyConfig } from "../settings/configApply";
 import { copy } from "./copy";
@@ -49,7 +49,7 @@ export type ConnectionDeps = {
   drafts: ReturnType<typeof createProjectDrafts>;
   onRecovered: (path: string, generation: number) => void;
   onRequested: (request: Requested) => void;
-  onOpen: (request: Extract<ActionRequest, { method: "project.open" | "project.start" }>, signal: AbortSignal) => Promise<ActionReply>;
+  onOpen: (request: ProjectRequest, signal: AbortSignal) => Promise<ActionReply>;
   /** MC40, MC41: a look or keys file the App refused, as a Toast. */
   configFailure: (path: string, file: string, cause: string) => void;
   /** U410: the Events of this Project that make a Toast; it returns what stops them. */
@@ -110,7 +110,7 @@ const createConnection = (path: string, deps: ConnectionDeps): Accessor<Connecti
 
       const open = await connectProject({ ...calls, serveActions: async (answer, invalidated) => {
         await calls.serveActions?.(request => request.method === "link.read" ? answerLinkRead(deps.app, request)
-          : (request.method === "project.open" || request.method === "project.start")
+          : isProjectRequest(request)
           ? deps.onOpen(request, captured.signal) : answer(request), () => { captured.abort(); invalidated?.(); });
       } }, project, deps.reducedMotion, deps.now, () => tab()?.generation === generation ? tab()?.exit ?? null : { code: null, recovery: "connecting" }, railStorage(path), deps.drafts(path), () => deps.viewing(path), deps.clock, { app: deps.app, open: deps.open, nodes: deps.nodes, show: deps.openIn }, deps.openShelf, owner);
 
