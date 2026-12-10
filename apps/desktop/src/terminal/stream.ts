@@ -101,7 +101,7 @@ export const place = (stream: Stream, message: OutputMessage): void => {
 const applySnapshot = <H extends PumpHolder>(
   id: string,
   holder: H,
-  snapshot: { cols: number; rows: number; data: string },
+  snapshot: { cols: number; rows: number; data: string; pictures?: Record<string, string> | null },
   reflow: (id: string, holder: H) => void,
 ): void => {
   const target = holder.scrollPlace();
@@ -113,6 +113,7 @@ const applySnapshot = <H extends PumpHolder>(
     if (holder.complete) holder.emulator.reset();
 
     holder.emulator.setSize({ cols: snapshot.cols, rows: snapshot.rows });
+    holder.emulator.setPictures?.(snapshot.pictures);
     holder.resizeSize = { cols: snapshot.cols, rows: snapshot.rows };
     holder.emulator.write(fromBase64(snapshot.data), () => {
       if (token === holder.restoreToken) {

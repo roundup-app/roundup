@@ -1,0 +1,140 @@
+import * as xtermModule from "@xterm/xterm";
+import type { IDecorationOptions, Terminal } from "@xterm/xterm";
+import { afterEach, expect, it, vi } from "vitest";
+import { createXtermEmulators } from "./emulator";
+
+const [cutFixture = ""] = Object.values(import.meta.glob<string>("./fixtures/claude-code-kitty-u1.cut.hex", { query: "?raw", import: "default", eager: true }));
+
+Object.assign(window, { __TAURI_INTERNALS__: { convertFileSrc: (path: string) => `asset://localhost${path}` } });
+
+afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
+
+const bytes = (hex: string) => Uint8Array.from(hex.replaceAll(/\s/g, "").match(/../g) ?? [], pair => Number.parseInt(pair, 16));
+
+const text = (value: string) => new TextEncoder().encode(value);
+
+const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+
+const PATH = "/data/pictures/1/3a1d5e8afcad516c567606a3b7beea9930aa5ef8c64d9b56390ccc852755322e.png";
+
+type Drawn = { options: IDecorationOptions; line: number; paint: (element: HTMLElement) => void; dispose: ReturnType<typeof vi.fn> };
+
+/** An emulator whose xterm records each decoration it is asked to draw, and when it is let go. */
+const open = () => {
+  const created = vi.spyOn(xtermModule, "Terminal");
+  const emulator = createXtermEmulators(undefined, () => ({ activate() {}, dispose() {}, onContextLoss() { return { dispose() {} }; } }))("t-a");
+  // SAFETY: the spy on the `Terminal` constructor records the xterm `Terminal` the emulator just built.
+  const terminal = created.mock.instances[0] as Terminal | undefined;
+
+  if (!terminal) throw new Error("xterm was not created");
+  created.mockRestore();
+  terminal.resize(100, 60);
+
+  const drawn: Drawn[] = [];
+
+  vi.spyOn(terminal, "registerDecoration").mockImplementation((options) => {
+    const entry: Drawn = { options, line: options.marker.line, paint: () => {}, dispose: vi.fn() };
+
+    drawn.push(entry);
+
+    // SAFETY: the page reads only `marker`, `dispose` and `onRender` from a decoration.
+    return { marker: options.marker, dispose: entry.dispose, onRender: (paint: (element: HTMLElement) => void) => {
+      entry.paint = paint;
+
+      return { dispose() {} };
+    } } as never;
+  });
+
+  const write = async (data: Uint8Array) => {
+    await new Promise<void>(resolve => emulator.write(data, resolve));
+    await frame();
+  };
+
+  const alive = () => drawn.filter(entry => entry.dispose.mock.calls.length === 0);
+  const live = () => alive().filter(entry => (entry.options.width ?? 0) > 1);
+  const covers = () => alive().filter(entry => entry.options.width === 1);
+
+  return { emulator, terminal, drawn, live, covers, write };
+};
+
+it("u5984b_a_picture_covers_its_placeholder_cells", async () => {
+  const { terminal, live, covers, write } = open();
+  const before = () => Array.from({ length: 60 }, (_, row) => terminal.buffer.active.getLine(row)?.translateToString(true));
+
+  await write(bytes(cutFixture));
+
+  expect(live().map(entry => [entry.line, entry.options.x, entry.options.width, entry.options.height])).toEqual([9, 10, 11, 12, 13].map(line => [line, 2, 60, 1]));
+  expect(covers().map(entry => [entry.line, entry.options.x])).toEqual([9, 10, 11, 12, 13].map(line => [line, 62]));
+
+  const element = document.createElement("div");
+
+  live()[2]?.paint(element);
+
+  const image = element.querySelector("img");
+
+  expect(image?.src).toBe(`asset://localhost${PATH}`);
+  expect(image?.style.top).toBe("-200%");
+  expect(image?.style.height).toBe("500%");
+  expect(image?.style.width).toBe("100%");
+
+  const screen = before();
+
+  image?.dispatchEvent(new Event("error"));
+  expect(element.querySelector("img")).toBeNull();
+  expect(before()).toEqual(screen);
+});
+
+it("u5984d_a_reopened_terminal_redraws_every_picture", async () => {
+  const { emulator, terminal, drawn, live, write } = open();
+  const cells = bytes(cutFixture).slice(text(`\x1b]7503;picture;i=7161573;p=0;path=${PATH};a=T;U=1;c=60;r=5\x1b\\`).length);
+
+  emulator.setPictures?.({ 7161573: PATH });
+  await write(cells);
+
+  expect(live().map(entry => [entry.line, entry.options.x, entry.options.width])).toEqual([9, 10, 11, 12, 13].map(line => [line, 2, 60]));
+
+  const element = document.createElement("div");
+
+  live()[4]?.paint(element);
+  expect(element.querySelector("img")?.style.top).toBe("-400%");
+
+  await write(text("\r\n".repeat(80)));
+
+  expect(terminal.buffer.active.viewportY).toBeGreaterThan(13);
+  expect(live()).toHaveLength(0);
+  expect(drawn).toHaveLength(10);
+});
+
+it("u5984e_a_direct_placement_draws_at_the_saved_cursor", async () => {
+  const { terminal, live, write } = open();
+  const picture = (path: string, keep: string) => `\x1b7\x1b[5;11H\x1b]7503;picture;i=3;p=0;path=${path};a=T;c=9;r=5${keep}\x1b\\\x1b8`;
+
+  await write(text("\x1b[2;3H"));
+  await write(text(picture("/data/pictures/1/a.png", ";C=1")));
+
+  expect(live().map(entry => [entry.line, entry.options.x, entry.options.width, entry.options.height])).toEqual([[4, 10, 9, 5]]);
+  expect([terminal.buffer.active.cursorX, terminal.buffer.active.cursorY]).toEqual([2, 1]);
+
+  await write(text(picture("/data/pictures/1/b.png", ";C=1")));
+
+  const frames = live();
+
+  expect(frames).toHaveLength(1);
+
+  const element = document.createElement("div");
+
+  frames[0]?.paint(element);
+  expect(element.querySelector("img")?.src).toBe("asset://localhost/data/pictures/1/b.png");
+
+  await write(text("\x1b]7503;delete;a=d;d=I;i=3\x1b\\"));
+  expect(live()).toHaveLength(0);
+});
+
+it("u5984e_a_direct_placement_without_c_equals_1_moves_the_cursor_past_it", async () => {
+  const { terminal, live, write } = open();
+
+  await write(text("\x1b[3;4H\x1b]7503;picture;i=3;p=0;path=/data/pictures/1/a.png;a=T;c=9;r=5\x1b\\"));
+
+  expect(live()).toHaveLength(1);
+  expect([terminal.buffer.active.cursorX, terminal.buffer.active.cursorY]).toEqual([12, 6]);
+});
