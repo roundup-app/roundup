@@ -19,7 +19,7 @@ The `roundup` MCP server offers these tools. They are deferred: load a tool befo
 `pad_create`: start a Pad; yours start `internal`, so pass `visibility: "shown"` for the user, and name what the reader learns.
 `pad_setVisibility`: make a Pad `shown` when the user should read it, or `internal` when only Agents need it.
 `agent_context`: refresh your parent, peers and open Todos after a move.
-`agent_wake`: await Agents; end your turn instead of polling `terminal_read` or `rail_tree`; trouble tells you without asking.
+`agent_wake`: end your turn instead of polling `terminal_read` or `rail_tree`; trouble tells you without asking; 60 minutes (`--within`).
 `agent_set_order`: record your own work or clarification order.
 `message_send`: send a note, question or request to another Agent; speak to the user directly in your own Terminal.
 `message_report`: report an instruction's outcome with evidence; this claim is never user acceptance.

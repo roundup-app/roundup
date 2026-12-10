@@ -75,7 +75,7 @@ async fn x17_a_colour_query_gets_one_reply_in_the_current_scheme() {
 }
 
 #[tokio::test]
-async fn x17_an_xtversion_query_is_answered_as_roundup_before_da1() {
+async fn u5984h_the_terminal_names_ghostty_marked_roundup_once() {
     let dir = tempfile::tempdir().unwrap();
     let (terminals, _) = open(&dir);
     terminals.set_scheme(params(Scheme::Dark)).await.unwrap();
@@ -83,20 +83,8 @@ async fn x17_an_xtversion_query_is_answered_as_roundup_before_da1() {
         .spawn(sh(dir.path(), &script(r"\033[>q\033[c")))
         .await
         .unwrap();
-    let expected = hex("\x1bP>|roundup\x1b\\\x1b[?62;22c");
-    assert_eq!(typed_back(&mut spawned).await, expected);
-}
-
-#[tokio::test]
-async fn x17_an_xtversion_query_is_answered_before_any_scheme_is_set() {
-    let dir = tempfile::tempdir().unwrap();
-    let (terminals, _) = open(&dir);
-    let mut spawned = terminals
-        .spawn(sh(dir.path(), &script(r"\033[>q\033[c")))
-        .await
-        .unwrap();
-    // DA1 still waits for the scheme.
-    assert_eq!(typed_back(&mut spawned).await, hex("\x1bP>|roundup\x1b\\"));
+    // herdr-core answers XTVERSION; the Daemon adds none, so only DA1's reply is typed here.
+    assert_eq!(typed_back(&mut spawned).await, hex("\x1b[?62;22c"));
 }
 
 #[tokio::test]

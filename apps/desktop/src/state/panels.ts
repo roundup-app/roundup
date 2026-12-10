@@ -30,6 +30,7 @@ export const createPanels = (app: Pick<AppSeam, "rpc">, events: Pick<Events, "su
   const [panels, setPanels] = createSignal<Readonly<Record<string, CurrentPanel>>>({});
   const [picked, setPicked] = createSignal<Readonly<Record<string, string>>>({});
   const [asking, setAsking] = createSignal<{ mode: string; item: string } | null>(null);
+  const [filling, setFilling] = createSignal<{ text: string } | null>(null);
   const asked = new Set<string>();
 
   const read = async (dir: string): Promise<void> => {
@@ -76,6 +77,9 @@ export const createPanels = (app: Pick<AppSeam, "rpc">, events: Pick<Events, "su
     /** EP20: the newest press of an ask button; the Ask bar opens on it. Each press is a new value. */
     asking,
     askOn: (mode: string, item: string) => { setAsking({ mode, item }); },
+    /** PK3: the newest pick; the Ask bar opens holding its text. Each pick is a new value. */
+    filling,
+    fillAsk: (text: string) => { setFilling({ text }); },
     choose: (dir: string, id: string) => { setPicked(all => ({ ...all, [dir]: id })); },
     /** ↑ and ↓: App state only; nothing is sent to the Extension. */
     move: (dir: string, step: 1 | -1) => {

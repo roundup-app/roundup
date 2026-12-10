@@ -90,6 +90,7 @@ impl Seam for Fake {
             rows,
             after,
             data: base64::Engine::encode(&base64::engine::general_purpose::STANDARD, data),
+            pictures: None,
         })
     }
 

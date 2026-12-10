@@ -15,7 +15,7 @@ pub(crate) const CONVERSATION: &str = "11111111-1111-1111-1111-111111111111";
 const OTHER_CONVERSATION: &str = "22222222-2222-2222-2222-222222222222";
 
 impl Fixture {
-    async fn signal_payload(
+    pub(crate) async fn signal_payload(
         &self,
         id: &str,
         attempt: &str,

@@ -21,7 +21,7 @@
 }
 
 .ask-bar[data-mode="over"] {
-  position: absolute;
+  position: fixed;
   top: calc(var(--space-6) + var(--space-5));
   left: 50%;
   z-index: var(--layer-popover);
