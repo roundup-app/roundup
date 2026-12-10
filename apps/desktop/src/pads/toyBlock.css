@@ -79,7 +79,6 @@
 
 .toy-control [data-slot="slider-thumb-input"]:hover {
   color: var(--accent);
-  background: transparent;
 }
 
 .toy-control [data-slot="slider-thumb"]:hover::after {
