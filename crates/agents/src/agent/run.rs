@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 
 use contracts::agent::{EndedBy, Ordinal, RunEnd, StatusEvent};
-use contracts::{Actor, EventData, Status};
+use contracts::{Actor, EventData, Kind, Status};
 use rpc::{Bus, RpcError};
 use serde_json::Value;
 use tokio::sync::{oneshot, watch};
@@ -245,6 +245,16 @@ impl FirstSteer {
         if self.progress == Some(Progress::LaunchSent) {
             self.progress = Some(Progress::Acknowledged);
         }
+    }
+
+    /// B56: the turn the spawn asked for has not begun, so an `idle` now is no finish.
+    pub(crate) fn awaiting_first_turn(&self) -> bool {
+        self.prompt.is_some()
+            || self.pending
+            || matches!(
+                self.progress,
+                Some(Progress::Reserved | Progress::Written | Progress::LaunchSent)
+            )
     }
 
     /// Whether the first Steer's physical write was acknowledged.
@@ -777,8 +787,12 @@ impl Run {
         bus: &Bus,
         actor: Actor,
         id: &str,
-        status: Status,
+        mut status: Status,
     ) -> Result<(), RpcError> {
+        if status.kind == Kind::Idle && !self.ended() && self.first.awaiting_first_turn() {
+            status.kind = Kind::Working;
+            status.label = "working".into();
+        }
         self.status_revision = self
             .status_revision
             .next()
@@ -799,5 +813,39 @@ impl Run {
 
     pub(crate) fn status_revision(&self) -> &Ordinal {
         &self.status_revision
+    }
+}
+
+#[cfg(test)]
+mod b56_tests {
+    use super::*;
+
+    fn status(kind: Kind) -> Status {
+        Status {
+            kind,
+            label: "idle".into(),
+            since: 0,
+            finished: "0".into(),
+        }
+    }
+
+    fn published(run: &mut Run, kind: Kind) -> Kind {
+        let bus = Bus::new();
+        let mut live = bus.subscribe();
+        run.publish(&bus, Actor::daemon(), "1", status(kind))
+            .unwrap();
+        match live.try_recv().unwrap().data {
+            EventData::AgentStatus(s) => s.status.kind,
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn b56_an_idle_before_the_first_turn_is_published_as_working() {
+        let mut run = Run::fixture(std::sync::Arc::new(|| 0), true);
+        *run.first_mut() = FirstSteer::spawned(Some("order".into()));
+        assert_eq!(published(&mut run, Kind::Idle), Kind::Working);
+        run.first_mut().refuse_unwritten();
+        assert_eq!(published(&mut run, Kind::Idle), Kind::Idle);
     }
 }
