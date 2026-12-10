@@ -2,20 +2,13 @@
 //! name, and sets the labels the repository has.
 
 use rpc::{RpcError, code};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::github::{gh, gh_as};
 use crate::{Conn, Daemon};
 
 const CLIENT_ID: &str = "prAppClientId";
 const KEY_SECRET: &str = "prAppKeySecret";
-
-#[derive(Serialize)]
-struct Claims<'a> {
-    iss: &'a str,
-    iat: u64,
-    exp: u64,
-}
 
 #[derive(Deserialize)]
 struct Named {
@@ -42,23 +35,34 @@ pub(crate) fn hide(mut err: RpcError, token: &str) -> RpcError {
 }
 
 fn jwt(client_id: &str, key: &str) -> Result<String, String> {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|err| err.to_string())?
-        .as_secs();
-    let claims = Claims {
-        iss: client_id,
-        iat: now.saturating_sub(60),
-        exp: now + 540,
-    };
-    let key = jsonwebtoken::EncodingKey::from_rsa_pem(key.replace("\\n", "\n").as_bytes())
+    use base64::Engine as _;
+    use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+
+    let pem = key.replace("\\n", "\n");
+    let body: String = pem
+        .lines()
+        .filter(|line| !line.starts_with("-----"))
+        .flat_map(str::split_whitespace)
+        .collect();
+    let der = STANDARD
+        .decode(body)
         .map_err(|err| format!("the key is not an RSA private key in PEM: {err}"))?;
-    jsonwebtoken::encode(
-        &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256),
-        &claims,
-        &key,
+    let pair = ring::signature::RsaKeyPair::from_der(&der)
+        .or_else(|_| ring::signature::RsaKeyPair::from_pkcs8(&der))
+        .map_err(|err| format!("the key is not an RSA private key in PEM: {err}"))?;
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let claims = serde_json::json!({ "iss": client_id, "iat": now - 60, "exp": now + 540 });
+    let head = URL_SAFE_NO_PAD.encode(br#"{"alg":"RS256","typ":"JWT"}"#);
+    let unsigned = format!("{head}.{}", URL_SAFE_NO_PAD.encode(claims.to_string()));
+    let mut sig = vec![0; pair.public().modulus_len()];
+    pair.sign(
+        &ring::signature::RSA_PKCS1_SHA256,
+        &ring::rand::SystemRandom::new(),
+        unsigned.as_bytes(),
+        &mut sig,
     )
-    .map_err(|err| err.to_string())
+    .map_err(|err| err.to_string())?;
+    Ok(format!("{unsigned}.{}", URL_SAFE_NO_PAD.encode(sig)))
 }
 
 impl Daemon {

@@ -32,6 +32,7 @@ const project = (files: readonly string[]) => {
 
 const opened = async (files: readonly string[]) => {
 	const sent: { labels: readonly string[] }[] = [];
+
 	const host = hostOf(
 		// SAFETY: hostOf reads only `show` from `on`, which this test never calls.
 		Object.assign(() => ({}), { show: async () => undefined }) as never,
@@ -40,6 +41,7 @@ const opened = async (files: readonly string[]) => {
 			github: { prCreate: async (p) => (sent.push(p), { number: 3, missingLabels: ["grow"] }), branchRules: async () => ({ requiresPr: true }), prAutoMerge: async () => ({}) },
 		}),
 	);
+
 	const result = await host.openPr({ branch: "hum/1", base: "main", title: "T", body: "B" });
 
 	return { sent, result };
