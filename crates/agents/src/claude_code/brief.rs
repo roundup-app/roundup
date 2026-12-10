@@ -154,7 +154,7 @@ const TOOLS: &[(&str, &str)] = &[
     ),
     (
         "agent_wake",
-        "ask to be woken when the Agents you name finish, all of them or with `any` the first, then end your turn instead of polling `terminal_read` or `rail_tree`; one note brings each one's Kind and last words; a child in `error` or `needs-you` tells you without asking",
+        "ask to be woken when the Agents you name finish, all of them or with `any` the first, then end your turn instead of polling `terminal_read` or `rail_tree`; one note brings each one's Kind and last words; a child in `error` or `needs-you` tells you without asking; due in 60 minutes unless `--within <minutes>` (`within`) is sized to the work",
     ),
     (
         "agent_set_order",
@@ -748,7 +748,7 @@ fn with_tools(role: Role, mcp: bool) -> String {
                 }
                 "agent_context" => "refresh your parent, peers and open Todos after a move",
                 "agent_wake" => {
-                    "await Agents; end your turn instead of polling `terminal_read` or `rail_tree`; trouble tells you without asking"
+                    "end your turn instead of polling `terminal_read` or `rail_tree`; trouble tells you without asking; 60 minutes (`--within`)"
                 }
                 "agent_set_order" => "record your own work or clarification order",
                 "message_send" => {

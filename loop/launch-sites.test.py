@@ -10,7 +10,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
 INVENTORY = {**json.loads((ROOT / 'loop/launch-sites.json').read_text()),
-             **json.loads((ROOT / 'loop/launch-references.json').read_text())}
+             **json.loads((ROOT / 'loop/launch-references.json').read_text()),
+             **json.loads((ROOT / 'loop/launch-references-rupd.json').read_text())}
 
 
 class LaunchSites(unittest.TestCase):
@@ -24,7 +25,7 @@ class LaunchSites(unittest.TestCase):
             if path.is_file() and re.search(r'rupd|Daemon::open|startRealDaemon', path.read_text()):
                 candidates.add(name)
         self.assertEqual(sorted(candidates - INVENTORY.keys()), [],
-                         'Unclassified launch reference: add each file to loop/launch-references.json')
+                         'Unclassified launch reference: add each file to loop/launch-references.json (crates/rupd/ files: loop/launch-references-rupd.json)')
         for name, entry in INVENTORY.items():
             with self.subTest(site=name):
                 self.assertTrue((ROOT / name).is_file())
