@@ -23,7 +23,8 @@ class LaunchSites(unittest.TestCase):
                 continue
             if path.is_file() and re.search(r'rupd|Daemon::open|startRealDaemon', path.read_text()):
                 candidates.add(name)
-        self.assertLessEqual(candidates, INVENTORY.keys(), 'Unclassified launch reference; audit it before merging')
+        self.assertEqual(sorted(candidates - INVENTORY.keys()), [],
+                         'Unclassified launch reference: add each file to loop/launch-references.json')
         for name, entry in INVENTORY.items():
             with self.subTest(site=name):
                 self.assertTrue((ROOT / name).is_file())
