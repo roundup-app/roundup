@@ -31,6 +31,7 @@ fn r16_large_event_payloads_keep_the_exact_wire_envelope() {
         owner: None,
         refs: vec![],
         priority: None,
+        handling: None,
         pr: None,
         metric: None,
         kill_on: None,

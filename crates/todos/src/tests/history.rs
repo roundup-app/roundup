@@ -710,6 +710,7 @@ fn t5642b_narrow_history_matches_actor_semantics() {
                 None,
                 None,
                 None,
+                None,
                 0,
             )
             .unwrap();

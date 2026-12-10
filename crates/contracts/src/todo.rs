@@ -16,6 +16,20 @@ pub enum Priority {
     Urgent,
 }
 
+/// T9430a: who settles a Todo, set by the Actor that writes it. Risk is low or high; a check or only taste settles it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Handling {
+    /// Low risk, a check settles it: runs unattended.
+    Unattended,
+    /// Low risk, only taste settles it: a cheap prototype first.
+    Prototype,
+    /// High risk, a check settles it: a sandbox check first.
+    Sandbox,
+    /// High risk, only taste settles it: goes to the user.
+    User,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct Todo {
     pub id: u32,
@@ -54,6 +68,10 @@ pub struct Todo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = String)]
     pub kill_on: Option<String>,
+    /// T9430a: unset is the Todo as before this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = Option<Handling>)]
+    pub handling: Option<Handling>,
 }
 
 /// A Todo as `todo.list` replies: every field of [`Todo`] but `body`, so a list's size does not grow with the text (RE8934b). Read the body with `todo.get`.
@@ -94,6 +112,10 @@ pub struct TodoRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = String)]
     pub kill_on: Option<String>,
+    /// T9430a: unset is the Todo as before this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = Option<Handling>)]
+    pub handling: Option<Handling>,
 }
 
 impl From<Todo> for TodoRow {
@@ -115,6 +137,7 @@ impl From<Todo> for TodoRow {
             pr,
             metric,
             kill_on,
+            handling,
         } = todo;
         Self {
             id,
@@ -132,6 +155,7 @@ impl From<Todo> for TodoRow {
             pr,
             metric,
             kill_on,
+            handling,
         }
     }
 }
@@ -169,6 +193,10 @@ pub struct CreateParams {
     #[serde(default)]
     #[specta(optional, type = Option<String>)]
     pub kill_on: Option<String>,
+    /// T9430a: who settles the Todo: unattended, prototype, sandbox or user; omitted or `null` is unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = Option<Handling>)]
+    pub handling: Option<Handling>,
 }
 
 /// Sets the owner, `None` for Unassigned. `expected_change` is the last captured History Change
@@ -192,7 +220,7 @@ pub struct TodoId {
     pub id: u32,
 }
 
-/// Changes title, body, priority or the PR link. `expected_change` is the last captured History Change sequence;
+/// Changes title, body, priority, handling or the PR link. `expected_change` is the last captured History Change sequence;
 /// mismatch is CONFLICT, a removed Todo is NOT_FOUND, and omission is unconditional.
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
 pub struct UpdateParams {
@@ -231,6 +259,14 @@ pub struct UpdateParams {
     )]
     #[specta(optional, type = Option<String>)]
     pub kill_on: Option<Option<String>>,
+    /// T9430a: omitted preserves handling; null clears it; otherwise unattended, prototype, sandbox or user.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[specta(optional, type = Option<Handling>)]
+    pub handling: Option<Option<Handling>>,
     #[specta(optional, type = u32)]
     pub expected_change: Option<u32>,
 }
@@ -288,6 +324,10 @@ pub struct Values {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = String)]
     pub kill_on: Option<String>,
+    /// T9430a: a change recorded before handling reads `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = Option<Handling>)]
+    pub handling: Option<Handling>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]

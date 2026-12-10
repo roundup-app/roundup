@@ -28,6 +28,10 @@ pub(super) struct Field {
 
 impl Field {
     pub(super) fn flag(&self) -> String {
+        // SD1: `agent spawn --dir <path>`, repeatable, names `extraDirs`.
+        if self.name == "extraDirs" {
+            return "dir".to_owned();
+        }
         kebab(&self.name)
     }
 }

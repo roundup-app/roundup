@@ -639,6 +639,7 @@ async fn b21_two_stopped_changes_release_one_newest_entry_of_weight_two() {
             owner: None,
             refs: vec![],
             priority: None,
+            handling: None,
             pr: None,
             metric: None,
             kill_on: None,

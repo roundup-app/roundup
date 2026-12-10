@@ -55,6 +55,11 @@ pub(in crate::claude_code) fn start_settings_path(dir: &Path, id: AgentId) -> Pa
     agents_dir(dir).join(format!("{id}.start.json"))
 }
 
+/// SD1: the extra folders the starter named, kept for every launch after.
+pub(in crate::claude_code) fn extra_dirs_path(dir: &Path, id: AgentId) -> PathBuf {
+    agents_dir(dir).join(format!("{id}.dirs.json"))
+}
+
 pub(in crate::claude_code) fn extras_dir(dir: &Path, id: AgentId) -> PathBuf {
     agents_dir(dir).join(format!("{id}.extras"))
 }

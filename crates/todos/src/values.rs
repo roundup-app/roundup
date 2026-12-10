@@ -27,6 +27,7 @@ impl Todos {
             p.pr,
             p.metric.as_deref(),
             p.kill_on.as_deref(),
+            p.handling,
             ctx.touches.sequence()?,
         )?;
         ctx.touch(Verb::Wrote, &item(todo.id))?;
@@ -41,9 +42,10 @@ impl Todos {
             && p.pr.is_none()
             && p.metric.is_none()
             && p.kill_on.is_none()
+            && p.handling.is_none()
         {
             return Err(Error::InvalidParams(
-                "update needs a title, a body, a priority, a pr, a metric or a kill_on".into(),
+                "update needs a title, a body, a priority, a handling, a pr, a metric or a kill_on".into(),
             ));
         }
         require_pr(p.pr.flatten())?;
@@ -58,6 +60,7 @@ impl Todos {
                 && p.kill_on
                     .as_ref()
                     .is_none_or(|value| *value == todo.kill_on)
+                && p.handling.is_none_or(|value| value == todo.handling)
             {
                 store.require_change(p.id, p.expected_change)?;
                 return Ok(todo);
@@ -71,6 +74,7 @@ impl Todos {
             p.pr,
             p.metric.as_ref().map(|value| value.as_deref()),
             p.kill_on.as_ref().map(|value| value.as_deref()),
+            p.handling,
             p.expected_change,
             ctx.touches.sequence()?,
             &ctx.actor,

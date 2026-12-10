@@ -373,6 +373,9 @@ fn argv(
         argv.extend(["--mcp-config".into(), path(&paths.mcp_config)]);
     }
     argv.extend(lean_args(spec, facts));
+    for dir in &spec.facts.extra_dirs {
+        argv.extend(["--add-dir".into(), dir.clone()]);
+    }
     for (flag, value) in [
         ("--model", &spec.facts.model),
         ("--effort", &spec.facts.effort),

@@ -430,6 +430,7 @@ mod tests {
             owner,
             refs: vec![],
             priority: None,
+            handling: None,
             pr: None,
             metric: None,
             kill_on: None,
