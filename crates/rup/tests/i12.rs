@@ -128,3 +128,19 @@ async fn i12_the_method_leaves_on_unchanged_when_omitted() {
         json!({"on": true, "check": "true"})
     );
 }
+
+#[tokio::test]
+async fn i12_a_call_with_neither_flag_changes_nothing() {
+    let daemon = Daemon::start();
+    daemon
+        .request(
+            "project.setWorktrees",
+            json!({"on": true, "check": "npm test"}),
+        )
+        .await;
+    assert_eq!(daemon.rup(&["project", "set-worktrees"]).await, 0);
+    assert_eq!(
+        daemon.worktrees().await,
+        json!({"on": true, "check": "npm test"})
+    );
+}

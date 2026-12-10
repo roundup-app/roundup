@@ -713,8 +713,10 @@ impl Agents {
                     "check must not be empty",
                 ));
             }
-            let was_on = shared.rail().get_worktrees()?.on;
+            let current = shared.rail().get_worktrees()?;
+            let was_on = current.on;
             let on = on.unwrap_or(was_on);
+            let check = check.or(current.check);
             shared.rail().set_worktrees(&Worktrees { on, check })?;
             if on && !was_on {
                 shared.refresh_remote_later();
