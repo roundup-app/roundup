@@ -51,9 +51,30 @@ const pictureElement = (slice: Slice): HTMLImageElement => {
   return image;
 };
 
+/**
+ * xterm hides a decoration while the alternate buffer is active and stops placing it, and a fullscreen program such as Claude Code draws there.
+ * `showInAlternate` shows the cells in the alternate buffer's viewport at the size xterm would give them; the normal buffer stays xterm's.
+ */
+const showInAlternate = (terminal: Terminal, element: HTMLElement, marker: IMarker, cells: { x: number; width: number; height: number }) => {
+  const buffer = terminal.buffer.active;
+  const line = marker.line - buffer.viewportY;
+
+  if (buffer.type !== "alternate" || marker.isDisposed || line < 0 || line >= terminal.rows) return;
+
+  const screen = terminal.element?.querySelector<HTMLElement>(".xterm-screen");
+  const cellWidth = (screen?.clientWidth ?? 0) / terminal.cols;
+  const cellHeight = (screen?.clientHeight ?? 0) / terminal.rows;
+
+  element.style.display = "block";
+  element.style.left = `${cells.x * cellWidth}px`;
+  element.style.top = `${line * cellHeight}px`;
+  element.style.width = `${Math.round(cells.width * cellWidth)}px`;
+  element.style.height = `${cells.height * cellHeight}px`;
+};
+
 type Mark = { id: string; row: number | undefined; col: number | undefined };
 
-/** The glyph of a placeholder paints one cell right of its own; a blank cell there is covered with the picture's decoration. */
+/** The glyph of a placeholder paints up to two cells right of its own; the two cells after a run are covered with the picture's decoration. */
 const spills = (terminal: Terminal, run: Run): boolean => {
   const next = terminal.buffer.active.getLine(run.line)?.getCell(run.x + run.width);
 
@@ -192,15 +213,20 @@ export const attachPictures = (terminal: Terminal) => {
     }
 
     decoration.onRender((element) => {
+      showInAlternate(terminal, element, marker, slice);
+
       if (element.firstChild) return;
 
       element.classList.add("terminal-picture-cells");
       element.append(pictureElement(slice));
     });
 
-    const cover = slice.spill ? terminal.registerDecoration({ marker, x: slice.x + slice.width, width: 1, height: slice.height, layer: "top" }) : undefined;
+    const cover = slice.spill ? terminal.registerDecoration({ marker, x: slice.x + slice.width, width: 2, height: slice.height, layer: "top" }) : undefined;
 
-    cover?.onRender((element) => { element.classList.add("terminal-picture-spill"); });
+    cover?.onRender((element) => {
+      element.classList.add("terminal-picture-spill");
+      showInAlternate(terminal, element, marker, { x: slice.x + slice.width, width: 2, height: slice.height });
+    });
     shown.set(slice.key, { decoration, marker, cover });
   };
 
