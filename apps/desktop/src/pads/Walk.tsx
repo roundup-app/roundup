@@ -131,12 +131,16 @@ export const Walk = (props: { /** PV1: the Pad's header, drawn in the step's col
   if (opened >= 0) untrack(() => remember(Math.min(opened, last) + 1));
 
   // A Back that leaves at step 1 takes focus with it; the walk takes it back, so the keys keep working.
+  // The first run draws a step already at the top: writing scrollTop there forces a layout in the middle of the open (R9119a).
+  let drawn = false;
+
   createEffect(() => stepAt(index()).text, text => {
     editor?.setText(text);
 
     const el = scroller();
 
-    if (el) el.scrollTop = 0;
+    if (el && drawn) el.scrollTop = 0;
+    drawn = true;
     queueMicrotask(measure);
   });
   // The focus() forces a style recalculation of the whole window; it waits for the frame that paints the step (R9119a).

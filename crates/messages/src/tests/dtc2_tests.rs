@@ -107,7 +107,7 @@ async fn dtc2_a_report_wakes_the_door_within_2s() {
     h.quiet(&entry("d", 1)).await;
     // The Door waits on the child `c`, whose own report is still a waking note.
     h.messages
-        .save_wake("top", &["c".to_owned()], false, &[], 0)
+        .save_wake("top", &["c".to_owned()], false, &[], 0, None)
         .unwrap();
     h.clock.store(10_000, Ordering::SeqCst);
     let mut ended = entry("c", 0);
