@@ -419,7 +419,8 @@ pub enum Element {
         #[serde(default)]
         passed: Vec<u32>,
         /// HU105: what pressing each step does, by step; a step with none is not pressed.
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[specta(optional)]
         actions: Vec<Option<PanelAction>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[specta(optional)]
