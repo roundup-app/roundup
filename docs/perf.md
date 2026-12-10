@@ -649,19 +649,30 @@ Pad first open after #9353 (local headless Chromium, 1512×950, `tree-40` harnes
 
 ## U5984g terminal pictures on the Mac (#9372)
 
-Measured 2026-12-10 in the Atlas helper (hidden macOS login, Apple silicon) on a debug-identifier release bundle built from `0887e7f1a7`. One zsh Terminal replayed `kitty200.bin` (5.96 MB of recorded Claude Code output: 1,360 picture sequences, 40,560 placeholder cells) with `ps` sampled every 50 ms. One run per row; no `main` build was measured beside it, so the "within 10% of `main`" rows hold no reading.
+Measured 2026-12-10 in the Atlas helper (hidden macOS login, Apple silicon) on a debug-identifier release bundle built from `main` at `4d2e74af42` (holds #9460's asset scope and #9470's one load per placement). One zsh Terminal replayed `kitty200.bin` (5.96 MB of recorded Claude Code output: 1,360 picture sequences, 40,560 placeholder cells) with `ps` sampled every 50 ms (`sample.py`, 75 s). One run per row; no earlier `main` build was measured beside it, so the "within 10% of `main`" rows hold no reading.
 
 | Row | Bar | Reading | Verdict |
 |---|---|---|---|
-| App main CPU, one Terminal, 200 pictures | ≤ 0.4 s | 0.30 s | pass (1 Terminal, not 10) |
-| WebView CPU, same | ≤ 0.66 s | 0.78 s | over |
-| Daemon CPU, same | ≤ 0.6 s | 0.14 s | pass |
-| herdr-core (core + holder + connect) | within 10% of `main` | 0.21 s | not compared |
-| WebView memory after 200 pictures | ≤ +20 MB | +168 MB at once, +259 MB after 60 s | over |
-| Memory back after views close | within 10 MB | not measured | — |
-| Reopen: 200 of 200 redrawn | 200 | 0 drawn: cells show the missing-glyph box | over |
-| Keystroke echo p95 | within 10% of `main` | not measured (no Rust toolchain in the helper) | — |
-| 10 idle Agents, pictures in view, 60 s | all < 1% CPU | 1 Terminal, 60 s: every process ≤ 0.03 s CPU | pass (1 Terminal, not 10) |
+| App main CPU, one Terminal, 200 pictures | ≤ 0.4 s | 0.17 s | pass (1 Terminal, not 10) |
+| WebView CPU, same | ≤ 0.66 s | 0.73 s | over: #9497 |
+| Daemon CPU, same | ≤ 0.6 s | 0.20 s | pass |
+| herdr-core (core + holder + connect) | within 10% of `main` | 0.30 s (0.16 + 0.11 + 0.03) | not compared |
+| WebView memory after 200 pictures | ≤ +20 MB | +177 MB at once (204 → 381 MB), +177 MB after 60 s | over: #9496 |
+| Memory back after views close | within 10 MB | 396 → 398 MB after the view was minimised | over: #9496 |
+| Pictures drawn | all in view | 8 of 8 in the 40-row view (5 rows each), no missing-glyph box under a picture; 20 files stored | pass |
+| Reopen: pictures drawn again | all in view | minimise, then reopen the Terminal tab: 8 of 8 drawn again | pass (in view; rows scrolled out not counted) |
+| Keystroke echo p95 | within 10% of `main` | not measured: `just perf-keystroke` opens a window on the owner's desktop and the helper has no Rust toolchain | — |
+| 10 idle Agents, pictures in view, 60 s | all < 1% CPU | 1 Terminal, 60 s after the replay: every process ≤ 0.01 s CPU | pass (1 Terminal, not 10) |
 | Codex pet 60 s | flat ±10 MB, ≤ 1 MB files | not measured | — |
 
-Finding: on this build no picture draws. The Daemon cuts the files (11 picture files under `projects/<key>/pictures/<n>/`) but the cells stay missing-glyph boxes. `tauri.conf.json` scopes the asset protocol to `$APPDATA/pictures/**` while the files sit under `$APPDATA/projects/*/pictures/`; a build with the scope widened still drew none, so the cause is not settled here.
+Before (build `0887e7f1a7`, #9441): WebView CPU 0.78 s; memory +168 MB at once, +259 MB after 60 s; no picture drew; reopen 0 drawn.
+
+U5984i, a real Claude Code 2.1.341 (signed in) in the helper's Terminal, driven by `atlas` clicks and keys:
+
+| Check | Result |
+|---|---|
+| Plain click on an OSC 8 link (`https://claude.ai/settings/data-privacy-controls`) | pass: one Chrome window with one tab opened at that page |
+| OSC 777 notification | pass: a finished turn printed no escape text; the tab gained a done mark |
+| Keys | pass: typed prompts and Return reached Claude Code; `/exit` left it |
+| Scroll | pass: the wheel scrolled Claude Code's list and showed "Jump to bottom" |
+| Synchronized output | pass: a 70-line reply drew whole, no torn rows. Not compared against a `main` build side by side |
