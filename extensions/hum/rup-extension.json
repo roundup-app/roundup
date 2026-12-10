@@ -21,6 +21,7 @@
   "settings": [
     { "name": "runsOn", "label": "Where it runs", "type": "choice", "default": "This Mac", "choices": ["This Mac", "GitHub CI"] },
     { "name": "defaultKind", "label": "Kind of a Todo with no Kind line", "type": "choice", "default": "Ask", "choices": ["Ask", "check", "docs", "feature", "fix", "hotfix"] },
+    { "name": "githubIntake", "label": "Take ready GitHub issues as Todos", "type": "bool", "default": false },
     { "name": "todosAtOnce", "label": "Todos at once", "type": "count", "default": 2 },
     { "name": "ciRetryCap", "label": "CI retry cap", "type": "count", "default": 3, "when": { "setting": "runsOn", "equals": "GitHub CI" } },
     { "name": "runCap", "label": "Run cap", "type": "count", "default": 8 },
