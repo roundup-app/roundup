@@ -284,7 +284,7 @@ async fn b41_no_timer_is_set() {
     std::fs::write(clock.path(), "0").unwrap();
     let s = scene(&[("RUPD_MESSAGES_CLOCK", clock.path().to_str().unwrap())]).await;
     let before = rail_tree(&s.user).await;
-    ask(&s.as_w, &[&s.a, &s.b], false).await.unwrap();
+    // B41(e), B56b: with no open wake request, advancing the clock sets no timer and fires nothing.
     std::fs::write(clock.path(), (24 * 3600 * 1000).to_string()).unwrap();
     s.user
         .request("todo.create", json!({ "title": "wakes the Daemon up" }))
@@ -699,4 +699,126 @@ async fn b44_a_note_in_flight_at_the_kill_is_written_again_not_made_again() {
     .await;
     assert_eq!(again[1]["prompt"], first[0]["prompt"]);
     still(&user, &door, "[wake]", 1).await;
+}
+
+const MINUTE_MS: i64 = 60_000;
+
+async fn ask_within(who: &rpc::Client, ids: &[&str], within: u32) -> Result<Value, rpc::RpcError> {
+    who.request("agent.wake", json!({ "ids": ids, "within": within }))
+        .await
+}
+
+#[tokio::test]
+async fn b56c_a_due_time_survives_a_kill_unchanged() {
+    let clock = tempfile::NamedTempFile::new().unwrap();
+    let clock_path = clock.path().to_str().unwrap().to_owned();
+    std::fs::write(clock.path(), "1000000").unwrap();
+    let env = [
+        (super::daemon::CORE_PERSIST, ""),
+        ("RUPD_MESSAGES_CLOCK", clock_path.as_str()),
+        ("RUPD_AGENTS_CLOCK", clock_path.as_str()),
+    ];
+    let mut s = scene(&env).await;
+    let reply = ask_within(&s.as_w, &[&s.a], 5).await.unwrap();
+    assert_eq!(reply["fired"], false);
+    let expected_due: i64 = 1_000_000 + 5 * MINUTE_MS;
+
+    s.project.crash();
+    // Advance 4 minutes while down: 1 minute left, not 60 minutes from reopening.
+    std::fs::write(clock.path(), (1_000_000 + 4 * MINUTE_MS).to_string()).unwrap();
+    s.project.restart(&env);
+    let user = s.project.client().await;
+    let stored_due: Option<i64> = project_db(&s.project)
+        .query_row("SELECT due_at FROM wakes LIMIT 1", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(stored_due, Some(expected_due));
+    still(&user, &s.w, "[wake]", 0).await;
+
+    // Passing the original 5-minute due time (only 1m after reopen) fires the deadline note once.
+    std::fs::write(clock.path(), expected_due.to_string()).unwrap();
+    let found = notes(&user, &s.w, "[wake] deadline", 1).await;
+    assert_eq!(found.len(), 1);
+    still(&user, &s.w, "[wake]", 1).await;
+}
+
+#[tokio::test]
+async fn b56c_an_overdue_request_fires_its_deadline_once_after_the_restart() {
+    let clock = tempfile::NamedTempFile::new().unwrap();
+    let clock_path = clock.path().to_str().unwrap().to_owned();
+    std::fs::write(clock.path(), "1000000").unwrap();
+    let env = [
+        (super::daemon::CORE_PERSIST, ""),
+        ("RUPD_MESSAGES_CLOCK", clock_path.as_str()),
+        ("RUPD_AGENTS_CLOCK", clock_path.as_str()),
+    ];
+    let mut s = scene(&env).await;
+    let reply = ask_within(&s.as_w, &[&s.a], 5).await.unwrap();
+    assert_eq!(reply["fired"], false);
+
+    s.project.crash();
+    // Overdue while the Daemon was down.
+    std::fs::write(clock.path(), (1_000_000 + 10 * MINUTE_MS).to_string()).unwrap();
+    s.project.restart(&env);
+    let user = s.project.client().await;
+    let found = notes(&user, &s.w, "[wake] deadline", 1).await;
+    assert_eq!(found.len(), 1);
+    still(&user, &s.w, "[wake]", 1).await;
+
+    // A second restart never fires it again.
+    s.project.restart(&env);
+    let user = s.project.client().await;
+    still(&user, &s.w, "[wake]", 1).await;
+}
+
+#[tokio::test]
+async fn b56c_a_fired_deadline_does_not_fire_again_after_a_kill() {
+    let clock = tempfile::NamedTempFile::new().unwrap();
+    let clock_path = clock.path().to_str().unwrap().to_owned();
+    std::fs::write(clock.path(), "1000000").unwrap();
+    let env = [
+        (super::daemon::CORE_PERSIST, ""),
+        ("RUPD_MESSAGES_CLOCK", clock_path.as_str()),
+        ("RUPD_AGENTS_CLOCK", clock_path.as_str()),
+    ];
+    let mut s = scene(&env).await;
+    ask_within(&s.as_w, &[&s.a], 5).await.unwrap();
+    std::fs::write(clock.path(), (1_000_000 + 5 * MINUTE_MS).to_string()).unwrap();
+    notes(&s.user, &s.w, "[wake] deadline", 1).await;
+
+    s.project.restart(&env);
+    let user = s.project.client().await;
+    still(&user, &s.w, "[wake]", 1).await;
+}
+
+#[tokio::test]
+async fn b56c_a_finish_during_the_downtime_fires_as_b42_not_as_a_deadline() {
+    let clock = tempfile::NamedTempFile::new().unwrap();
+    let clock_path = clock.path().to_str().unwrap().to_owned();
+    std::fs::write(clock.path(), "1000000").unwrap();
+    let env = [
+        (super::daemon::CORE_PERSIST, ""),
+        ("RUPD_MESSAGES_CLOCK", clock_path.as_str()),
+        ("RUPD_AGENTS_CLOCK", clock_path.as_str()),
+    ];
+    let mut s = scene(&env).await;
+    ask_within(&s.as_w, &[&s.a], 5).await.unwrap();
+    s.project.crash();
+
+    // Both finished during downtime AND overdue on reopen: B44(a) decides first, firing as B42.
+    let db = project_db(&s.project);
+    db.execute(
+        "INSERT INTO events (event) VALUES (?1)",
+        [finished_event(&s.a, contracts::Kind::Idle)],
+    )
+    .unwrap();
+    drop(db);
+    std::fs::write(clock.path(), (1_000_000 + 10 * MINUTE_MS).to_string()).unwrap();
+    s.project.restart(&env);
+    let user = s.project.client().await;
+    let found = notes(&user, &s.w, "[wake]", 1).await;
+    assert_eq!(found.len(), 1);
+    let body = found[0]["body"].as_str().unwrap();
+    assert!(body.starts_with("[wake]\n"), "{body}");
+    assert!(!body.contains("deadline"), "{body}");
+    still(&user, &s.w, "[wake]", 1).await;
 }

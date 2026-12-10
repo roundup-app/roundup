@@ -828,6 +828,54 @@ async fn b45_the_cli_command_is_the_tool_and_exits_by_the_table() {
 }
 
 #[tokio::test]
+async fn b56a_the_cli_flag_is_the_param() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("rupd.sock");
+    let mut requests = stand_in(
+        &socket,
+        false,
+        vec![("agent.wake", json!({"id": 9, "fired": false}))],
+        &[],
+    );
+    let run = on(&socket);
+    let ok = run.rup(&["agent", "wake", "3", "--within", "5"]).await;
+    assert_eq!(code(&ok), 0, "{}", err(&ok));
+    assert_eq!(
+        request_of(&mut requests, "agent.wake").await,
+        json!({"ids": ["3"], "within": 5})
+    );
+    // Non-number values fail argument parsing as bad usage (exit 2).
+    for bad in ["abc", "1.5"] {
+        assert_eq!(
+            code(&run.rup(&["agent", "wake", "3", "--within", bad]).await),
+            2,
+            "non-number {bad} exits 2"
+        );
+    }
+    // Out-of-range integers reach the Daemon and exit 1 on its INVALID_PARAMS refusal.
+    let daemon_dir = tempfile::tempdir().unwrap();
+    let daemon_sock = daemon_dir.path().join("real.sock");
+    let _daemon = common::serve(daemon_dir.path(), &daemon_sock);
+    let live = on(&daemon_sock);
+    for out_of_range in ["0", "1441", "-3"] {
+        let refused = live
+            .rup(&["agent", "wake", "3", "--within", out_of_range])
+            .await;
+        assert_eq!(
+            code(&refused),
+            1,
+            "out-of-range {out_of_range} exits 1: {}",
+            err(&refused)
+        );
+        assert!(
+            err(&refused).contains("INVALID_PARAMS"),
+            "{out_of_range}: {}",
+            err(&refused)
+        );
+    }
+}
+
+#[tokio::test]
 async fn a2693a_cli_and_mcp_forward_the_resume_mode() {
     for mode in ["normal", "yolo"] {
         let dir = tempfile::tempdir().unwrap();
