@@ -109,8 +109,7 @@ export const copy = {
   toyRetry: (tries: number, total: string, then: string | null) => `${tries} ${tries === 1 ? "try" : "tries"} · gives up after ${total}${then ? `, then ${then}` : ""}`,
   /** @prose */
   toyLimit: (past: number, count: number, of: string, then: string | null) => (past === 0 ? `all ${count} ${of} fit under it` : `${past} of ${count} ${of} go past it${then ? `: ${then}` : ""}`),
-  /** @prose */
-  toyMotion: (ninety: number, done: number, overshoot: number) => `Reaches 90% by ${ninety} ms, ends at ${done} ms${overshoot > 0 ? `, overshoots ${overshoot}%` : ""}`,
+  toyMotion: (ninety: number, done: number, overshoot: number) => `90% there by ${ninety} ms, done at ${done} ms${overshoot > 0 ? ` · overshoots ${overshoot}%` : ""}`,
   toyUse: "Use these",
   /** @prose */
   toyFill: (title: string, parts: string, consequence: string) => `set ${title}: ${parts} (${consequence}): `,

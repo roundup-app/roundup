@@ -16,7 +16,7 @@ Tests (`ty1_`, Vitest, in `apps/desktop/src/pads/ty_toy.test.tsx`): `ty1_a_toy_b
 | --- | --- | --- |
 | `retry` | `attempts`, `wait`, optional `backoff` (`fixed` default, `double`), optional `try` (the time one try takes, default none) | a strip of tries and the waits between them; `<n> tries · gives up after <total>[, then <then>]` |
 | `limit` | `limit`, `samples` (a comma-separated list of numbers), `of` (what they are, in words) | the samples as dots on the slider's scale, red past the limit; `<k> of <n> <of> go past it[: <then>]`, or `all <n> <of> fit under it` when none does |
-| `motion` | `duration` (ms), `easing` of `out`, `todo`, `pop` or `linear` (the curves of `tokens.css`) | the curve; a ball that plays it on each release or click; `Reaches 90% by <ms>, ends at <ms>[, overshoots <p>%]` |
+| `motion` | `duration` (ms), `easing` of `out`, `todo`, `pop` or `linear` (the curves of `tokens.css`) | the curve; a ball that plays it on each release or click; `90% there by <ms>, done at <ms>[ · overshoots <p>%]` |
 
 - `retry`: the total is the waits between tries, `n - 1` of them, each `wait` under `fixed` and doubling from `wait` under `double`, plus `try` for each try when given; under a second it reads in ms, from a second in seconds to one decimal. Six tries at 600 ms doubling read `6 tries · gives up after 18.6 s`.
 - `limit`: a sample past the limit is one strictly above it; `<then>` is the block's `then` line, left out when there is none.
