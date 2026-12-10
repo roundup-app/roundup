@@ -9,10 +9,13 @@ import { configDefaults, defineConfig } from "vitest/config";
 import { realDaemon, realDaemonFromEnv } from "./src/testing/realDaemonPlugin.ts";
 import { captureTests } from "./src/testing/captures.ts";
 import { cheapVendorHas } from "./src/testing/vendorHas.ts";
+import { deadClassRules } from "./src/testing/deadClasses.ts";
 import { browserTests } from "./src/testing/browserTests.ts";
 import TimedSequencer from "./src/testing/shardSequencer.ts";
 
 import { buildModules } from "./budgets/build.ts";
+
+const deadClasses = deadClassRules();
 
 const queryTokens = new Map<string, string>();
 
@@ -83,7 +86,7 @@ export default defineConfig({
   optimizeDeps: { exclude: ["@ui-sdk/core"] },
   build: { manifest: true, rolldownOptions: { output: { codeSplitting: { groups: [{ name: "solid", test: /\/node_modules\/(?:solid-js|@solidjs\/web)\// }] } } } },
   // U7610b: the test servers leave off Solid's Chrome Performance panel tracks: they time every effect and memo run with performance.measure, which about doubled the longest block the responsiveness test reads.
-  plugins: [solid({ performanceTracks: process.env["VITEST"] === undefined }), buildModules(),
+  plugins: [deadClasses.vite, solid({ performanceTracks: process.env["VITEST"] === undefined }), buildModules(),
     // A .wasm asset ships gzipped to keep the desktop dist under C9c's cap.
     compression({ include: /\.wasm$/, algorithms: ["gzip"], deleteOriginalAssets: true }), visualizer({ filename: "../../target/release-modules.json", template: "raw-data" }), ...(served ? [realDaemon(served)] : []), {
     name: "roundup-dev-ready",
@@ -119,6 +122,7 @@ export default defineConfig({
     postcss: {
       plugins: [
         cheapVendorHas(),
+        deadClasses.postcss,
         {
           postcssPlugin: "roundup-query-tokens",
           Once(root) {

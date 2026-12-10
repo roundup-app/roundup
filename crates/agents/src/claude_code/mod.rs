@@ -27,6 +27,7 @@ mod printed;
 mod profiles;
 mod rewind;
 pub mod start_settings;
+pub mod submit;
 pub mod toolcall;
 pub use guess::Call as GuessCall;
 pub use links::Call as LinksCall;
@@ -157,6 +158,8 @@ pub struct ClaudeCode {
     spun_at: Option<i64>,
     /// H8790: this Daemon wrote an Esc and no title has followed: the next star is its answer.
     interrupted: bool,
+    /// The last title was a ✳.
+    star_showing: bool,
     /// TS1: between `PreCompact` and `PostCompact` the vendor shows a star with the turn running.
     compacting: bool,
     /// DCL3: work still running after the foreground turn.
@@ -202,6 +205,7 @@ impl ClaudeCode {
             delivered: false,
             spun_at: None,
             interrupted: false,
+            star_showing: false,
             compacting: false,
             background: Box::default(),
             compactions: 0,
@@ -324,6 +328,7 @@ impl ClaudeCode {
         let first = title.chars().next()?;
         let mut esc = false;
         let interrupted = self.interrupted;
+        self.star_showing = first == '✳';
         if first == '✳' {
             self.spinner_at = None;
             esc = std::mem::take(&mut self.interrupted)
@@ -442,6 +447,7 @@ impl ClaudeCode {
             self.background.stopped = false;
             self.turn_started = (self.clock)();
             self.interrupted = false;
+            self.star_showing = false;
             self.final_text = FinalTextKind::Unknown;
             self.asking = None;
             self.unclear = None;
@@ -645,6 +651,7 @@ impl ClaudeCode {
         self.spinner_at = None;
         self.spun_at = None;
         self.interrupted = false;
+        self.star_showing = false;
         self.asking = None;
         self.unclear = None;
         self.settle(Kind::Working, "working".into())
@@ -772,6 +779,11 @@ impl ClaudeCode {
                 self.delivered = false;
                 self.compacting = false;
                 self.interrupted = true;
+                // TS11: an Esc that finds the star already shown brings no later title, so the
+                // next Tick reads it as the idle the star meant.
+                if self.star_showing {
+                    self.star_parked_since = Some((self.clock)() - STAR_HOLD);
+                }
                 None
             }
             Observation::Finished(finished) => {
@@ -945,46 +957,6 @@ pub(super) fn verbatim_bytes(text: &str) -> Vec<u8> {
     bytes.extend_from_slice(text.as_bytes());
     bytes.extend_from_slice(b"\x1b[201~\r");
     bytes
-}
-
-/// How long the `\r` of a Steer waits behind its paste: Claude Code takes an `\r` that arrives
-/// with the end of a paste as part of the paste and leaves the text unsubmitted.
-const SUBMIT_PAUSE: std::time::Duration = std::time::Duration::from_millis(100);
-
-/// Write `bytes` from `steer_bytes` or `verbatim_bytes`: everything up to the final `\r`, a
-/// flush, `SUBMIT_PAUSE`, then the `\r` on its own. The Terminal's input thread runs this whole,
-/// so no other write comes between the two.
-pub fn write_submitted(
-    writer: &mut dyn std::io::Write,
-    bytes: &[u8],
-    accepted: Option<&std::sync::Mutex<bool>>,
-) -> std::io::Result<()> {
-    let paste = bytes.strip_suffix(b"\r").ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "a Steer's bytes end with the submitting carriage return",
-        )
-    })?;
-    writer.write_all(paste)?;
-    writer.flush()?;
-    std::thread::sleep(SUBMIT_PAUSE);
-    // A hook can arrive before the input thread reports completion to its caller.
-    // Only the final write holds this gate, so paste settling never blocks Signals.
-    let poisoned = |_| std::io::Error::other("slash-command write gate poisoned");
-    let mut accepted = accepted
-        .map(|gate| gate.lock().map_err(poisoned))
-        .transpose()?;
-    writer.write_all(b"\r")?;
-    writer.flush()?;
-    if let Some(accepted) = &mut accepted {
-        **accepted = true;
-    }
-    Ok(())
-}
-
-/// The bytes of an Interrupt (H13): one `ESC`, which ends Claude Code's turn.
-pub fn interrupt_bytes() -> Vec<u8> {
-    vec![0x1b]
 }
 
 pub(super) use crate::id::is_uuid;

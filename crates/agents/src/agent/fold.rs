@@ -99,7 +99,10 @@ pub(crate) fn decide(
         // queued writer must publish its own completion instead.
         run.finish_waits();
     }
-    if (facts.session_start || facts.prompt) && run.first().awaiting_launch_receipt() {
+    // AY13: any Signal, or a `working` program report, is the vendor's receipt, in any order.
+    let working_report =
+        matches!(&observation, Observation::Program { status, .. } if status.kind == Kind::Working);
+    if (facts.signal || working_report) && run.first().awaiting_launch_receipt() {
         effects.push(Effect::AckLaunchPrompt);
     }
     let was = run.view().clone();
