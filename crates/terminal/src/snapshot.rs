@@ -38,14 +38,16 @@ impl Terminals {
         id: &str,
         state: &ScreenState,
     ) -> Result<Option<BTreeMap<String, String>>, Error> {
-        // Read before the log: `publish` logs an OSC before its file leaves this list.
-        let unpublished = state.unpublished.locked("terminal picture lock")?.clone();
+        // Locked through the sweep, so a cutter's push, which precedes its file write, waits for it.
+        // Taken before the log: `publish` logs an OSC before its file leaves this list.
+        let unpublished = state.unpublished.locked("terminal picture lock")?;
         let log = state.log.locked("terminal log lock")?;
         let live = pictures::referenced(&log.raw(log.start())?);
         let number = parse_terminal_number(id)?;
         let mut keep: Vec<_> = live.values().cloned().collect();
-        keep.extend(unpublished);
+        keep.extend(unpublished.iter().cloned());
         pictures::sweep(&self.shared.pictures.join(number.to_string()), &keep);
+        drop(unpublished);
         Ok((!live.is_empty()).then(|| {
             live.into_iter()
                 .map(|(id, path)| (id, path.to_string_lossy().into_owned()))

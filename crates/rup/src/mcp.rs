@@ -569,10 +569,10 @@ pub(crate) fn success_text(method: &str, params: &Value, result: Value) -> Strin
         ),
         "project.setWorktrees" => format!(
             "{} Worktrees",
-            if params["on"] == true {
-                "enabled"
-            } else {
-                "disabled"
+            match params["on"].as_bool() {
+                Some(true) => "enabled",
+                Some(false) => "disabled",
+                None => "set the check of",
             }
         ),
         "project.rename" => format!("requested renaming Project to {}", field("name")),

@@ -7,13 +7,13 @@ async fn g1_setting_twice_stores_the_later_value() {
     let f = Fixture::new();
     set_worktrees(&f, true, Some("just check")).await;
 
-    set_worktrees(&f, false, None).await;
+    set_worktrees(&f, false, Some("make test")).await;
 
     assert_eq!(
         project_get(&f).await.worktrees,
         Worktrees {
             on: false,
-            check: None
+            check: Some("make test".into())
         }
     );
 }
