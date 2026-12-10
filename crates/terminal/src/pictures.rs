@@ -286,6 +286,82 @@ fn partial_start(bytes: &[u8]) -> usize {
         .unwrap_or(0)
 }
 
+/// The most picture files one Terminal keeps: 64 MB, oldest first.
+const MAX_STORE: u64 = 64 * 1024 * 1024;
+const OSC_START: &[u8] = b"\x1b]7503;";
+
+/// U5984d: the pictures the retained `log` still references, id to path, in the order the stream put
+/// them: a `delete` of an id (`d=i` or `d=I`) drops it, and one of everything (`d=a` or `d=A`) drops all.
+pub(crate) fn referenced(log: &[u8]) -> std::collections::BTreeMap<String, PathBuf> {
+    let mut live = std::collections::BTreeMap::new();
+    let mut at = 0;
+    while let Some(found) = find(tail(log, at), OSC_START) {
+        let from = at + found + OSC_START.len();
+        let Some(len) = find(tail(log, from), ST) else {
+            break;
+        };
+        at = from + len + ST.len();
+        let body = String::from_utf8_lossy(log.get(from..from + len).unwrap_or_default());
+        let mut fields = body.split(';');
+        let verb = fields.next().unwrap_or_default();
+        let field = |name: &str, fields: &[&str]| {
+            fields
+                .iter()
+                .find_map(|f| f.strip_prefix(name)?.strip_prefix('='))
+                .map(str::to_owned)
+        };
+        let fields: Vec<&str> = fields.collect();
+        match verb {
+            "picture" => {
+                if let (Some(id), Some(path)) = (field("i", &fields), field("path", &fields)) {
+                    live.insert(id, PathBuf::from(path));
+                }
+            }
+            "delete" => match field("d", &fields).as_deref() {
+                Some("a" | "A") | None if field("i", &fields).is_none() => live.clear(),
+                Some("i" | "I") | None => {
+                    if let Some(id) = field("i", &fields) {
+                        live.remove(&id);
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    live
+}
+
+/// Removes the files in `dir` that `keep` does not name, then the oldest of what is left while the
+/// folder holds more than 64 MB.
+pub(crate) fn sweep(dir: &std::path::Path, keep: &[PathBuf]) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !keep.contains(&path) {
+            let _ = std::fs::remove_file(&path);
+        } else if let Ok(meta) = entry.metadata() {
+            files.push((
+                meta.modified().unwrap_or(std::time::UNIX_EPOCH),
+                meta.len(),
+                path,
+            ));
+        }
+    }
+    files.sort();
+    let mut total: u64 = files.iter().map(|(_, len, _)| len).sum();
+    for (_, len, path) in files {
+        if total <= MAX_STORE {
+            break;
+        }
+        total -= len;
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -427,5 +503,24 @@ mod tests {
             let out = cutter.feed(format!("a\x1b_G{apc};\x1b\\b").as_bytes());
             assert_eq!(out, format!("a\x1b]7503;delete;{osc}\x1b\\b").as_bytes());
         }
+    }
+
+    #[test]
+    fn u5984e_a_delete_drops_the_frame_and_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, new) = (dir.path().join("old.png"), dir.path().join("new.png"));
+        for path in [&old, &new] {
+            std::fs::write(path, b"png").unwrap();
+        }
+        let log = format!(
+            "\x1b]7503;picture;i=1;p=0;path={};a=T;C=1\x1b\\\x1b]7503;delete;d=I;i=1\x1b\\\x1b]7503;picture;i=2;p=0;path={};a=T\x1b\\",
+            old.display(),
+            new.display()
+        );
+        let live = referenced(log.as_bytes());
+        assert_eq!(live.len(), 1);
+        assert_eq!(live.get("2"), Some(&new));
+        sweep(dir.path(), &[new.clone()]);
+        assert!(!old.exists() && new.exists());
     }
 }

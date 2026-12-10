@@ -198,6 +198,9 @@ pub struct Snapshot {
     #[specta(type = specta_typescript::Number)]
     pub after: u64,
     pub data: String,
+    /// U5984d: the pictures the Terminal's log still references, picture id to the file's absolute path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pictures: Option<std::collections::BTreeMap<String, String>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
