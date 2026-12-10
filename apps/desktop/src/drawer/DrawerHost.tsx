@@ -31,6 +31,7 @@ export const DrawerExpandContext = createContext<((host: HTMLElement | undefined
 const focusCloseWhenPainted = (host: HTMLElement | undefined, isOpen: () => boolean) => {
   let pending = true;
   let watch: MutationObserver | undefined;
+  const permission = captureFocus();
   const filled = () => [...(host?.children ?? [])].some(child => !child.matches(".drawer-controls"));
 
   const afterFrame = (run: () => void) => requestAnimationFrame(() => setTimeout(run));
@@ -38,7 +39,7 @@ const focusCloseWhenPainted = (host: HTMLElement | undefined, isOpen: () => bool
   const take = () => {
     pending = false;
 
-    if (typeof document !== "undefined" && isOpen() && !host?.contains(document.activeElement)) captureFocus()(() => host?.querySelector<HTMLElement>(".close")?.focus({ preventScroll: true }));
+    if (typeof document !== "undefined" && isOpen() && !host?.contains(document.activeElement)) permission(() => host?.querySelector<HTMLElement>(".close")?.focus({ preventScroll: true }));
   };
 
   afterFrame(() => {
