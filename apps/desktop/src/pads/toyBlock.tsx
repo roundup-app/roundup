@@ -128,7 +128,7 @@ export const readToy = (text: string): Toy | { error: string } => {
 
 const millis = (control: Control) => (control.unit === "s" ? Number(control.value) * 1000 : Number(control.value));
 
-const duration = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
+const duration = (ms: number) => (ms < 1000 ? copy.toyMillis(Math.round(ms)) : copy.toySeconds((ms / 1000).toFixed(1)));
 
 const curveOf = (name: string) => {
   const points = Object.entries(CURVES).find(([key]) => key === name)?.[1];
@@ -242,7 +242,9 @@ export const mountToy = (onUse: (agent: string | null, fill: string) => void): V
   const path = createMemo(() => {
     const curve = motion().at;
 
-    return Array.from({ length: 41 }, (_, step) => `${step === 0 ? "M" : "L"}${(step / 40) * 100} ${(1 - curve(step / 40)) * 60}`).join(" ");
+    const points = Array.from({ length: 41 }, (_, step) => `${(step / 40) * 100} ${(1 - curve(step / 40)) * 60}`);
+
+    return ["M", ...points].join("");
   });
 
   const dispose = render(() => (
