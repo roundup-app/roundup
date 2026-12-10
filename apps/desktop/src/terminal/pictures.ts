@@ -31,6 +31,10 @@ const advance = (terminal: Terminal, cols: number, rows: number) => {
 
 const ELEMENT_CAP = 512;
 
+const BUSY_FRAMES = 3;
+
+const STREAM_MS = 100;
+
 const sizeElement = (image: HTMLImageElement, slice: Slice) => {
   const { part } = slice;
 
@@ -203,6 +207,8 @@ export const attachPictures = (terminal: Terminal) => {
   let directs: Direct[] = [];
   let sequence = 0;
   let frame: number | null = null;
+  let busy = 0;
+  let written = false;
   const elements = new Map<string, HTMLImageElement>();
   const cellSize = cellSizer(terminal);
   const shown = new Map<string, { decoration: IDecoration; marker: IMarker; cover: IDecoration | undefined }>();
@@ -286,6 +292,8 @@ export const attachPictures = (terminal: Terminal) => {
 
   const reconcile = () => {
     frame = null;
+    busy = written ? busy + 1 : 0;
+    written = false;
 
     const slices = new Map(wanted().map(slice => [slice.key, slice]));
 
@@ -298,8 +306,11 @@ export const attachPictures = (terminal: Terminal) => {
     for (const [element, image] of elements) if (!inView.has(element)) unload(element, image);
   };
 
+  /** A replay writes in every frame: after BUSY_FRAMES of them in a row the viewport is reconciled once per STREAM_MS, since pictures that scroll past within it would be drawn and released unseen. */
   const schedule = () => {
-    frame ??= requestAnimationFrame(reconcile);
+    if (frame !== null) return;
+
+    frame = busy > BUSY_FRAMES ? window.setTimeout(reconcile, STREAM_MS) : requestAnimationFrame(reconcile);
   };
 
   const forget = (keep: (direct: Direct) => boolean) => {
@@ -380,7 +391,7 @@ export const attachPictures = (terminal: Terminal) => {
     return true;
   });
 
-  const listeners = [terminal.onWriteParsed(schedule), terminal.onScroll(schedule), terminal.onResize(schedule)];
+  const listeners = [terminal.onWriteParsed(() => { written = true; schedule(); }), terminal.onScroll(schedule), terminal.onResize(schedule)];
 
   return {
     /** U5984d: a snapshot lists the pictures its screen still references: the screen's placeholder cells find them again. */
@@ -390,7 +401,10 @@ export const attachPictures = (terminal: Terminal) => {
       schedule();
     },
     dispose: () => {
-      if (frame !== null) cancelAnimationFrame(frame);
+      if (frame !== null) {
+        cancelAnimationFrame(frame);
+        clearTimeout(frame);
+      }
 
       frame = null;
       handler.dispose();
