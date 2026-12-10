@@ -5,6 +5,8 @@
 //! The OSC is `ESC ] 7503 ; picture ; i=<id> ; p=<placement> ; path=<path> ; <keys> ESC \`, and a
 //! delete is `ESC ] 7503 ; delete ; <keys> ESC \`. The keys kept are those that place a picture.
 
+use crate::Arc;
+use crate::error::Locked as _;
 use base64::Engine as _;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -462,7 +464,7 @@ mod tests {
         let src = tempfile::tempdir().unwrap();
         let png = src.path().join("a.png");
         std::fs::write(&png, b"\x89PNG\r\n\x1a\nbody").unwrap();
-        let mut cutter = Cutter::new(store.path().to_path_buf(), true);
+        let mut cutter = Cutter::new(store.path().to_path_buf(), true, Default::default());
 
         let kept = transmit(&mut cutter, 'f', &png);
         assert!(
@@ -499,7 +501,7 @@ mod tests {
         std::fs::write(&text, b"not a png").unwrap();
         assert_eq!(transmit(&mut cutter, 'f', &text), "", "not an image");
         std::fs::write(&png, b"\x89PNG\r\n\x1a\nbody").unwrap();
-        let mut remote = Cutter::new(store.path().to_path_buf(), false);
+        let mut remote = Cutter::new(store.path().to_path_buf(), false, Default::default());
         assert_eq!(
             transmit(&mut remote, 't', &png),
             "",
