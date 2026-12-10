@@ -306,6 +306,8 @@ mod tests {
             refs: vec![],
             priority: None,
             pr: None,
+            metric: None,
+            kill_on: None,
         }
     }
 

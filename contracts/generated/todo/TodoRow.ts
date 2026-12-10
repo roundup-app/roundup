@@ -25,4 +25,8 @@ export type TodoRow = {
 	priority: todo$Priority.Priority | null,
 	/**  T7708a: the number of the pull request in the Project's repository that completes this Todo when it merges; `None` when unlinked. */
 	pr: number | null,
+	/**  T9432a: one line of at most 200 characters saying how the bet is measured; unset shows nothing. */
+	metric?: string,
+	/**  T9432a: the calendar date `YYYY-MM-DD` on which the owner wakes to keep, change or kill the bet; unset shows nothing. */
+	kill_on?: string,
 };

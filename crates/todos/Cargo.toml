@@ -15,6 +15,7 @@ thiserror.workspace = true
 
 provenance = { path = "../provenance" }
 rusqlite.workspace = true
+time = "0.3.55"
 
 [dev-dependencies]
 rusqlite = { workspace = true, features = ["trace"] }

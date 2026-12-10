@@ -10,6 +10,8 @@ impl Todos {
     /// The creator is the calling Actor; a `creator` field sent in the params is ignored.
     pub(super) async fn create(&self, ctx: &Ctx, p: CreateParams) -> Result<Todo, Error> {
         require_pr(p.pr)?;
+        require_metric(p.metric.as_deref())?;
+        require_kill_on(p.kill_on.as_deref())?;
         let owner = p
             .owner
             .map(contracts::common::Owner::into_actor)
@@ -23,6 +25,8 @@ impl Todos {
             owner.as_ref(),
             p.priority,
             p.pr,
+            p.metric.as_deref(),
+            p.kill_on.as_deref(),
             ctx.touches.sequence()?,
         )?;
         ctx.touch(Verb::Wrote, &item(todo.id))?;
@@ -31,17 +35,29 @@ impl Todos {
     }
 
     pub(super) async fn update(&self, ctx: &Ctx, p: UpdateParams) -> Result<Todo, Error> {
-        if p.title.is_none() && p.body.is_none() && p.priority.is_none() && p.pr.is_none() {
+        if p.title.is_none()
+            && p.body.is_none()
+            && p.priority.is_none()
+            && p.pr.is_none()
+            && p.metric.is_none()
+            && p.kill_on.is_none()
+        {
             return Err(Error::InvalidParams(
-                "update needs a title, a body, a priority or a pr".into(),
+                "update needs a title, a body, a priority, a pr, a metric or a kill_on".into(),
             ));
         }
         require_pr(p.pr.flatten())?;
+        require_metric(p.metric.as_ref().and_then(|m| m.as_deref()))?;
+        require_kill_on(p.kill_on.as_ref().and_then(|d| d.as_deref()))?;
         let store = self.store()?;
         if p.title.is_none() && p.body.is_none() {
             let todo = store.get(p.id)?;
             if p.priority.is_none_or(|value| value == todo.priority)
                 && p.pr.is_none_or(|value| value == todo.pr)
+                && p.metric.as_ref().is_none_or(|value| *value == todo.metric)
+                && p.kill_on
+                    .as_ref()
+                    .is_none_or(|value| *value == todo.kill_on)
             {
                 store.require_change(p.id, p.expected_change)?;
                 return Ok(todo);
@@ -53,6 +69,8 @@ impl Todos {
             p.body.as_deref(),
             p.priority,
             p.pr,
+            p.metric.as_ref().map(|value| value.as_deref()),
+            p.kill_on.as_ref().map(|value| value.as_deref()),
             p.expected_change,
             ctx.touches.sequence()?,
             &ctx.actor,
@@ -150,6 +168,46 @@ impl Todos {
 fn require_pr(pr: Option<u32>) -> Result<(), Error> {
     if pr == Some(0) {
         return Err(Error::InvalidParams("pr must be at least 1".into()));
+    }
+    Ok(())
+}
+
+/// T9432a: a metric is one non-empty line of at most 200 characters.
+fn require_metric(metric: Option<&str>) -> Result<(), Error> {
+    let Some(metric) = metric else { return Ok(()) };
+    if metric.is_empty() || metric.chars().count() > 200 || metric.contains(['\n', '\r']) {
+        return Err(Error::InvalidParams(
+            "metric must be one line of 1 to 200 characters".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// T9432a: a kill date is a real calendar date written `YYYY-MM-DD`.
+fn require_kill_on(date: Option<&str>) -> Result<(), Error> {
+    let Some(date) = date else { return Ok(()) };
+    let bytes = date.as_bytes();
+    let shaped = bytes.len() == 10
+        && bytes.iter().enumerate().all(|(at, byte)| {
+            if matches!(at, 4 | 7) {
+                *byte == b'-'
+            } else {
+                byte.is_ascii_digit()
+            }
+        });
+    let real = shaped
+        && date[..4].parse::<i32>().is_ok_and(|year| {
+            date[5..7].parse::<u8>().is_ok_and(|month| {
+                date[8..].parse::<u8>().is_ok_and(|day| {
+                    time::Month::try_from(month)
+                        .is_ok_and(|month| time::Date::from_calendar_date(year, month, day).is_ok())
+                })
+            })
+        });
+    if !real {
+        return Err(Error::InvalidParams(
+            "kill_on must be a calendar date written YYYY-MM-DD".into(),
+        ));
     }
     Ok(())
 }

@@ -12,4 +12,8 @@ export type CreateParams = {
 	priority?: todo$Priority.Priority | null,
 	/**  T7708a: a pull request number of the Project's repository, at least 1; omitted or `null` is unlinked. */
 	pr?: number | null,
+	/**  T9432a: one line of at most 200 characters; omitted or `null` is unset. */
+	metric?: string | null,
+	/**  T9432a: a calendar date `YYYY-MM-DD`; omitted or `null` is unset. */
+	kill_on?: string | null,
 };

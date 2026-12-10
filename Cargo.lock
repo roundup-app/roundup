@@ -4507,6 +4507,7 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "cap-std",
+ "chrono",
  "contracts",
  "fd-lock",
  "file-rotate",
@@ -6178,6 +6179,7 @@ dependencies = [
  "storage",
  "tempfile",
  "thiserror 2.0.21",
+ "time",
  "tokio",
 ]
 

@@ -46,6 +46,14 @@ pub struct Todo {
     /// T7708a: the number of the pull request in the Project's repository that completes this Todo when it merges; `None` when unlinked.
     #[serde(default)]
     pub pr: Option<u32>,
+    /// T9432a: one line of at most 200 characters saying how the bet is measured; unset shows nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = String)]
+    pub metric: Option<String>,
+    /// T9432a: the calendar date `YYYY-MM-DD` on which the owner wakes to keep, change or kill the bet; unset shows nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = String)]
+    pub kill_on: Option<String>,
 }
 
 /// A Todo as `todo.list` replies: every field of [`Todo`] but `body`, so a list's size does not grow with the text (RE8934b). Read the body with `todo.get`.
@@ -78,6 +86,14 @@ pub struct TodoRow {
     /// T7708a: the number of the pull request in the Project's repository that completes this Todo when it merges; `None` when unlinked.
     #[serde(default)]
     pub pr: Option<u32>,
+    /// T9432a: one line of at most 200 characters saying how the bet is measured; unset shows nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = String)]
+    pub metric: Option<String>,
+    /// T9432a: the calendar date `YYYY-MM-DD` on which the owner wakes to keep, change or kill the bet; unset shows nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = String)]
+    pub kill_on: Option<String>,
 }
 
 impl From<Todo> for TodoRow {
@@ -97,6 +113,8 @@ impl From<Todo> for TodoRow {
             refs,
             priority,
             pr,
+            metric,
+            kill_on,
         } = todo;
         Self {
             id,
@@ -112,6 +130,8 @@ impl From<Todo> for TodoRow {
             refs,
             priority,
             pr,
+            metric,
+            kill_on,
         }
     }
 }
@@ -141,6 +161,14 @@ pub struct CreateParams {
     #[serde(default)]
     #[specta(optional, type = Option<u32>)]
     pub pr: Option<u32>,
+    /// T9432a: one line of at most 200 characters; omitted or `null` is unset.
+    #[serde(default)]
+    #[specta(optional, type = Option<String>)]
+    pub metric: Option<String>,
+    /// T9432a: a calendar date `YYYY-MM-DD`; omitted or `null` is unset.
+    #[serde(default)]
+    #[specta(optional, type = Option<String>)]
+    pub kill_on: Option<String>,
 }
 
 /// Sets the owner, `None` for Unassigned. `expected_change` is the last captured History Change
@@ -187,6 +215,22 @@ pub struct UpdateParams {
     )]
     #[specta(optional, type = Option<u32>)]
     pub pr: Option<Option<u32>>,
+    /// T9432a: omitted preserves the metric; null clears it; a line of at most 200 characters sets it.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[specta(optional, type = Option<String>)]
+    pub metric: Option<Option<String>>,
+    /// T9432a: omitted preserves the date; null clears it; `YYYY-MM-DD` sets it.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[specta(optional, type = Option<String>)]
+    pub kill_on: Option<Option<String>>,
     #[specta(optional, type = u32)]
     pub expected_change: Option<u32>,
 }
@@ -236,6 +280,14 @@ pub struct Values {
     /// U4698c: unset is no priority.
     #[serde(default)]
     pub priority: Option<Priority>,
+    /// T9432a.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = String)]
+    pub metric: Option<String>,
+    /// T9432a.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = String)]
+    pub kill_on: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]

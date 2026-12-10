@@ -89,6 +89,7 @@ mod storage_tests;
 #[cfg(test)]
 mod u6243_tests;
 
+mod kill;
 mod resume_turn;
 mod rewind;
 mod search;

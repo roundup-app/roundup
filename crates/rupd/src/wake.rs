@@ -72,6 +72,8 @@ pub struct Waker {
     pub gate: Arc<tokio::sync::Mutex<Gate>>,
     pub notify: Arc<tokio::sync::Notify>,
     pub clock_file: Option<PathBuf>,
+    pub todos: Arc<todos::Todos>,
+    pub ctx: Arc<rpc::Ctx>,
 }
 
 pub(crate) fn is_agent(node: &RailNode) -> bool {
@@ -344,6 +346,7 @@ impl Waker {
             return;
         };
         let now = self.messages.now_ms();
+        self.fire_kills(&nodes, now).await;
         let wakes = self.messages.wakes().unwrap_or_default();
         for wake in wakes {
             let id = wake.id;
@@ -357,13 +360,65 @@ impl Waker {
     }
 
     fn earliest_due(&self, deferred: &HashSet<u32>) -> Option<i64> {
-        self.messages
-            .wakes()
+        let wake = self.messages.wakes().ok().and_then(|wakes| {
+            wakes
+                .into_iter()
+                .filter(|wake| !deferred.contains(&wake.id))
+                .filter_map(|wake| wake.due_at)
+                .min()
+        });
+        [wake, self.earliest_kill()].into_iter().flatten().min()
+    }
+
+    /// T9432c: the start of the earliest unfired `kill_on` of an open Todo, on the Daemon's clock.
+    fn earliest_kill(&self) -> Option<i64> {
+        self.todos
+            .unfired_kills()
             .ok()?
-            .into_iter()
-            .filter(|wake| !deferred.contains(&wake.id))
-            .filter_map(|wake| wake.due_at)
+            .iter()
+            .filter_map(|kill| crate::kill::starts_at(&kill.kill_on))
             .min()
+    }
+
+    /// T9432b: each unfired kill date that has begun fires once: a note to an owner that is an
+    /// Agent on the Rail, else an unread comment by the Daemon that Needs you lists.
+    async fn fire_kills(&self, nodes: &[RailNode], now: i64) {
+        let Ok(kills) = self.todos.unfired_kills() else {
+            return;
+        };
+        for kill in kills {
+            if crate::kill::starts_at(&kill.kill_on).is_none_or(|start| start > now) {
+                continue;
+            }
+            let agent = kill
+                .owner
+                .as_ref()
+                .filter(|owner| owner.kind == ActorKind::Agent)
+                .filter(|owner| {
+                    nodes
+                        .iter()
+                        .any(|node| node.id == owner.id && is_agent(node))
+                });
+            let fired = match agent {
+                None => self.todos.fire_kill_for_user(&self.ctx, &kill),
+                Some(owner) => match self.todos.mark_kill_fired(kill.id, &kill.kill_on) {
+                    Ok(true) => self
+                        .reader
+                        .call::<contracts::message::Message>(
+                            "message",
+                            "message.send",
+                            serde_json::json!({"to": owner.id, "kind": "note", "body": kill.body()}),
+                            Actor::daemon(),
+                        )
+                        .await
+                        .map(|_| true),
+                    other => other,
+                },
+            };
+            if let Err(err) = fired {
+                log::warn!("rupd: kill date of todo {} not fired: {}", kill.id, err);
+            }
+        }
     }
 
     async fn set_armed(&self, due: Option<i64>) {
@@ -644,6 +699,8 @@ mod tests {
             gate: Arc::clone(&daemon.wake_gate),
             notify: Arc::clone(&daemon.wake_notify),
             clock_file: None,
+            todos: Arc::clone(&daemon.todos),
+            ctx: Arc::new(daemon.ctx(Actor::daemon())),
         };
         let task = tokio::spawn(waker.clone().run(daemon.bus.subscribe()));
         settle().await;
