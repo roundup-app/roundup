@@ -345,3 +345,15 @@
   inset-inline-end: calc(var(--space-2) + var(--space-4) + var(--space-1));
   max-inline-size: calc(100% - 2 * var(--space-2) - var(--space-4) - var(--space-1));
 }
+
+/* U5984b: a picture's element lies over the placeholder cells it covers and takes no pointer, so selection and links under it still work. */
+.terminal-picture-cells {
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.terminal-picture {
+  position: absolute;
+  max-width: none;
+  object-fit: contain;
+}

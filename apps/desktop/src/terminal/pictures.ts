@@ -1,0 +1,279 @@
+import { convertFileSrc } from "@tauri-apps/api/core";
+import type { IDecoration, IMarker, Terminal } from "@xterm/xterm";
+import { DIACRITICS } from "./pictureDiacritics";
+
+const PLACEHOLDER = String.fromCodePoint(0x10eeee);
+
+type Known = { path: string; cols?: number; rows?: number };
+
+/** A picture's rectangle of cells on one buffer line, and which part of the whole picture it shows. */
+type Slice = { key: string; line: number; x: number; width: number; height: number; path: string; part: { col: number; row: number; cols: number; rows: number } };
+
+type Direct = { seq: number; id: string; place: string; marker: IMarker; x: number; width: number; height: number; path: string };
+
+type Run = { line: number; x: number; width: number; id: string; row: number; col: number };
+
+type Core = { _core: { _bufferService: { buffer: { x: number } }; _inputHandler: { lineFeed(): boolean } } };
+
+/** U5984b: the placeholder runs of buffer lines `from` up to `to`: consecutive cells with one image id (the foreground colour) whose column diacritics count up on one row diacritic. */
+const runsIn = (terminal: Terminal, from: number, to: number): Run[] => {
+  const buffer = terminal.buffer.active;
+  const cell = buffer.getNullCell();
+  const runs: Run[] = [];
+
+  for (let line = from; line < to; line += 1) {
+    const text = buffer.getLine(line);
+
+    if (!text?.translateToString().includes(PLACEHOLDER)) continue;
+
+    let open: Run | null = null;
+    let id = 0;
+
+    for (let x = 0; x < terminal.cols; x += 1) {
+      const current = text.getCell(x, cell);
+      const chars = current?.getChars() ?? "";
+
+      if (!current || !chars.startsWith(PLACEHOLDER)) {
+        open = null;
+        continue;
+      }
+
+      const marks = Array.from(chars).slice(1).map(char => DIACRITICS.get(char.codePointAt(0) ?? 0));
+      const colour = current.isFgRGB() || current.isFgPalette() ? current.getFgColor() : 0;
+
+      id = ((marks[2] ?? 0) * 2 ** 24 + colour) >>> 0;
+
+      const row = marks[0] ?? open?.row ?? 0;
+      const col = marks[1] ?? (open ? open.col + open.width : 0);
+
+      if (open && open.id === String(id) && open.row === row && open.col + open.width === col) {
+        open.width += 1;
+      } else {
+        open = { line, x, width: 1, id: String(id), row, col };
+        runs.push(open);
+      }
+    }
+  }
+
+  return runs;
+};
+
+const fields = (parts: string[]): Map<string, string> => new Map(parts.flatMap((part) => {
+  const at = part.indexOf("=");
+
+  return at > 0 ? [[part.slice(0, at), part.slice(at + 1)] as const] : [];
+}));
+
+/**
+ * U5984b–e: draws the pictures the Daemon's `OSC 7503` names over the cells the program reserved: each run of U+10EEEE placeholder cells, and a direct placement's `c`×`r` cells at the cursor.
+ * An element exists only for a picture in a visible row; a picture whose file fails to load leaves the cells as the program drew them.
+ */
+export const attachPictures = (terminal: Terminal) => {
+  let known = new Map<string, Known>();
+  let directs: Direct[] = [];
+  let sequence = 0;
+  let frame: number | null = null;
+  const shown = new Map<string, { decoration: IDecoration; marker: IMarker }>();
+
+  const extent = (id: string): { cols: number; rows: number } | null => {
+    const entry = known.get(id);
+
+    if (!entry) return null;
+
+    if (entry.cols === undefined || entry.rows === undefined) {
+      const all = runsIn(terminal, 0, terminal.buffer.active.length).filter(run => run.id === id);
+
+      if (all.length === 0) return null;
+
+      entry.cols = Math.max(...all.map(run => run.col + run.width));
+      entry.rows = Math.max(...all.map(run => run.row + 1));
+    }
+
+    return { cols: entry.cols, rows: entry.rows };
+  };
+
+  const wanted = (): Slice[] => {
+    const buffer = terminal.buffer.active;
+    const top = buffer.viewportY;
+    const slices: Slice[] = [];
+
+    if (known.size > 0) {
+      for (const run of runsIn(terminal, top, top + terminal.rows)) {
+        const entry = known.get(run.id);
+        const whole = entry && extent(run.id);
+
+        if (entry && whole) {
+          slices.push({ key: `${run.line}:${run.x}:${run.width}:${run.id}:${run.row}:${run.col}`, line: run.line, x: run.x, width: run.width, height: 1, path: entry.path, part: { col: run.col, row: run.row, ...whole } });
+        }
+      }
+    }
+
+    directs = directs.filter(direct => !direct.marker.isDisposed);
+
+    for (const direct of directs) {
+      if (direct.marker.line + direct.height > top && direct.marker.line < top + terminal.rows) {
+        slices.push({ key: `direct:${direct.seq}`, line: direct.marker.line, x: direct.x, width: direct.width, height: direct.height, path: direct.path, part: { col: 0, row: 0, cols: direct.width, rows: direct.height } });
+      }
+    }
+
+    return slices;
+  };
+
+  const draw = (slice: Slice) => {
+    const buffer = terminal.buffer.active;
+    const marker = terminal.registerMarker(slice.line - (buffer.baseY + buffer.cursorY));
+
+    if (!marker) return;
+
+    const decoration = terminal.registerDecoration({ marker, x: slice.x, width: slice.width, height: slice.height, layer: "top" });
+
+    if (!decoration) {
+      marker.dispose();
+
+      return;
+    }
+
+    decoration.onRender((element) => {
+      if (element.firstChild) return;
+
+      const image = document.createElement("img");
+      const { part } = slice;
+
+      image.alt = "";
+      image.draggable = false;
+      image.className = "terminal-picture";
+      image.style.left = `${-part.col / slice.width * 100}%`;
+      image.style.width = `${part.cols / slice.width * 100}%`;
+      image.style.top = `${-part.row / slice.height * 100}%`;
+      image.style.height = `${part.rows / slice.height * 100}%`;
+      image.style.visibility = "hidden";
+      image.addEventListener("load", () => { image.style.visibility = ""; });
+      image.addEventListener("error", () => image.remove());
+      image.src = convertFileSrc(slice.path);
+      element.classList.add("terminal-picture-cells");
+      element.append(image);
+    });
+    shown.set(slice.key, { decoration, marker });
+  };
+
+  const release = (key: string) => {
+    const entry = shown.get(key);
+
+    entry?.decoration.dispose();
+    entry?.marker.dispose();
+    shown.delete(key);
+  };
+
+  const reconcile = () => {
+    frame = null;
+
+    const slices = new Map(wanted().map(slice => [slice.key, slice]));
+
+    for (const key of [...shown.keys()]) if (!slices.has(key)) release(key);
+
+    for (const [key, slice] of slices) if (!shown.has(key)) draw(slice);
+  };
+
+  const schedule = () => {
+    frame ??= requestAnimationFrame(reconcile);
+  };
+
+  const forget = (keep: (direct: Direct) => boolean) => {
+    for (const direct of directs) if (!keep(direct)) { release(`direct:${direct.seq}`); direct.marker.dispose(); }
+
+    directs = directs.filter(keep);
+  };
+
+  /** The Kitty spec moves the cursor past a placement unless `C=1`: right of its last column, on its last row. */
+  const advance = (cols: number, rows: number) => {
+    // SAFETY: pinned xterm 6.1 keeps the cursor on `_core._bufferService.buffer` and moves a line through `_core._inputHandler.lineFeed`.
+    const core = (terminal as unknown as Core)._core;
+
+    for (let line = 1; line < rows; line += 1) core._inputHandler.lineFeed();
+
+    core._bufferService.buffer.x = Math.min(core._bufferService.buffer.x + cols, terminal.cols - 1);
+  };
+
+  const place = (parts: string[]) => {
+    const keys = fields(parts);
+    const id = keys.get("i") ?? "0";
+    const path = keys.get("path");
+    const cols = Number(keys.get("c"));
+    const rows = Number(keys.get("r"));
+
+    if (path !== undefined) known.set(id, { path, ...(cols > 0 && rows > 0 && keys.get("U") === "1" ? { cols, rows } : {}) });
+
+    const entry = known.get(id);
+    const action = keys.get("a");
+
+    if (!entry || keys.get("U") === "1" || (action !== "T" && action !== "p") || !(cols > 0 && rows > 0)) return schedule();
+
+    const buffer = terminal.buffer.active;
+    const marker = terminal.registerMarker(0);
+    const placement = keys.get("p") ?? "0";
+
+    if (!marker) return;
+
+    forget(direct => direct.id !== id || direct.place !== placement);
+    sequence += 1;
+    directs.push({ seq: sequence, id, place: placement, marker, x: buffer.cursorX, width: cols, height: rows, path: entry.path });
+
+    if (keys.get("C") !== "1") advance(cols, rows);
+
+    schedule();
+  };
+
+  const remove = (parts: string[]) => {
+    const keys = fields(parts);
+    const id = keys.get("i");
+
+    switch (keys.get("d") ?? "a") {
+      case "a":
+      case "A":
+        forget(() => false);
+        known.clear();
+        break;
+      case "i":
+      case "I":
+        if (id === undefined) break;
+
+        forget(direct => direct.id !== id || (keys.has("p") && direct.place !== keys.get("p")));
+
+        if (!keys.has("p")) known.delete(id);
+
+        break;
+      default:
+    }
+
+    schedule();
+  };
+
+  const handler = terminal.parser.registerOscHandler(7503, (data) => {
+    const [verb, ...parts] = data.split(";");
+
+    if (verb === "picture") place(parts);
+    else if (verb === "delete") remove(parts);
+
+    return true;
+  });
+  const listeners = [terminal.onWriteParsed(schedule), terminal.onScroll(schedule), terminal.onResize(schedule)];
+
+  return {
+    /** U5984d: a snapshot lists the pictures its screen still references: the screen's placeholder cells find them again. */
+    setKnown: (pictures: Record<string, string> | null | undefined) => {
+      forget(() => false);
+      known = new Map(Object.entries(pictures ?? {}).map(([id, path]) => [id, { path }]));
+      schedule();
+    },
+    dispose: () => {
+      if (frame !== null) cancelAnimationFrame(frame);
+
+      frame = null;
+      handler.dispose();
+      listeners.forEach(listener => listener.dispose());
+      forget(() => false);
+
+      for (const key of [...shown.keys()]) release(key);
+    },
+  };
+};
