@@ -69,8 +69,8 @@ impl Cutter {
     /// `bytes` with each complete picture APC replaced; the tail of a split one waits for the next call.
     /// The caller has published the last feed's output before it calls again, so its files are logged.
     pub(crate) fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
-        if let Ok(mut held) = self.unwritten.lock() {
-            held.clear();
+        if let Ok(mut pending) = self.unwritten.lock() {
+            pending.clear();
         }
         let mut out = Vec::with_capacity(bytes.len());
         // Where the pending APC's terminator may begin: its last byte could be the terminator's ESC.
@@ -194,8 +194,8 @@ impl Cutter {
             .map(|byte| format!("{byte:02x}"))
             .collect();
         let path = self.dir.join(format!("{digest}.png"));
-        if let Ok(mut held) = self.unwritten.lock() {
-            held.push(path.clone());
+        if let Ok(mut pending) = self.unwritten.lock() {
+            pending.push(path.clone());
         }
         if let Err(err) = store(&path, &png) {
             log::warn!("terminal picture: {err}");
@@ -558,11 +558,11 @@ mod tests {
         let mut cutter = Cutter::new(dir.path().to_path_buf(), true, unwritten.clone());
         let out = cutter.feed(&fixture());
         let path = referenced(&out).into_values().next().unwrap();
-        let held = unwritten.lock().unwrap().clone();
-        assert_eq!(held, vec![path.clone()]);
-        sweep(dir.path(), &held);
+        let pending = unwritten.lock().unwrap().clone();
+        assert_eq!(pending, vec![path.clone()]);
+        sweep(dir.path(), &pending);
         assert!(path.exists(), "written, not yet logged");
-        sweep(dir.path(), &[path.clone()]);
+        sweep(dir.path(), std::slice::from_ref(&path));
         assert!(path.exists(), "logged");
         cutter.feed(b"x");
         assert!(unwritten.lock().unwrap().is_empty());
