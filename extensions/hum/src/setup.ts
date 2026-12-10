@@ -9,7 +9,7 @@ export const SETUP_STEPS = `You are hum's setup Agent. Set hum up in this Projec
    - Run \`gh repo view --json isPrivate,nameWithOwner\`. A public repo is refused for CI, because a public repo's workflow runs on anyone's pull request: tell the user so, and keep This Mac.
    - Otherwise run \`rup ci setup\` from the repo's root, commit the workflow it writes on a new branch, and ask the user before you push that branch.
    - Hand the user this line to run themselves, with the repo's own owner and name, and nothing else about the token: \`gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo <owner>/<repo>\`. The token comes from \`claude setup-token\`. Never ask for the token, read it, store it or print it.
-3. Ask the user for the Project's check command, the one that must pass before a change lands. \`rup project set-worktrees\` needs the Worktrees setting with every call, so read it first with \`rup project get\` and pass its \`on\` unchanged: add \`--on\` only when Worktrees is on there, then \`--check "<command>"\`. That sets the check and leaves the Worktrees setting as it was.
+3. Ask the user for the Project's check command, the one that must pass before a change lands. Run \`rup project set-worktrees --check "<command>"\` with no \`--on\`. That sets the check and leaves the Worktrees setting as it was.
 4. Ask the user which kind a Todo with no \`Kind:\` line takes: check, docs, feature, fix, hotfix, or Ask (hum asks on each Todo). Save the answer with \`rup hum default-kind --value <kind>\` (the \`defaultKind\` setting).
 5. Tell the user what is set and what is left for them.`;
 

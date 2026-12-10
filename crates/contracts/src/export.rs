@@ -235,6 +235,7 @@ pub fn types() -> specta::Types {
         .register::<crate::terminal::Search>()
         .register::<crate::terminal::Screen>()
         .register::<crate::project::Worktrees>()
+        .register::<crate::project::SetWorktrees>()
         .register::<crate::project::Prepared>()
         .register::<crate::project::PrepareParams>()
         .register::<crate::project::Mcp>()
