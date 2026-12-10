@@ -242,7 +242,9 @@ export const mountToy = (onUse: (agent: string | null, fill: string) => void): V
   const path = createMemo(() => {
     const curve = motion().at;
 
-    return Array.from({ length: 41 }, (_, step) => `${step === 0 ? "M" : "L"}${(step / 40) * 100} ${(1 - curve(step / 40)) * 60}`).join(" ");
+    const points = Array.from({ length: 41 }, (_, step) => `${(step / 40) * 100} ${(1 - curve(step / 40)) * 60}`);
+
+    return "M" + points.join(" ");
   });
 
   const dispose = render(() => (
