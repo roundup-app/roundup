@@ -181,6 +181,9 @@ pub struct ClaudeCode {
     commands_asked: bool,
     /// U8030a: the dialog the vendor blocks on, from its opening Signal until its end.
     waiting: Option<Wait>,
+    /// B56: the spawn carries a first prompt no Signal has opened yet, so the session start's
+    /// `idle` is no finish.
+    awaiting_prompt: bool,
 }
 
 impl ClaudeCode {
@@ -215,6 +218,7 @@ impl ClaudeCode {
             commands: Arc::default(),
             commands_asked: false,
             waiting: None,
+            awaiting_prompt: false,
         }
     }
 
@@ -433,6 +437,12 @@ impl ClaudeCode {
         // TS7: a compaction restarts the vendor's session inside the turn; it is no turn's end.
         if event == Some("SessionStart") && payload["source"].as_str() == Some("compact") {
             return None;
+        }
+        if self.awaiting_prompt {
+            if event == Some("SessionStart") {
+                return None;
+            }
+            self.awaiting_prompt = false;
         }
         self.background.hook(payload);
         if let Some(wait) = &self.waiting
@@ -883,6 +893,16 @@ pub(crate) fn starting(
     clock: impl Fn() -> i64 + Send + 'static,
 ) -> (Box<dyn AgentAdapter + Send>, View) {
     let adapter = ClaudeCode::starting(clock);
+    let view = adapter.view();
+    (Box::new(adapter), view)
+}
+
+/// B56: `starting`, for a program whose first prompt is typed after the session starts.
+pub(crate) fn starting_prompted(
+    clock: impl Fn() -> i64 + Send + 'static,
+) -> (Box<dyn AgentAdapter + Send>, View) {
+    let mut adapter = ClaudeCode::starting(clock);
+    adapter.awaiting_prompt = true;
     let view = adapter.view();
     (Box::new(adapter), view)
 }
