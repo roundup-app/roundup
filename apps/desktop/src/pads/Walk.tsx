@@ -9,7 +9,6 @@ import { animate } from "motion";
 import { DrawerExpandContext } from "../drawer/DrawerHost";
 import { Icon } from "../ink/Icon";
 import { appSettings } from "../settings/preferences";
-import { createCut } from "../ink/Tip";
 import { Collapsible } from "../ui/Collapsible";
 import { Tip, type Trigger } from "../ui/Tip";
 import { durationMs, easingOutCurve } from "../ui/reorderMotion";
@@ -41,12 +40,34 @@ const Marks = (props: { marks: readonly Tokens.Generic[] }) => <For each={props.
   return inner();
 }}</For>;
 
-/** A row is a plain button until its title measures cut; only then does a Tip wrap it, so the outline's first render builds no tooltip for a title that fits. The Tip stays once mounted, whatever the width later. */
-const Row = (props: { step: WalkStep; done: boolean; current: boolean; onPick: () => void }) => {
-  const [ref, cut] = createCut();
-  const [tipped, setTipped] = createSignal(false);
+const isCut = (el: HTMLElement) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight;
 
-  createEffect(cut, isCut => { if (isCut) setTipped(true); });
+/** One ResizeObserver for every row title of a walk: a row's title text never changes, so the width alone can cut it, and an observer per row is work the first open does for nothing. */
+const createCuts = () => {
+  const rows = new Map<Element, () => void>();
+  let observer: ResizeObserver | undefined;
+
+  onCleanup(() => observer?.disconnect());
+
+  return (el: HTMLElement, onCut: () => void) => {
+    const check = () => {
+      if (!isCut(el)) return;
+      rows.delete(el);
+      observer?.unobserve(el);
+      onCut();
+    };
+
+    check();
+    observer ??= new ResizeObserver(entries => { for (const entry of entries) rows.get(entry.target)?.(); });
+    rows.set(el, check);
+    observer.observe(el);
+  };
+};
+
+/** A row is a plain button until its title measures cut; only then does a Tip wrap it, so the outline's first render builds no tooltip for a title that fits. The Tip stays once mounted, whatever the width later. */
+const Row = (props: { step: WalkStep; done: boolean; current: boolean; watch: ReturnType<typeof createCuts>; onPick: () => void }) => {
+  const [tipped, setTipped] = createSignal(false);
+  const ref = (el: HTMLElement) => props.watch(el, () => setTipped(true));
 
   const button = (trigger?: Trigger) => (
     <button {...trigger?.()} type="button" data-button="quiet" data-wrap class="walk-item" data-done={props.done ? "" : undefined} aria-current={props.current ? "step" : undefined} onClick={props.onPick}>
@@ -235,9 +256,11 @@ export const Walk = (props: { /** PV1: the Pad's header, drawn in the step's col
     else if (at === "right") next();
   };
 
+  const watchCuts = createCuts();
+
   const outline = () => (
     <div class="walk-steps">
-      <For each={steps}>{(step, at) => <Row step={step} done={at() < index()} current={at() === index()} onPick={() => { go(at()); setListOpen(false); }} />}</For>
+      <For each={steps}>{(step, at) => <Row watch={watchCuts} step={step} done={at() < index()} current={at() === index()} onPick={() => { go(at()); setListOpen(false); }} />}</For>
     </div>
   );
 
