@@ -473,22 +473,23 @@ fn rc8901h_an_event_costs_the_same_at_100x_the_store() {
         let delete = EventData::TodoDeleted(TodoId { id: 99_001 });
         let began = thread_cpu_nanos();
         rt.block_on(async {
-            for _ in 0..200 {
+            for _ in 0..100 {
                 f.fold_digest(fold, seen, settle, &create).await;
                 f.fold_digest(fold, seen, settle, &delete).await;
             }
         });
         thread_cpu_nanos().saturating_sub(began)
     };
-    let mut s_samples = Vec::with_capacity(9);
-    let mut b_samples = Vec::with_capacity(9);
-    for _ in 0..9 {
+    let mut s_samples = Vec::with_capacity(30);
+    let mut b_samples = Vec::with_capacity(30);
+    for _ in 0..30 {
         s_samples.push(run_cpu_batch(&small, &mut s_fold, &s_seen, &s_settle));
         b_samples.push(run_cpu_batch(&big, &mut b_fold, &b_seen, &b_settle));
     }
     s_samples.sort_unstable();
     b_samples.sort_unstable();
-    // The fastest batch: a loaded CI core only adds CPU time, never removes it.
+    // The fastest of many short batches: a loaded CI core only adds CPU time, never removes it, and
+    // a short batch has the better chance of running whole in an undisturbed slice.
     let s_cpu = s_samples[0];
     let b_cpu = b_samples[0];
     assert!(
