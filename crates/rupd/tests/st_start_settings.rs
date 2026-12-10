@@ -1,6 +1,6 @@
 //! ST4: `agent.spawn` takes `settings` only from the user and from an Extension approved for
 //! `agents.settings` (EP7); an Agent's call is forbidden. Every call here is a real process of a
-//! real `rupd` with a fake vendor.
+//! real `rupd` with a fake vendor. SD1's `extraDirs` tests share the harness.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -188,4 +188,96 @@ async fn st4_a_spawn_without_settings_is_decided_as_before() {
         .await
         .unwrap();
     assert_eq!(run.agents().await, 2);
+}
+
+impl Run {
+    fn spawn_with_dirs(&self, dirs: &[&str]) -> Value {
+        json!({"cwd": self.dir, "extraDirs": dirs})
+    }
+
+    /// Every `--add-dir` value of each launch the fake `claude` recorded, in order.
+    async fn added_dirs(&self, launches: usize) -> Vec<Vec<String>> {
+        let log = self._root.path().join("launches");
+        let read = || async {
+            let text = std::fs::read_to_string(&log).map_err(|e| e.to_string())?;
+            let all: Vec<Value> = text
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            if all.len() < launches {
+                return Err("not yet".to_owned());
+            }
+            Ok(all
+                .iter()
+                .map(|launch| {
+                    let argv: Vec<&str> = launch["argv"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect();
+                    argv.windows(2)
+                        .filter(|pair| pair[0] == "--add-dir")
+                        .map(|pair| pair[1].to_owned())
+                        .collect()
+                })
+                .collect())
+        };
+        read.retry(patient()).await.expect("the launch log")
+    }
+}
+
+#[tokio::test]
+async fn sd1_an_agent_spawn_with_extra_dirs_inside_the_bounds_starts_the_child() {
+    let run = Run::start(None).await;
+    let inside = std::env::temp_dir().join("sd1-assets");
+    let inside = inside.to_str().unwrap();
+    run.user
+        .request("agent.spawn", run.spawn_with_dirs(&[inside]))
+        .await
+        .unwrap();
+    assert_eq!(run.added_dirs(1).await, [[inside.to_owned()]]);
+}
+
+#[tokio::test]
+async fn sd1_a_path_outside_the_bounds_or_with_dotdot_is_invalid_and_starts_nothing() {
+    let run = Run::start(None).await;
+    let tmp = std::env::temp_dir();
+    let dotdot = format!("{}/x/../y", tmp.display());
+    for bad in ["/etc", "relative/dir", dotdot.as_str()] {
+        let err = run
+            .user
+            .request("agent.spawn", run.spawn_with_dirs(&[bad]))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains(bad), "{err}");
+    }
+    assert_eq!(run.agents().await, 0);
+}
+
+#[tokio::test]
+async fn sd1_extra_dirs_survive_a_resume() {
+    let run = Run::start(None).await;
+    let inside = std::env::temp_dir().join("sd1-resume");
+    let inside = inside.to_str().unwrap();
+    let node = run
+        .user
+        .request("agent.spawn", run.spawn_with_dirs(&[inside]))
+        .await
+        .unwrap();
+    run.added_dirs(1).await;
+    run.user
+        .request("agent.stop", json!({"id": node["id"]}))
+        .await
+        .unwrap();
+    let resume = || async {
+        run.user
+            .request("agent.resume", json!({"id": node["id"]}))
+            .await
+            .map_err(|e| e.to_string())
+    };
+    resume.retry(patient()).await.expect("the resume");
+    let launches = run.added_dirs(2).await;
+    assert_eq!(launches[1], [inside.to_owned()]);
 }

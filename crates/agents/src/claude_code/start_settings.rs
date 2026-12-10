@@ -8,7 +8,7 @@ use std::path::Path;
 use rpc::{RpcError, code};
 use serde_json::Value;
 
-use super::launch::start_settings_path;
+use super::launch::{extra_dirs_path, start_settings_path};
 use super::launch_files::replace_file;
 use crate::id::AgentId;
 
@@ -102,6 +102,27 @@ impl super::Launcher {
         serde_json::from_slice(&bytes)
             .map(Some)
             .map_err(|_| RpcError::internal(format!("{} is not JSON", path.display())))
+    }
+
+    /// SD1: keep the extra folders with Agent `id` for every launch after.
+    pub fn save_extra_dirs(dir: &Path, id: &str, dirs: &[String]) -> Result<(), RpcError> {
+        let id = AgentId::parse(id).ok_or_else(|| RpcError::internal("not a node id"))?;
+        replace_file(&extra_dirs_path(dir, id), &serde_json::json!(dirs))
+            .map_err(RpcError::internal)
+    }
+
+    /// What `save_extra_dirs` kept: none for an Agent started without any.
+    pub fn load_extra_dirs(dir: &Path, id: &str) -> Result<Vec<String>, RpcError> {
+        let Some(id) = AgentId::parse(id) else {
+            return Ok(Vec::new());
+        };
+        let path = extra_dirs_path(dir, id);
+        match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map_err(|_| RpcError::internal(format!("{} is not JSON", path.display()))),
+            Err(err) if err.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+            Err(err) => Err(RpcError::internal(format!("{}: {err}", path.display()))),
+        }
     }
 }
 

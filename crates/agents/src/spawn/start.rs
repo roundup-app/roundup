@@ -56,6 +56,7 @@ impl Agents {
             ),
             lean: Launcher::load_lean(&self.dir, id)?,
             start_settings: Launcher::load_start_settings(&self.dir, id)?,
+            extra_dirs: Launcher::load_extra_dirs(&self.dir, id)?,
         };
         let started = attempt.to_owned();
         let adopted = node.worktree().map(|worktree| PathBuf::from(worktree.path));
@@ -132,6 +133,7 @@ impl Agents {
         let (attempt_text, resume_id) = (attempt.to_string(), resume.map(str::to_owned));
         let (prompt, machine) = (prompt.map(str::to_owned), node.machine());
         let (model, effort) = (node.model(), node.effort());
+        let extra_dirs = Launcher::load_extra_dirs(&self.dir, id)?;
         let rup = self.launcher.rup().to_owned();
         let resume = resume.is_some();
         let role = match node.kind() {
@@ -154,6 +156,7 @@ impl Agents {
                     machine: machine.as_deref(),
                     permission,
                     role,
+                    extra_dirs: &extra_dirs,
                 });
             }
             if adapter == models::Adapter::Codex {
