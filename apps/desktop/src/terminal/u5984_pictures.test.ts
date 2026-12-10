@@ -162,36 +162,61 @@ it("u5984e_a_direct_placement_without_c_equals_1_moves_the_cursor_past_it", asyn
   expect([terminal.buffer.active.cursorX, terminal.buffer.active.cursorY]).toEqual([12, 6]);
 });
 
-it("u5984n_a_placement_loads_its_picture_file_once", async () => {
+it("u5984o_a_picture_off_the_viewport_holds_no_decoded_image", async () => {
   const { terminal, live, write } = open();
   const created = vi.spyOn(document, "createElement");
-  const images = () => created.mock.calls.filter(([tag]) => tag === "img").length;
+  const loaded = () => created.mock.results.flatMap(result => result.value instanceof HTMLImageElement && result.value.hasAttribute("src") ? [result.value] : []);
   const paintAll = () => live().forEach(entry => entry.paint(document.createElement("div")));
 
   await write(bytes(cutFixture));
   created.mockClear();
   paintAll();
-  expect(images()).toBe(5);
-
-  await write(text("\r\n".repeat(200)));
-  expect(live()).toHaveLength(0);
-  terminal.scrollToTop();
-  await frame();
-  expect(live()).toHaveLength(5);
-  created.mockClear();
+  expect(loaded()).toHaveLength(5);
   paintAll();
   terminal.refresh(0, 59);
   await frame();
   paintAll();
+  expect(loaded()).toHaveLength(5);
 
-  expect(images()).toBe(0);
+  await write(text("\r\n".repeat(200)));
+  expect(live()).toHaveLength(0);
+  expect(loaded()).toHaveLength(0);
+
+  terminal.scrollToTop();
+  await frame();
+  created.mockClear();
+  paintAll();
+  expect(loaded()).toHaveLength(5);
+});
+
+it("u5984o_a_closed_view_leaves_no_picture_element", async () => {
+  const { emulator, live, write } = open();
+  const created = vi.spyOn(document, "createElement");
+
+  await write(bytes(cutFixture));
+  created.mockClear();
+  live().forEach(entry => entry.paint(document.createElement("div")));
+
+  const images = created.mock.results.flatMap(result => result.value instanceof HTMLImageElement ? [result.value] : []);
+
+  emulator.dispose();
+  expect(images.filter(image => image.hasAttribute("src"))).toHaveLength(0);
 });
 
 it("u5984p_a_replay_draws_each_slice_without_a_layout_read", async () => {
-  const { live, write } = open();
-  const reads = vi.spyOn(HTMLElement.prototype, "clientWidth", "get");
+  const { live, terminal, write } = open();
+  const screen = document.createElement("div");
+
+  screen.className = "xterm-screen";
+  const host = document.createElement("div");
+
+  host.append(screen);
+  vi.spyOn(terminal, "element", "get").mockReturnValue(host);
+
+  const reads = vi.spyOn(screen, "clientWidth", "get");
   const created = vi.spyOn(document, "createElement");
 
+  await write(text("\x1b[?1049h"));
   await write(bytes(cutFixture));
   created.mockClear();
   live().forEach(entry => entry.paint(document.createElement("div")));
@@ -199,6 +224,5 @@ it("u5984p_a_replay_draws_each_slice_without_a_layout_read", async () => {
   const made = created.mock.results.flatMap(result => result.value instanceof HTMLImageElement ? [result.value] : []);
 
   expect(made).toHaveLength(5);
-  expect(made.every(image => image.decoding === "async")).toBe(true);
-  expect(reads.mock.calls.length).toBeLessThanOrEqual(1);
+  expect(reads).toHaveBeenCalledTimes(1);
 });

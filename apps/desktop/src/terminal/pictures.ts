@@ -268,6 +268,15 @@ export const attachPictures = (terminal: Terminal) => {
     shown.set(slice.key, { decoration, marker, cover });
   };
 
+  /** U5984o: an element off the viewport keeps no `src`, so its decoded bitmap goes; the slice's path stays and a later draw loads it again. */
+  const unload = (element: string) => {
+    const image = elements.get(element);
+
+    image?.removeAttribute("src");
+    image?.remove();
+    elements.delete(element);
+  };
+
   const release = (key: string) => {
     const entry = shown.get(key);
 
@@ -282,16 +291,13 @@ export const attachPictures = (terminal: Terminal) => {
 
     const slices = new Map(wanted().map(slice => [slice.key, slice]));
 
-    for (const element of [...elements.keys()]) {
-      const [head, seq] = element.split(":");
-      const live = head === "direct" ? directs.some(direct => String(direct.seq) === seq) : known.has(head ?? "");
-
-      if (!live) elements.delete(element);
-    }
-
     for (const key of [...shown.keys()]) if (!slices.has(key)) release(key);
 
     for (const [key, slice] of slices) if (!shown.has(key)) draw(slice);
+
+    const inView = new Set([...slices.values()].map(slice => slice.element));
+
+    for (const element of [...elements.keys()]) if (!inView.has(element)) unload(element);
   };
 
   const schedule = () => {
@@ -394,6 +400,8 @@ export const attachPictures = (terminal: Terminal) => {
       forget(() => false);
 
       for (const key of [...shown.keys()]) release(key);
+
+      for (const element of [...elements.keys()]) unload(element);
     },
   };
 };
