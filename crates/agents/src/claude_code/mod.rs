@@ -36,7 +36,7 @@ pub use placement::Call as PlacementCall;
 pub use stop::Call as StopCall;
 pub mod plugins;
 mod skills;
-mod starting;
+pub(crate) mod starting;
 mod status_label;
 mod stop;
 mod vendor_list;
