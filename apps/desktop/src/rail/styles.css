@@ -43,8 +43,7 @@
 
 /* U357: a depth is an --indent column, not padding, so the indent is a Token step times the depth and no spacing value of its own (D2). */
 .rail-row,
-.rail-fold,
-.rail-leaf {
+.rail-fold {
   --elbow-y: calc(var(--space-6) / 2);
 }
 
@@ -158,8 +157,7 @@
 }
 
 /* U403: the right side never gives way: an Ink count open, up to five Glyphs and the Agent count folded. */
-.rail-row .ink-count,
-.rail-row .folded-agents {
+.rail-row .ink-count {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -241,7 +239,7 @@
   user-select: none;
 }
 
-.rail-tree :is(input, textarea, [role="alert"], .rail-menu) {
+.rail-tree :is(input, textarea, [role="alert"]) {
   -webkit-user-select: text;
   user-select: text;
 }
@@ -251,63 +249,11 @@
   filter: grayscale(1);
 }
 
-.rail-menu {
-  position: fixed;
-  z-index: var(--layer-menu);
-  display: flex;
-  flex-direction: column;
-  min-width: var(--rail-menu-min-width);
-  max-width: var(--rail-menu-max-width);
-  padding: var(--space-1);
-  font-family: var(--font-ui);
-  font-size: var(--text-body);
-  color: var(--text);
-  background: var(--ground);
-  border: var(--hairline-width) solid var(--hairline);
-  border-radius: var(--radius-row);
-}
-
-.rail-menu button {
-  min-height: calc(var(--space-5) + var(--space-1));
-  --button-inline: var(--space-2);
-  --button-radius: var(--radius-row);
-}
-
 /* U2694: the dialog replaces the floating menu; its opaque surface keeps the standard panel shadow. */
 
 /* U367: kept Agents' reasons remain readable when the confirm is narrow. */
 
 /* U405: Pads and Todos hang as leaves on the Agent's trunk, one step under its Glyph; a Todo's Glyph sits on its first line. */
-.rail-leaf {
-  position: relative;
-  display: grid;
-  grid-template-columns: var(--indent) minmax(0, 1fr);
-}
-
-.rail-leaf :is(.shelf-row, .rail-pad) {
-  grid-column: 2;
-}
-
-.rail-leaf[data-leaf="todo"] {
-  --elbow-y: calc(var(--space-1) + var(--space-5) / 2);
-}
-
-.rail-leaf .rail-pad {
-  width: fit-content;
-  max-width: 100%;
-  box-sizing: border-box;
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  min-width: 0;
-  min-height: var(--space-6);
-  margin-right: 0;
-  font-size: var(--text-row);
-  font-weight: 400;
-  --button-inline: 0;
-  --button-lead: 0;
-  cursor: pointer;
-}
 
 /* U405: a Pad leaf's name is --grey, set on the name so the button kind keeps its own colour rules. */
 .rail-pad span {
@@ -315,11 +261,11 @@
 }
 
 /* Resting counts align with the 16 px marks inside the edge-aligned 24 px targets. */
-.line :is(.ink-count, .folded-agents) {
+.line :is(.ink-count) {
   margin-right: var(--space-1);
 }
 
-.rail-pads-control :is(.ink-count, .folded-agents) {
+.rail-pads-control :is(.ink-count) {
   margin-right: 0;
 }
 
@@ -353,61 +299,9 @@
   min-height: var(--space-6);
 }
 
-.rail-leaf .shelf-row {
-  min-height: var(--space-6);
-  box-sizing: border-box;
-}
-
 /* U448: a Rail Todo is one line; its Drawer holds the body and Home. Blockers and actions stay available. */
-.rail-leaf[data-leaf="todo"] .shelf-text {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-}
 
 /* U461a: a rejected toggle keeps its message below the Rail Todo's controls. */
-.rail-leaf .shelf-text:has(  [role="alert"]) {
-  flex-wrap: wrap;
-}
-
-.rail-leaf [role="alert"] {
-  flex-basis: 100%;
-  order: 1;
-}
-
-.rail-leaf .row-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  flex: 1;
-  min-width: 0;
-}
-
-.rail-leaf .todo-row-button {
-  min-width: 0;
-  width: 100%;
-}
-
-.rail-leaf .shelf-title {
-  display: block;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: var(--text-row);
-}
-
-.rail-leaf .shelf-meta {
-  flex: none;
-  order: -1;
-}
-
-.rail-leaf [data-todo-home] {
-  display: none;
-}
-
-.rail-leaf [data-group-toggle] {
-  flex: none;
-}
 
 /* U397's 163 px stress surface gives the row its whole width; U466's supported resize widths retain the row inset.
    U6228i: the container is the box the rows draw in, so a peek (the body at --rail-peek-width over a 56 px strip) measures its own width. */
@@ -440,8 +334,7 @@
 }
 
 /* Each content row owns its inset independently of the shared wash. */
-.rail-fold,
-.rail-leaf {
+.rail-fold {
   box-sizing: border-box;
   padding-left: 0;
   padding-right: var(--rail-edge, var(--space-4));
@@ -459,8 +352,7 @@
 /* U397: the 163 px stress surface reserves the whole width for row controls. */
 @container rail (width < env(--query-rail-compact)) {
  .rail-tree .rail-row,
- .rail-fold,
- .rail-leaf {
+ .rail-fold {
     padding-left: 0;
     padding-right: 0;
   }
@@ -468,14 +360,6 @@
 }
 
 /* U520: the tree's name is for a screen reader; the section head speaks to the eye. */
-.rail-label {
-  position: absolute;
-  width: var(--hairline-width);
-  height: var(--hairline-width);
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
 
 /* U2556c: reserve actions so hover and selection never move Worktree state. */
 .worktree-chip {
@@ -526,8 +410,6 @@
   pointer-events: none;
 }
 
-.rail-leaf[role="treeitem"] { cursor: pointer; }
-
 .rail,
 .rail-row {
   position: relative;
@@ -568,19 +450,8 @@
 .rail-row[data-multiple="true"]:not(:hover, :focus-within) :is(.rail-chevron, .row-secondary) { opacity: 0; pointer-events: none; }
 .rail-row .row-state { flex: none; }
 
-.rail-leaf[data-leaf="todo"] { padding-inline-start: 0; grid-template-columns: var(--indent) minmax(0, 1fr); }
-.rail-leaf[data-leaf="todo"] .shelf-row {
-  padding-inline-start: 0;
-  padding-inline-end: 0;
-  grid-template-columns: var(--space-4) minmax(0, 1fr);
-  column-gap: var(--space-2);
-}
-.rail-leaf[data-leaf="todo"] .shelf-glyph { margin-inline-start: 0; }
-.rail-leaf[data-leaf="todo"] .shelf-text { padding-inline-start: 0; }
-
 .rail-row,
-.rail-fold,
-.rail-leaf { --tree-mid: var(--elbow-y); }
+.rail-fold { --tree-mid: var(--elbow-y); }
 
 .mode-prompt-field [data-slot="textarea"] {
   overscroll-behavior: contain;
