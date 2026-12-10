@@ -122,10 +122,20 @@ export const createIntake = (host: IntakeHost) => {
 
 				if (answer === undefined) continue;
 
+				const { open, applied } = link;
+
 				link.applied = answer.id;
 				delete link.open;
 				await keep();
-				await host.answer(link.todo, answer.body);
+
+				try {
+					await host.answer(link.todo, answer.body);
+				} catch (error) {
+					link.applied = applied;
+					link.open = open;
+					await keep();
+					console.error("hum intake:", error);
+				}
 			}
 		},
 

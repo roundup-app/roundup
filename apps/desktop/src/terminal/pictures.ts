@@ -57,6 +57,7 @@ const pictureElement = (slice: Slice, cache: Map<string, HTMLImageElement>): HTM
 
   image.alt = "";
   image.draggable = false;
+  image.decoding = "async";
   image.className = "terminal-picture";
   sizeElement(image, slice);
   image.style.visibility = "hidden";
@@ -73,21 +74,35 @@ const pictureElement = (slice: Slice, cache: Map<string, HTMLImageElement>): HTM
  * xterm hides a decoration while the alternate buffer is active and stops placing it, and a fullscreen program such as Claude Code draws there.
  * `showInAlternate` shows the cells in the alternate buffer's viewport at the size xterm would give them; the normal buffer stays xterm's.
  */
-const showInAlternate = (terminal: Terminal, element: HTMLElement, marker: IMarker, cells: { x: number; width: number; height: number }) => {
+const showInAlternate = (terminal: Terminal, element: HTMLElement, marker: IMarker, cells: { x: number; width: number; height: number }, cellSize: () => { width: number; height: number }) => {
   const buffer = terminal.buffer.active;
   const line = marker.line - buffer.viewportY;
 
   if (buffer.type !== "alternate" || marker.isDisposed || line < 0 || line >= terminal.rows) return;
 
-  const screen = terminal.element?.querySelector<HTMLElement>(".xterm-screen");
-  const cellWidth = (screen?.clientWidth ?? 0) / terminal.cols;
-  const cellHeight = (screen?.clientHeight ?? 0) / terminal.rows;
+  const { width: cellWidth, height: cellHeight } = cellSize();
 
   element.style.display = "block";
   element.style.left = `${cells.x * cellWidth}px`;
   element.style.top = `${line * cellHeight}px`;
   element.style.width = `${Math.round(cells.width * cellWidth)}px`;
   element.style.height = `${cells.height * cellHeight}px`;
+};
+
+/** One layout read of the screen's size serves every slice drawn in the same task. */
+const cellSizer = (terminal: Terminal) => {
+  let measured: { width: number; height: number } | null = null;
+
+  return () => {
+    if (!measured) {
+      const screen = terminal.element?.querySelector<HTMLElement>(".xterm-screen");
+
+      measured = { width: (screen?.clientWidth ?? 0) / terminal.cols, height: (screen?.clientHeight ?? 0) / terminal.rows };
+      queueMicrotask(() => { measured = null; });
+    }
+
+    return measured;
+  };
 };
 
 type Mark = { id: string; row: number | undefined; col: number | undefined };
@@ -189,6 +204,7 @@ export const attachPictures = (terminal: Terminal) => {
   let sequence = 0;
   let frame: number | null = null;
   const elements = new Map<string, HTMLImageElement>();
+  const cellSize = cellSizer(terminal);
   const shown = new Map<string, { decoration: IDecoration; marker: IMarker; cover: IDecoration | undefined }>();
 
   const wanted = (): Slice[] => {
@@ -235,7 +251,7 @@ export const attachPictures = (terminal: Terminal) => {
     }
 
     decoration.onRender((element) => {
-      showInAlternate(terminal, element, marker, slice);
+      showInAlternate(terminal, element, marker, slice, cellSize);
 
       if (element.firstChild) return;
 
@@ -247,7 +263,7 @@ export const attachPictures = (terminal: Terminal) => {
 
     cover?.onRender((element) => {
       element.classList.add("terminal-picture-spill");
-      showInAlternate(terminal, element, marker, { x: slice.x + slice.width, width: slice.spill ?? 0, height: slice.height });
+      showInAlternate(terminal, element, marker, { x: slice.x + slice.width, width: slice.spill ?? 0, height: slice.height }, cellSize);
     });
     shown.set(slice.key, { decoration, marker, cover });
   };

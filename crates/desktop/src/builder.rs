@@ -104,7 +104,15 @@ pub(crate) fn build_with_feedback<R: Runtime>(
                         "App data folder unavailable".to_owned()
                     })
                 })
-                .and_then(|dir| state.use_data_dir(dir));
+                .and_then(|dir| {
+                    // U5984q: a Dev Fork or `ROUNDUP_DATA_DIR` keeps the Daemon's pictures outside `$APPDATA`.
+                    let pictures = data_dir.as_deref().unwrap_or(&dir).join("projects");
+                    if let Err(error) = app.asset_protocol_scope().allow_directory(&pictures, true)
+                    {
+                        diagnostics::failure("allow picture folders", &error);
+                    }
+                    state.use_data_dir(dir)
+                });
             if let Err(error) = initialized {
                 let message = diagnostics::report("refuse Project preferences", &error.message);
                 feedback(app.handle(), message, Some(1));
