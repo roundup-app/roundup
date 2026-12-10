@@ -45,7 +45,8 @@ impl Todos {
             && p.handling.is_none()
         {
             return Err(Error::InvalidParams(
-                "update needs a title, a body, a priority, a handling, a pr, a metric or a kill_on".into(),
+                "update needs a title, a body, a priority, a handling, a pr, a metric or a kill_on"
+                    .into(),
             ));
         }
         require_pr(p.pr.flatten())?;
