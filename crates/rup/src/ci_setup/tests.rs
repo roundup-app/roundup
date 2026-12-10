@@ -253,3 +253,13 @@ fn hu99_env_values_are_quoted_yaml_strings() {
     assert_eq!(env["EQ"], "k=v");
     assert!(written(&dir).contains("TOKEN: \"${{ secrets.X }}\""));
 }
+
+#[test]
+fn hu99_an_env_value_holding_a_marker_stays_literal() {
+    let dir = repo(Some(&two_plugins()));
+    let options = opts(&["--env", "X=@PLUGINS@", "--env", "Y=@SECRET@"]);
+    setup(dir.path(), &options, A).unwrap();
+    let env = signing_env(&parsed(&written(&dir)), "dispatch");
+    assert_eq!(env["X"], "@PLUGINS@");
+    assert_eq!(env["Y"], "@SECRET@");
+}
