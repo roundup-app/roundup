@@ -81,6 +81,17 @@ async fn hd8493b_each_pass_adds_one_to_its_count() {
     );
     tokio::time::advance(Duration::from_secs(31)).await;
     settle().await;
+    assert_eq!(
+        calls("push_once"),
+        before[0],
+        "RC8901h: no 30 s digest rebuild runs when nothing changed"
+    );
+    // Drive `push_once` with one event; `tell_changes` already ran on its 30 s period.
+    daemon.bus.emit(
+        Actor::daemon(),
+        contracts::EventData::TodoDeleted(contracts::todo::TodoId { id: 999_999 }),
+    );
+    settle().await;
     for (name, was) in passes[..2].iter().zip(&before) {
         // A digest pass asks the Rail pass to read again (U6243a), so the Rail pass runs once more.
         let ran = calls(name) - was;

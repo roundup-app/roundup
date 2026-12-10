@@ -81,10 +81,8 @@ impl Run {
     async fn settle(&self) {
         let reader = self.daemon.reader();
         let messages = self.daemon.sender.get().unwrap().clone();
-        let world = reader.world().await.unwrap();
-        let waiting = messages.waiting_counts_unquiet().await.unwrap_or_default();
-        let deferred = messages.deferred_digests().await.unwrap_or_default();
-        settle(&reader, &messages, &self.store, &world, &waiting, &deferred).await;
+        let state = reader.load_state().await.unwrap();
+        settle_all(&reader, &messages, &self.store, &state).await;
     }
 
     async fn notes(&self, marker: &str) -> Vec<Value> {

@@ -79,6 +79,8 @@ struct Terminal {
     /// The viewer's `display.cell` (width, height in pixels), as herdr-core 0.1.21 answers `14 t`
     /// and `16 t` from it; without one it answers Ghostty's 10 x 20.
     cell: (u64, u64),
+    /// The Ghostty version XTVERSION answers with: the program's `TERM_PROGRAM_VERSION`, else the core's own.
+    ghostty: String,
     master: Mutex<Box<dyn MasterPty + Send>>,
     /// Input waits in a queue a thread of its own drains, so a program that reads nothing parks
     /// that thread and never the core.
@@ -271,6 +273,11 @@ impl Core {
             labels: params.get("labels").cloned().unwrap_or_else(|| json!({})),
             live: Mutex::default(),
             cell: cell_of(params),
+            ghostty: params
+                .pointer("/env/TERM_PROGRAM_VERSION")
+                .and_then(Value::as_str)
+                .unwrap_or("1.3.2-dev")
+                .to_owned(),
             master: Mutex::new(pair.master),
             input: Mutex::new(input),
         });
@@ -562,6 +569,9 @@ fn answer_pixel_queries(t: &Terminal, chunk: &[u8]) {
         .get_size()
         .map_or((0, 0), |s| (u64::from(s.cols), u64::from(s.rows)));
     let text = String::from_utf8_lossy(chunk);
+    if text.contains("\x1b[>q") {
+        let _ = lock(&t.input).send(format!("\x1bP>|ghostty {}\x1b\\", t.ghostty).into_bytes());
+    }
     for query in text.matches("\x1b[14t").chain(text.matches("\x1b[16t")) {
         let reply = match query {
             "\x1b[14t" => format!("\x1b[4;{};{}t", rows * h, cols * w),

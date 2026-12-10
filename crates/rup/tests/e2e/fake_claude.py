@@ -15,6 +15,9 @@ file. What it does comes from the environment, so one script serves every scenar
   FAKE_CLAUDE_HOLD_PROMPT  a file path (B40): a `[wake]` note taken from the inbox is logged, then its turn waits until the file
                            exists, as a Daemon that is killed meanwhile never gets the transcript receipt; the Door's own start
                            Message, which reaches the inbox or the Terminal by how soon the Channel is found, is never held
+  FAKE_CLAUDE_HOLD_FIRST_TURN
+                           a file path (B56): a prompt starting `held:`, typed or taken from the inbox, is not taken until the file exists, so the
+                           Agent idles after SessionStart with its first turn not begun
   FAKE_CLAUDE_CHILD_PROCESS / FAKE_CLAUDE_DOOR_PROCESS
                            JSON argv (H21): started as a child of this process, with the environment of the `--settings`
                            file added, by a run whose settings do not / do allow `mcp__roundup__agent_spawn` (a Door); a process below `claude`
@@ -191,7 +194,11 @@ def play_prompts():
     sys.stdout.flush()
     turns = threading.Lock()
 
+    first_gate = os.environ.get("FAKE_CLAUDE_HOLD_FIRST_TURN")
+
     def turn(prompt, inbox=False):
+        while first_gate and prompt.startswith("held:") and not os.path.exists(first_gate):
+            time.sleep(0.02)
         with turns:
             play_turn(prompt, inbox)
 

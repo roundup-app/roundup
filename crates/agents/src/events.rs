@@ -467,9 +467,28 @@ impl Shared {
         if let Observation::Signal(payload) = &observation {
             self.announce_tool_call(agent_facts, actor, id, run.cwd(), payload);
         }
+        let before_compactions = run.view().compactions;
+        let before_quiet = if run.ended() {
+            None
+        } else {
+            run.view().quiet_since
+        };
         let now = (self.clock)();
         for effect in fold::decide(run, id, observation, &facts, now, first_prompt) {
             self.perform(rail.as_deref_mut(), run, agent_facts, id, actor, effect)?;
+        }
+        if run.view().compactions != before_compactions {
+            self.rail_view
+                .compactions_rev
+                .fetch_add(1, std::sync::atomic::Ordering::Release);
+        }
+        let after_quiet = if run.ended() {
+            None
+        } else {
+            run.view().quiet_since
+        };
+        if after_quiet != before_quiet {
+            self.rail_view.set_quiet(id, after_quiet);
         }
         let prompt = run.release_prompt();
         Ok((prompt, run.view().next_due))
@@ -915,78 +934,6 @@ impl Agents {
             attempt: run.attempt().to_string(),
             turn: run.view().turn.as_deref()?.to_owned(),
         })
-    }
-
-    /// DCL5: the live Agents whose turn has shown no activity for `limit_ms` and has no tool call
-    /// or background work running, on each Adapter's own clock.
-    pub fn stalled(&self, limit_ms: i64) -> std::collections::HashSet<String> {
-        self.shared
-            .runs()
-            .iter()
-            .filter_map(|(id, agent)| match &agent.slot {
-                Slot::Running(run)
-                    if !run.ended()
-                        && run
-                            .view()
-                            .quiet_since
-                            .is_some_and(|at| (self.shared.clock)() - at >= limit_ms) =>
-                {
-                    Some(id.to_string())
-                }
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// DCL5: live Rail id to how many compactions its Adapter saw finish.
-    pub fn compactions(&self) -> HashMap<String, u64> {
-        self.shared
-            .runs()
-            .iter()
-            .filter_map(|(id, agent)| match &agent.slot {
-                Slot::Running(run) if !run.ended() && run.view().compactions > 0 => {
-                    Some((id.to_string(), run.view().compactions))
-                }
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// U7946b: Rail id to the cause its first prompt was not delivered, while it was not.
-    pub fn undelivered_prompts(&self) -> HashMap<String, String> {
-        self.shared
-            .rail()
-            .undelivered_prompts()
-            .unwrap_or_default()
-            .into_iter()
-            .collect()
-    }
-
-    /// A5482c: live Rail id to (Attempt/turn identity, turn start/end in Unix milliseconds, final text).
-    /// The Adapter supplies the text; this reads no Terminal and parses no vendor records.
-    pub fn completed_text(&self) -> HashMap<String, (String, i64, i64, String)> {
-        self.shared
-            .runs()
-            .iter()
-            .filter_map(|(id, agent)| {
-                let Slot::Running(run) = &agent.slot else {
-                    return None;
-                };
-                if run.ended() {
-                    return None;
-                }
-                let (turn, started, ended, text) = run.view().completed.as_deref()?;
-                Some((
-                    id.to_string(),
-                    (
-                        format!("{}:{turn}", run.attempt()),
-                        *started,
-                        *ended,
-                        text.clone(),
-                    ),
-                ))
-            })
-            .collect()
     }
 }
 #[cfg(test)]

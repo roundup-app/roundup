@@ -1,6 +1,4 @@
 //! Todo creation, edits and blocker transitions.
-use std::collections::BTreeSet;
-
 use contracts::todo::{CreateParams, SetBlockersParams, Todo, TodoId, UpdateParams};
 use contracts::{EventData, Verb};
 use rpc::Ctx;
@@ -66,11 +64,16 @@ impl Todos {
 
     pub(super) async fn complete(&self, ctx: &Ctx, p: TodoId) -> Result<Todo, Error> {
         let store = self.store()?;
-        let was_blocked = store.blocked_ids()?;
+        let was_open = !store.get(p.id)?.done;
+        let candidates = if was_open {
+            store.dependents_of(p.id)?
+        } else {
+            Vec::new()
+        };
         let todo = store.set_done(p.id, true, ctx.touches.sequence()?, &ctx.actor)?;
         ctx.touch(Verb::Wrote, &item(p.id))?;
         ctx.emit(EventData::TodoUpdated(todo.clone().into()));
-        self.emit_unblocked(ctx, &store, &was_blocked)?;
+        self.emit_unblocked(ctx, &store, &candidates)?;
         Ok(todo)
     }
 
@@ -91,12 +94,12 @@ impl Todos {
         {
             return Ok(None);
         }
-        let was_blocked = store.blocked_ids()?;
+        let candidates = store.dependents_of(id)?;
         let todo =
             store.set_done_by_merge(id, pr, merged_at, ctx.touches.sequence()?, &ctx.actor)?;
         ctx.touch(Verb::Wrote, &item(id))?;
         ctx.emit(EventData::TodoUpdated(todo.clone().into()));
-        self.emit_unblocked(ctx, &store, &was_blocked)?;
+        self.emit_unblocked(ctx, &store, &candidates)?;
         Ok(Some(todo))
     }
 
@@ -118,10 +121,10 @@ impl Todos {
         p: SetBlockersParams,
     ) -> Result<Todo, Error> {
         let store = self.store()?;
-        let was_blocked = store.blocked_ids()?;
-        store.get(p.id)?;
+        let current = store.get(p.id)?;
+        let was_blocked = current.blocked;
         store.require_all(&p.blockers)?;
-        if cycle::creates_cycle(&store.edges()?, p.id, &p.blockers) {
+        if cycle::creates_cycle_with(p.id, &p.blockers, |id| store.blockers_of(id))? {
             return Err(Error::Conflict(format!(
                 "blockers {:?} would make todo {} block itself",
                 p.blockers, p.id
@@ -136,7 +139,9 @@ impl Todos {
         )?;
         ctx.touch(Verb::Wrote, &item(p.id))?;
         ctx.emit(EventData::TodoUpdated(todo.clone().into()));
-        self.emit_unblocked(ctx, &store, &was_blocked)?;
+        if was_blocked && !todo.blocked {
+            self.emit_unblocked_ids(ctx, &store, &[p.id])?;
+        }
         Ok(todo)
     }
 }
@@ -150,21 +155,25 @@ fn require_pr(pr: Option<u32>) -> Result<(), Error> {
 }
 
 impl Todos {
-    /// Emit `todo.unblocked` for every Todo that was blocked before and is not now, and tell the
-    /// Extension that holds it (HU68), so it never has to poll.
-    fn emit_unblocked(
-        &self,
-        ctx: &Ctx,
-        store: &Store,
-        before: &BTreeSet<u32>,
-    ) -> Result<(), Error> {
-        let after = store.blocked_ids()?;
-        for id in before.difference(&after) {
-            ctx.emit(EventData::TodoUnblocked(TodoId { id: *id }));
-            if let Some(lease) = store.lease(*id)? {
+    /// Emit `todo.unblocked` for each candidate that was blocked before and is no longer blocked,
+    /// and tell the Extension that holds it (HU68), so it never has to poll.
+    fn emit_unblocked(&self, ctx: &Ctx, store: &Store, candidates: &[u32]) -> Result<(), Error> {
+        let mut unblocked = Vec::new();
+        for &id in candidates {
+            if !store.is_blocked(id)? {
+                unblocked.push(id);
+            }
+        }
+        self.emit_unblocked_ids(ctx, store, &unblocked)
+    }
+
+    fn emit_unblocked_ids(&self, ctx: &Ctx, store: &Store, ids: &[u32]) -> Result<(), Error> {
+        for &id in ids {
+            ctx.emit(EventData::TodoUnblocked(TodoId { id }));
+            if let Some(lease) = store.lease(id)? {
                 self.notify(Notice {
                     holder: lease.holder,
-                    todo: *id,
+                    todo: id,
                     hold: lease.hold,
                     event: contracts::extension::TodoEvent::Unblocked,
                     answer: None,

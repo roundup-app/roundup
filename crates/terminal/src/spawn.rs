@@ -474,7 +474,6 @@ pub(crate) fn basename(path: Option<&str>) -> String {
 
 /// U6144b: variables other terminals set that a program reads as that terminal's features.
 pub(super) const OTHER_TERMINALS: &[&str] = &[
-    // Owner decisions 2026-11-06 and 2026-11-28: the Terminal draws no pictures (U5984a).
     "CLAUDE_CODE_FORCE_TERMINAL_IMAGES",
     "TERM_PROGRAM",
     "TERM_PROGRAM_VERSION",

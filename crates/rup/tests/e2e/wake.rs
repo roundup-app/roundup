@@ -701,6 +701,89 @@ async fn b44_a_note_in_flight_at_the_kill_is_written_again_not_made_again() {
     still(&user, &door, "[wake]", 1).await;
 }
 
+async fn kind_of(user: &rpc::Client, id: &str) -> String {
+    let tree = user.request("rail.tree", Value::Null).await.unwrap();
+    let node = tree
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["id"] == id)
+        .unwrap();
+    node["status"]["kind"].as_str().unwrap().to_owned()
+}
+
+/// A child spawned with a prompt whose first turn the fake `claude` holds until the returned
+/// file exists, past the point where its Kind would read `idle` before the prompt.
+async fn held_child(project: &Project, user: &rpc::Client, parent: &str) -> String {
+    let id = user
+        .request(
+            "agent.spawn",
+            json!({"cwd":project.dir.path(), "name":"held", "prompt":"held: go", "parent": parent}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    poll_until("the child past starting", async || {
+        (kind_of(user, &id).await != "starting").then_some(())
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    id
+}
+
+#[tokio::test]
+async fn b56_a_wake_set_right_after_a_spawn_fires_only_after_the_first_turn() {
+    let gate = tempfile::tempdir().unwrap();
+    let release = gate.path().join("release");
+    let log = gate.path().join("prompts.jsonl");
+    let project = start(&[
+        ("FAKE_CLAUDE_PROMPT_LOG", log.to_str().unwrap()),
+        ("FAKE_CLAUDE_HOLD_FIRST_TURN", release.to_str().unwrap()),
+        ("ROUNDUP_CHANNEL_DEADLINE_MS", "100"),
+    ]);
+    let user = project.client().await;
+    let door = start_door(&user).await;
+    let waiter = named(&project, &user, "waiter", None).await;
+    let child = held_child(&project, &user, &door).await;
+    let as_w = client_as(&project, actor(ActorKind::Agent, &waiter)).await;
+    let reply = ask(&as_w, &[&child], false).await.unwrap();
+    assert_eq!(reply["fired"], false, "{reply}");
+    still(&user, &waiter, "[wake]", 0).await;
+    std::fs::write(&release, "").unwrap();
+    assert_eq!(notes(&user, &waiter, "[wake]", 1).await.len(), 1);
+    still(&user, &waiter, "[wake]", 1).await;
+}
+
+#[tokio::test]
+async fn b56_the_pre_prompt_idle_makes_no_digest_push_and_no_idle_kind() {
+    let gate = tempfile::tempdir().unwrap();
+    let release = gate.path().join("release");
+    let log = gate.path().join("prompts.jsonl");
+    let project = start(&[
+        ("FAKE_CLAUDE_PROMPT_LOG", log.to_str().unwrap()),
+        ("FAKE_CLAUDE_HOLD_FIRST_TURN", release.to_str().unwrap()),
+        ("ROUNDUP_CHANNEL_DEADLINE_MS", "100"),
+    ]);
+    let user = project.client().await;
+    let door = start_door(&user).await;
+    let child = held_child(&project, &user, &door).await;
+    assert_ne!(kind_of(&user, &child).await, "idle");
+    assert_ne!(kind_of(&user, &door).await, "starting");
+    assert!(
+        messages(&user, &door, "[digest]")
+            .await
+            .iter()
+            .all(|m| !m["body"].as_str().unwrap().contains("held is idle"))
+    );
+    std::fs::write(&release, "").unwrap();
+    poll_until("the first turn to end", async || {
+        (kind_of(&user, &child).await == "idle").then_some(())
+    })
+    .await;
+}
+
 const MINUTE_MS: i64 = 60_000;
 
 async fn ask_within(who: &rpc::Client, ids: &[&str], within: u32) -> Result<Value, rpc::RpcError> {
@@ -821,4 +904,90 @@ async fn b56c_a_finish_during_the_downtime_fires_as_b42_not_as_a_deadline() {
     assert!(body.starts_with("[wake]\n"), "{body}");
     assert!(!body.contains("deadline"), "{body}");
     still(&user, &s.w, "[wake]", 1).await;
+}
+
+fn null_due_env(clock: &tempfile::NamedTempFile) -> [(&'static str, String); 3] {
+    let path = clock.path().to_str().unwrap().to_owned();
+    [
+        (super::daemon::CORE_PERSIST, String::new()),
+        ("RUPD_MESSAGES_CLOCK", path.clone()),
+        ("RUPD_AGENTS_CLOCK", path),
+    ]
+}
+
+fn stored_dues(project: &Project) -> Vec<Option<i64>> {
+    project_db(project)
+        .prepare("SELECT due_at FROM wakes ORDER BY id")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+#[tokio::test]
+async fn b56d_a_request_saved_without_a_due_time_gets_one_at_the_first_open() {
+    let clock = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(clock.path(), "1000000").unwrap();
+    let owned = null_due_env(&clock);
+    let env: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let mut s = scene(&env).await;
+    s.project.crash();
+    save_request(&s.project, &s.w, &[&s.a], 0);
+    assert_eq!(stored_dues(&s.project), vec![None]);
+    std::fs::write(clock.path(), "2000000").unwrap();
+    s.project.restart(&env);
+    let user = s.project.client().await;
+    let assigned = poll_until("the assigned due time", async || {
+        let dues = stored_dues(&s.project);
+        dues.iter().all(Option::is_some).then_some(dues)
+    })
+    .await;
+    assert_eq!(assigned, vec![Some(2_000_000 + 60 * MINUTE_MS)]);
+    still(&user, &s.w, "[wake]", 0).await;
+}
+
+#[tokio::test]
+async fn b56d_the_deadline_note_fires_for_a_child_stuck_working_after_the_upgrade() {
+    let clock = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(clock.path(), "1000000").unwrap();
+    let owned = null_due_env(&clock);
+    let env: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let mut s = scene(&env).await;
+    s.project.crash();
+    save_request(&s.project, &s.w, &[&s.a], 0);
+    s.project.restart(&env);
+    let user = s.project.client().await;
+    still(&user, &s.w, "[wake]", 0).await;
+    std::fs::write(clock.path(), (1_000_000 + 60 * MINUTE_MS).to_string()).unwrap();
+    let found = notes(&user, &s.w, "[wake] deadline", 1).await;
+    assert_eq!(found.len(), 1);
+    still(&user, &s.w, "[wake]", 1).await;
+}
+
+#[tokio::test]
+async fn b56d_a_reopen_keeps_the_assigned_due_time_and_a_set_one_is_untouched() {
+    let clock = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(clock.path(), "1000000").unwrap();
+    let owned = null_due_env(&clock);
+    let env: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let mut s = scene(&env).await;
+    ask_within(&s.as_w, &[&s.b], 5).await.unwrap();
+    s.project.crash();
+    save_request(&s.project, &s.w, &[&s.a], 0);
+    s.project.restart(&env);
+    let user = s.project.client().await;
+    still(&user, &s.w, "[wake]", 0).await;
+    let assigned = 1_000_000 + 60 * MINUTE_MS;
+    assert_eq!(
+        stored_dues(&s.project),
+        vec![Some(1_000_000 + 5 * MINUTE_MS), Some(assigned)]
+    );
+    s.project.crash();
+    std::fs::write(clock.path(), (1_000_000 + 30 * MINUTE_MS).to_string()).unwrap();
+    s.project.restart(&env);
+    let user = s.project.client().await;
+    notes(&user, &s.w, "[wake] deadline", 1).await;
+    let dues = stored_dues(&s.project);
+    assert_eq!(dues, vec![Some(assigned)]);
 }

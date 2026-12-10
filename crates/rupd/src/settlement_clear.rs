@@ -57,8 +57,8 @@ impl Daemon {
             todos,
             pads,
         } = p;
-        let world = self.reader().world().await?;
-        let nodes = world.nodes();
+        let reader = self.reader();
+        let nodes = reader.rail().await?;
         let door = nodes
             .iter()
             .find(|n| n.id == id && n.kind() == NodeKind::Workstream)
@@ -108,7 +108,7 @@ impl Daemon {
                 .or_else(|| nodes.iter().find(|n| n.name == *wanted))
                 .ok_or_else(|| RpcError::not_found(wanted))?;
             let named = |reason| item(ClearKind::Agent, &node.id, &node.name, reason);
-            if node.kind() != NodeKind::Agent || !belongs(nodes, node, &door.id) {
+            if node.kind() != NodeKind::Agent || !belongs(&nodes, node, &door.id) {
                 refused.push(named(Some(ClearRefusal::NotInWorkstream)));
                 continue;
             }
@@ -126,7 +126,14 @@ impl Daemon {
             }
         }
 
-        let all_todos = world.todos();
+        let all_todos: Vec<contracts::todo::TodoRow> = reader
+            .call(
+                "todo",
+                "todo.list",
+                serde_json::Value::Null,
+                Actor::daemon(),
+            )
+            .await?;
         let open = |t: &&contracts::todo::TodoRow| !t.done;
         let mut clear_todos = Vec::new();
         let mut seen_todos = HashSet::new();
@@ -158,8 +165,13 @@ impl Daemon {
             }
         }
 
-        let settled_at = world
-            .messages()
+        let messages: Vec<contracts::message::Message> = reader
+            .call("message", "message.list", json!({}), Actor::user())
+            .await?;
+        let all_pads: Vec<contracts::pad::PadRow> = reader
+            .call("pad", "pad.list", serde_json::Value::Null, Actor::daemon())
+            .await?;
+        let settled_at = messages
             .iter()
             .filter(|m| m.to == door.id && m.body.starts_with("[settled]"))
             .map(|m| m.at)
@@ -167,8 +179,7 @@ impl Daemon {
         let mut clear_pads = Vec::new();
         let mut seen_pads = HashSet::new();
         for wanted in pads.iter().filter(|w| seen_pads.insert(w.to_string())) {
-            let pad = world
-                .pads()
+            let pad = all_pads
                 .iter()
                 .find(|pad| pad.name == *wanted)
                 .ok_or_else(|| RpcError::not_found(format!("pad {wanted}")))?;
@@ -184,8 +195,7 @@ impl Daemon {
                 })
             }) {
                 Some(ClearRefusal::LinkedByOpenTodo)
-            } else if world
-                .messages()
+            } else if messages
                 .iter()
                 .filter(|m| settled_at.is_none_or(|at| m.at > at))
                 .any(|m| m.body.contains(&link))

@@ -97,7 +97,24 @@ export const copy = {
   pickNoContent: (letter: string) => `Pick: option ${letter} has no content.`,
   pickNoKind: (letter: string) => `Pick: option ${letter} is no Mermaid, Excalidraw, table or code block.`,
   pickBlock: "Options",
-  pickFill: (who: string, letter: string) => `${who}picked ${letter}: `,
+  pickFill: (letter: string) => `picked ${letter}: `,
+  toyBadLine: (line: string) => `Toy: "${line}" is no name: value line, or repeats a name.`,
+  toyBadModel: (model: string) => `Toy: model "${model}" is not retry, limit or motion.`,
+  toyMissing: (name: string) => `Toy: the model needs a "${name}" line.`,
+  toyBadControl: (name: string) => `Toy: "${name}" needs a min..max range or a list of choices.`,
+  toyOutOfRange: (name: string, min: number, max: number) => `Toy: "${name}" is outside ${min}..${max}.`,
+  toyNotInList: (name: string, value: string) => `Toy: "${value}" is not among the choices of "${name}".`,
+  toyBadSamples: "Toy: the limit model needs numbers in samples and words in of.",
+  /** @prose */
+  toyRetry: (tries: number, total: string, then: string | null) => `${tries} ${tries === 1 ? "try" : "tries"} · gives up after ${total}${then ? `, then ${then}` : ""}`,
+  /** @prose */
+  toyLimit: (past: number, count: number, of: string, then: string | null) => (past === 0 ? `all ${count} ${of} fit under it` : `${past} of ${count} ${of} go past it${then ? `: ${then}` : ""}`),
+  toyMotion: (ninety: number, done: number, overshoot: number) => `90% there by ${ninety} ms, done at ${done} ms${overshoot > 0 ? ` · overshoots ${overshoot}%` : ""}`,
+  toyMillis: (ms: number) => `${ms} ms`,
+  toySeconds: (seconds: string) => `${seconds} s`,
+  toyUse: "Use these",
+  /** @prose */
+  toyFill: (title: string, parts: string, consequence: string) => `set ${title}: ${parts} (${consequence}): `,
   pickOption: (letter: string, caption: string) => `Option ${letter}: ${caption}`,
   /** @prose */
   statechartLayoutUnknown: "The chart could not be drawn.",

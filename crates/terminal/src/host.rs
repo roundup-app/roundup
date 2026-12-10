@@ -571,10 +571,9 @@ pub(super) async fn run(
     labels: Option<&Value>,
 ) -> Result<Value, Error> {
     check_program(params)?;
-    match conn
-        .call("terminal.run", run_params(shared, params, number, labels))
-        .await
-    {
+    let mut request = run_params(shared, params, number, labels);
+    identity::mark(conn, shared, params.machine.as_deref(), &mut request).await;
+    match conn.call("terminal.run", request).await {
         Ok(ran) => Ok(ran),
         Err(herdr::Error::Rpc(err)) if err.kind == "spawn_failed" => {
             Err(invalid(format!("cannot run the program: {}", err.message)))
@@ -905,6 +904,7 @@ pub(crate) mod tests {
     async fn mc12_local_terminal_starts_through_herdr_core() {
         let dir = tempfile::tempdir().unwrap();
         let terminals = Terminals::open_with(dir.path(), Bus::new(), &["CLAUDECODE"]).unwrap();
+        identity::skip_probe(&terminals.shared, "");
         let (conn, mut seen) = run_core(json!({"state":"live"})).await;
         run(&conn, &terminals.shared, &launch(), 4, None)
             .await
