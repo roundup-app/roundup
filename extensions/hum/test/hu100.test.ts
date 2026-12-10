@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createIntake, type Intake } from "../src/intake.ts";
 
 type Issue = { number: number; title: string; body: string; url: string; author: { login: string; is_bot?: boolean } };
@@ -6,7 +6,7 @@ type Issue = { number: number; title: string; body: string; url: string; author:
 type Comment = { id: number; login: string; body: string };
 
 /** The intake over a `gh` double that records its calls and answers from `issues`, `likes` and `comments`. */
-const setup = (over: { on?: boolean; issues?: Issue[]; likes?: string[]; comments?: Comment[] } = {}) => {
+const setup = (over: { on?: boolean; issues?: Issue[]; likes?: string[]; comments?: Comment[]; answer?: (id: number, text: string) => Promise<void> } = {}) => {
 	const calls: string[][] = [];
 	const filed: { title: string; body: string }[] = [];
 	const answers: { id: number; text: string }[] = [];
@@ -43,7 +43,10 @@ const setup = (over: { on?: boolean; issues?: Issue[]; likes?: string[]; comment
 			load: async () => kept,
 			save: async (state) => void (kept = structuredClone(state)),
 			file: async (todo) => filed.push(todo) + 40,
-			answer: async (id, text) => void answers.push({ id, text }),
+			answer: async (id, text) => {
+				await over.answer?.(id, text);
+				answers.push({ id, text });
+			},
 		});
 
 	return { calls, filed, answers, comments, build };
@@ -188,5 +191,68 @@ describe("HU102", () => {
 		await intake.answered(5, "a");
 
 		expect(calls).toEqual([]);
+	});
+});
+
+describe("HU106", () => {
+	const flaky = () => {
+		let failing = true;
+
+		return async () => {
+			if (failing) {
+				failing = false;
+				throw new Error("rupd is restarting");
+			}
+		};
+	};
+
+	const asked = async (answer: () => Promise<void>, issues = [issue(1)]) => {
+		const made = setup({ issues, answer });
+		const intake = made.build();
+
+		await intake.poll();
+		await intake.asked(41, "Which one?", []);
+		vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+		return { ...made, intake };
+	};
+
+	it("hu106_a_failed_answer_is_retried_on_the_next_poll", async () => {
+		const { comments, answers, intake } = await asked(flaky());
+
+		comments.push({ id: 500, login: "owner", body: "b" });
+		await intake.read();
+
+		expect(answers).toEqual([]);
+
+		await intake.read();
+
+		expect(answers).toEqual([{ id: 41, text: "b" }]);
+	});
+
+	it("hu106_a_taken_answer_is_applied_once", async () => {
+		const { comments, answers, intake, build } = await asked(flaky());
+
+		comments.push({ id: 500, login: "owner", body: "b" });
+		await intake.read();
+		await intake.read();
+		await intake.read();
+		await build().read();
+
+		expect(answers).toHaveLength(1);
+	});
+
+	it("hu106_a_failed_answer_stops_no_other_todo", async () => {
+		const made = setup({ issues: [issue(1), issue(2)], answer: async (id) => (id === 41 ? Promise.reject(new Error("down")) : undefined) });
+		const intake = made.build();
+
+		vi.spyOn(console, "error").mockImplementation(() => undefined);
+		await intake.poll();
+		await intake.asked(41, "One?", []);
+		await intake.asked(42, "Two?", []);
+		made.comments.push({ id: 500, login: "owner", body: "x" });
+		await intake.read();
+
+		expect(made.answers).toEqual([{ id: 42, text: "x" }]);
 	});
 });
