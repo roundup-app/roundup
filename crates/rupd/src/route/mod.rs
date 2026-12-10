@@ -296,6 +296,7 @@ impl Daemon {
         match row.gate {
             Gate::Workstream => self.require_workstream(&params).await?,
             Gate::Owner => self.require_owner(&params).await?,
+            Gate::UserOrAsker => self.require_user_or_asker(&conn.actor, &params)?,
             Gate::Terminal | Gate::ChildRead => {
                 self.guard_terminal_read(&conn.actor, row.gate == Gate::ChildRead, &params)
                     .await?;

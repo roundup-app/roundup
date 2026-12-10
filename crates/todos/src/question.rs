@@ -168,8 +168,13 @@ impl Todos {
 
     /// HU5: the user's `todo.answer`.
     pub(crate) async fn answer(&self, ctx: &Ctx, p: AnswerParams) -> Result<Comment, Error> {
-        if ctx.actor.kind != ActorKind::User && ctx.actor != Actor::daemon() {
-            return Err(Error::Forbidden("only the user answers a question".into()));
+        if ctx.actor.kind != ActorKind::User
+            && ctx.actor != Actor::daemon()
+            && !self.asked_by(p.id, &ctx.actor.id)
+        {
+            return Err(Error::Forbidden(
+                "only the user, or the Extension that asked, answers a question".into(),
+            ));
         }
         let text = match (p.text, p.choice) {
             (Some(text), None) => text,
