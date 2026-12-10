@@ -338,6 +338,11 @@ impl Watchers {
             self.resumes,
         ));
         set.spawn(owner_told::tell_owners(daemon.reader(), self.owners));
+        set.spawn(card_asks::watch(
+            Arc::clone(&daemon.agents) as Arc<dyn card_asks::Asks>,
+            daemon.project.clone(),
+            card_asks::EVERY,
+        ));
         set.spawn(Arc::clone(&daemon.made).watch(self.made));
         if let Some(waker) = daemon.waker() {
             set.spawn(waker.run(self.wakes));

@@ -23,6 +23,7 @@ import { EditableText, useTodoDraftFailure, todoDraftSchema, blockerSchema, sent
 import { doesClearTodoFailure, failureOf } from "../app/failureOf";
 import type { TodosState } from "./state";
 import { holdingPlace } from "../ui/holdPlace";
+import { AfterFirstFrame } from "../ui/AfterFirstFrame";
 
 type DrawerProps = {
   id: number;
@@ -44,7 +45,7 @@ export const TodoDrawer = (props: DrawerProps) => <Show when={props.id} keyed>{i
 
 /** U3787h, U8889c: a delete refused while a restore runs is a polite mark in an element the drawer mounts, repeated on each refused press. */
 const RestorePending = (props: { refusal: string | null; uncertain: boolean; press: number }) =>
-  <div class="todo-delete-feedback"><StateMark live="polite" press={props.press} text={!props.uncertain && props.refusal ? props.refusal : null} /></div>;
+  <div class="todo-delete-feedback"><AfterFirstFrame><StateMark live="polite" press={props.press} text={!props.uncertain && props.refusal ? props.refusal : null} /></AfterFirstFrame></div>;
 
 type Connected = ReturnType<typeof useConnectedProject>;
 
@@ -85,16 +86,6 @@ const blockerDrafts = (base: Todo, original: Pick<Todo, "title" | "body" | "done
 };
 
 /** `navigation` names the header button that had focus when the body was replaced, so the new body returns focus to it. */
-// R9119b: Pr, Refs and Comments mount one frame after the first layout, so the open's first frame holds Header, title and Meta.
-const AfterFirstFrame = (props: { children: JSX.Element }) => {
-  const [later, setLater] = createSignal(false);
-  const frame = requestAnimationFrame(() => setLater(true));
-
-  onCleanup(() => cancelAnimationFrame(frame));
-
-  return <Show when={later()}>{props.children}</Show>;
-};
-
 const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
   const connected = useConnectedProject();
   const { app, drawer, drafts, project, events } = connected, shownOwner = createOwnerShown(connected);

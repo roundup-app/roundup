@@ -75,6 +75,62 @@ describe("rail renaming", () => {
     await Promise.all([first, second]);
     expect(renaming.drawn()).toBe(0);
   });
+
+  it("re9079_a_failed_refresh_clears_the_drawn_rename_entry", async () => {
+    const tree = [agent("a", "idle", "ready", { name: "Old" })];
+    const failure = new Error("refresh failed");
+    const app = { rpc: async () => null };
+    let lifted = 0;
+
+    // SAFETY: the renaming reads only `rpc` from the seam.
+    const renaming = createRenaming({
+      app: app as never,
+      tree: () => tree,
+      draw: () => () => { lifted += 1; },
+      refresh: () => Promise.reject(failure),
+      keepAsked: () => {},
+    });
+
+    await expect(renaming.rename("a", "New")).rejects.toBe(failure);
+    expect(lifted).toBe(1);
+    expect(renaming.drawn()).toBe(0);
+  });
+
+  it("re9079_a_failed_refresh_keeps_a_newer_drawn_rename", async () => {
+    const tree = [agent("a", "idle", "ready", { name: "Old" })];
+    const failure = new Error("refresh failed");
+    const releases: (() => void)[] = [];
+    const app = { rpc: () => new Promise(resolve => { releases.push(() => resolve(null)); }) };
+    let markRefresh!: () => void;
+    const refreshEntered = new Promise<void>(resolve => { markRefresh = resolve; });
+    let rejectFirst!: (error: Error) => void;
+    let refreshes = 0;
+
+    const refresh = () => {
+      if (++refreshes === 1) {
+        markRefresh();
+
+        return new Promise<void>((_, reject) => { rejectFirst = reject; });
+      }
+
+      return Promise.resolve();
+    };
+
+    // SAFETY: the renaming reads only `rpc` from the seam.
+    const renaming = createRenaming({ app: app as never, tree: () => tree, draw: () => () => {}, refresh, keepAsked: () => {} });
+    const first = renaming.rename("a", "First");
+
+    releases.shift()?.();
+    await refreshEntered;
+    const second = renaming.rename("a", "Second");
+
+    rejectFirst(failure);
+    await expect(first).rejects.toBe(failure);
+    expect(renaming.drawn()).toBe(1);
+    releases.shift()?.();
+    await second;
+    expect(renaming.drawn()).toBe(0);
+  });
 });
 
 describe("RowCollection", () => {

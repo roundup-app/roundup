@@ -93,6 +93,8 @@ mod scaling {
 
     /// Passes that stay unguarded, each with why; a pass absent from both lists fails.
     const UNGUARDED: &[&str] = &[
+        // A once-per-10-minutes `gh` read of external Issues and PRs, idle with no open numbered ask; GitHub has no change signal.
+        "card_asks",
         // An external poll of CI runs on a fixed interval; CI has no change signal.
         "ci_tap",
         // An external poll of GitHub, only while a hold is unfinished; GitHub has no change signal here.
