@@ -73,6 +73,15 @@
   content: "";
 }
 
+.toy-control [data-slot="slider-thumb-input"] {
+  cursor: pointer;
+}
+
+.toy-control [data-slot="slider-thumb-input"]:hover {
+  color: var(--accent);
+  background: transparent;
+}
+
 .toy-control [data-slot="slider-thumb"]:hover::after {
   opacity: 0.8;
 }
