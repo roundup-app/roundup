@@ -226,6 +226,7 @@
         ],
         "at": 1,
         "passed": [],
+        "actions": [],
         "tone": "amber",
         "label": "run cap"
       },

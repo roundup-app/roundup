@@ -42,7 +42,7 @@ const addWait = (elements: Panel["elements"], each: Wait): void => {
 	elements[`${id}-head`] = { kind: "decision-head", question: each.text, reason: `#${each.todo} ${each.title}` };
 
 	if (runs !== undefined) {
-		elements[`${id}-track`] = { kind: "step-track", steps: [...each.steps], at: each.at, passed: [], tone: "amber", label: "run cap" };
+		elements[`${id}-track`] = { kind: "step-track", steps: [...each.steps], at: each.at, passed: [], actions: [], tone: "amber", label: "run cap" };
 		elements[`${id}-cap`] = { kind: "fact-row", icon: "gauge", label: "Run cap", glyph: "none", value: "reached", mono: false, note: "Project setting", tone: "amber" };
 		elements[`${id}-runs`] = { kind: "fact-row", icon: "history", label: "Runs", glyph: "none", value: String(runs), mono: false, note: "since your last answer" };
 	}
@@ -58,7 +58,11 @@ export type Row = {
 	readonly title: string;
 	readonly state: "stuck" | "running" | "queued" | "waiting" | "landed";
 	readonly chip: string;
+	readonly track?: Track | undefined;
 };
+
+/** HU105: the states of a Todo's kind in order, where the run is, and the Agent each state started. */
+export type Track = { readonly steps: readonly string[]; readonly at: number; readonly agents: Readonly<Record<string, string>> };
 
 const ORDER: readonly Row["state"][] = ["stuck", "running", "queued", "waiting", "landed"];
 
@@ -76,7 +80,22 @@ export const panelOf = (waits: readonly Wait[], rows: readonly Row[]): Panel => 
 	for (const each of waits) addWait(elements, each);
 
 	for (const row of sorted) {
-		elements[`row-${row.todo}`] = { kind: "row", title: `#${row.todo} ${row.title}`, chip: `row-${row.todo}-chip`, children: [] };
+		const track = row.track;
+
+		elements[`row-${row.todo}`] = { kind: "row", title: `#${row.todo} ${row.title}`, chip: `row-${row.todo}-chip`, children: track === undefined ? [] : [`row-${row.todo}-track`] };
+
+		if (track !== undefined) {
+			const reached = (index: number): string | undefined => (index <= track.at ? track.agents[track.steps[index] ?? ""] : undefined);
+
+			const actions = track.steps.map((_, index) => {
+				const agent = reached(index);
+
+				return agent === undefined ? null : { name: "open", args: {}, open: { agent } };
+			});
+
+			elements[`row-${row.todo}-track`] = { kind: "step-track", steps: [...track.steps], at: track.at, passed: track.steps.flatMap((_, index) => (index < track.at ? [index] : [])), actions, label: "steps" };
+		}
+
 		elements[`row-${row.todo}-chip`] = { kind: "chip", text: row.chip, tone: row.state === "stuck" ? "fault" : row.state === "waiting" ? "waiting" : "neutral" };
 	}
 

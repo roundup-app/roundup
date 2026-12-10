@@ -17,7 +17,7 @@ import type { Glyph } from "@contracts/extension/Glyph";
 import type { Shade } from "@contracts/extension/Shade";
 import { copy } from "./copy";
 
-type Context = { panel: Panel; render: string; dir: string; down: boolean; focused: boolean; spent: boolean; chosen: string | undefined; choose: (id: string) => void; click: (element: string) => Promise<void>; ask: (item: string) => void; answer: (todo: number, choice: string) => void };
+type Context = { panel: Panel; render: string; dir: string; down: boolean; focused: boolean; spent: boolean; chosen: string | undefined; choose: (id: string) => void; click: (element: string) => Promise<void>; ask: (item: string) => void; answer: (todo: number, choice: string) => void; open: (agent: string) => void };
 
 const draw = (id: string, context: Context): JSX.Element => {
   const element = context.panel.elements[id];
@@ -129,12 +129,12 @@ const GlyphMark = (props: { glyph: Glyph }) => {
   }}</Show>;
 };
 
-const drawStepTrack = (element: Of<"step-track">): JSX.Element =>
+const drawStepTrack = (element: Of<"step-track">, _id: string, context: Context): JSX.Element =>
   <div class="panel-steps" data-tone={shadeTone(element.tone)}>
     <ol class="panel-step-list">
-      <For each={element.steps}>{(step, index) => {
-        return <li class="panel-step" data-state={stepState(index(), element.at, element.passed)}>{step}</li>;
-      }}</For>
+      <For each={element.steps}>{(step, index) => <li class="panel-step" data-state={stepState(index(), element.at, element.passed)}>
+        <Show when={element.actions?.[index()]?.open?.agent} fallback={step}>{agent => <button type="button" data-button="quiet" class="panel-step-open" aria-current={index() === element.at ? "step" : undefined} onClick={() => context.open(agent())}>{step}</button>}</Show>
+      </li>}</For>
     </ol>
     <span class="panel-meta">{element.label}</span>
   </div>;
@@ -257,7 +257,7 @@ const defaultOf = (panel: Panel, chosen: string | undefined): string | undefined
 
 /** U8069: the centre of an Extension's Mode: the panel the Daemon last read for it, its waits on one side and the open wait on the other. While the node is down the last panel stays, dimmed, with its controls off. */
 const ExtensionPanel = (props: { id: string; name: string; down: boolean; health: string | null | undefined }) => {
-  const { panels, app } = useConnectedProject();
+  const { panels, app, rail } = useConnectedProject();
   const dir = () => dirOf(props.id);
   const [focused, setFocused] = createSignal(false);
   const [sent, setSent] = createSignal<string>();
@@ -301,11 +301,13 @@ const ExtensionPanel = (props: { id: string; name: string; down: boolean; health
     },
   }]);
 
+  const open = (agent: string) => rail.select(agent, "open");
+
   return <section class="extension-panel" ref={element => { section = element; }} tabindex="0" aria-label={copy.panel(props.name)} data-down={props.down ? "" : undefined} data-focused={focused() ? "" : undefined}
     onFocusIn={() => setFocused(true)} onFocusOut={event => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}>
     <Show when={props.down}><p class="panel-health">{props.health}</p></Show>
     <Show when={drawing()} keyed fallback={<p class="panel-empty">{copy.beforeShow}</p>}>
-      {({ panel, render }) => draw(panel.root, { panel, render, dir: dir(), get down() { return props.down; }, get focused() { return focused(); }, get spent() { return spent(); }, get chosen() { return panels.chosen(dir()); }, choose: id => panels.choose(dir(), id), click: element => click(render, element), ask: item => panels.askOn(props.name, item), answer: (todo, choice) => { void app.rpc("todo.answer", { id: todo, choice }); } })}
+      {({ panel, render }) => draw(panel.root, { panel, render, dir: dir(), get down() { return props.down; }, get focused() { return focused(); }, get spent() { return spent(); }, get chosen() { return panels.chosen(dir()); }, choose: id => panels.choose(dir(), id), click: element => click(render, element), ask: item => panels.askOn(props.name, item), answer: (todo, choice) => { void app.rpc("todo.answer", { id: todo, choice }); }, open })}
     </Show>
   </section>;
 };

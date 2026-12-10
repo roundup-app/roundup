@@ -155,3 +155,4 @@
 .panel-tick[data-outcome="none"] { background: var(--disabled); }
 
 .extension-panel[data-down] :is(.panel-meta, .panel-label, .panel-value, .panel-question, .panel-foot) { color: var(--disabled); }
+.panel-step-list .panel-step-open { color: inherit; font: inherit; font-weight: inherit; min-height: 0; padding: 0; }

@@ -14,7 +14,9 @@ export type Element = { kind: "stack"; children: string[] } | { kind: "heading";
 /**  EPC8068a: one wait of the list; its children are the open wait's detail. */
 { kind: "wait-row"; icon: extension$Icon.Icon; title: string; children: string[]; selected?: boolean | null } | 
 /**  EPC8068a: the steps of a run, where it stands and which passed. */
-{ kind: "step-track"; steps: string[]; at: number; passed: number[]; tone?: extension$Shade.Shade | null; label: string } | 
+{ kind: "step-track"; steps: string[]; at: number; passed: number[]; 
+/**  HU105: what pressing each step does, by step; a step with none is not pressed. */
+actions?: (extension$PanelAction.PanelAction | null)[]; tone?: extension$Shade.Shade | null; label: string } | 
 /**  EPC8068a: the one question of a wait and, optionally, why it is asked. */
 { kind: "decision-head"; question: string; reason?: string | null } | 
 /**  EPC8068a: one fact of a wait. */

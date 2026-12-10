@@ -35,14 +35,13 @@ const nameFor = async (id: number, title: string): Promise<string | undefined> =
 };
 
 describe("HU82", () => {
-	it("hu82_a_step_agents_name_holds_the_todo_number_and_step", async () => {
-		expect(await nameFor(243, "Fix the refresh race")).toBe("#243 Fix the refresh race · reproducing 1");
+	it("hu82_a_step_agents_name_holds_the_todo_number", async () => {
+		expect(await nameFor(243, "Fix the refresh race")).toBe("#243 Fix the refresh race");
 
 		const cut = await nameFor(243, "A very long title that runs well past the width of a Rail row");
 
 		expect(cut).toHaveLength(42);
 		expect(cut?.startsWith("#243 A very long")).toBe(true);
-		expect(cut?.endsWith(" · reproducing 1")).toBe(true);
 	});
 
 	it("hu82_the_prompt_says_hum_commits_the_change", () => {

@@ -319,9 +319,17 @@ pub(super) fn invalid(panel: &Panel) -> Option<String> {
                 steps,
                 at,
                 passed,
+                actions,
                 label,
                 ..
             } if long(label)
+                || actions.len() > steps.len()
+                || actions.iter().flatten().any(|action| {
+                    action.open.is_none()
+                        || action.name != "open"
+                        || action.ask.is_some()
+                        || action.answer.is_some()
+                })
                 || steps.len() > MAX_STEPS as usize
                 || steps.iter().any(|step| step.is_empty() || long(step))
                 || usize::try_from(*at).map_or(true, |at| at >= steps.len())

@@ -40,6 +40,7 @@ type Dollar = {
 	readonly agents: {
 		spawn(p: Partial<StepSpawn> & { prompt: string; cwd: string; engine?: string; visibility?: "shown" }): Promise<{ id: string }>;
 		land(p: { id: string }): Promise<object>;
+		setVisibility?(p: { id: string; visibility: "internal" }): Promise<object>;
 	};
 	readonly store: { get(p: { key: string }): Promise<Saved | Intake | true | null>; set(p: { key: string; value: Saved | Intake | true | null }): Promise<object> };
 	readonly rail: { tree(): Promise<readonly { id: string; kind: string; name: string }[]> };
@@ -280,6 +281,7 @@ export const hostOf = (on: On, $: Dollar, mirror?: Mirror): Host => {
 	},
 	agents: async () => (await $.rail.tree()).filter((node) => node.kind === "agent").map((node) => node.id),
 	started: async (name) => (await $.rail.tree()).findLast((node) => node.kind === "agent" && node.name === name)?.id,
+	hide: async (agent) => void (await $.agents.setVisibility?.({ id: agent, visibility: "internal" })),
 	has: async (agent) => (await $.rail.tree()).some((node) => node.kind === "agent" && node.id === agent),
 	};
 };

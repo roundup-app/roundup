@@ -95,7 +95,6 @@ describe("HU67", () => {
 		await toChecks(agent);
 
 		expect(agent.spawns).toHaveLength(5);
-		expect(agent.spawns[4]?.name).toContain("reviewing");
 
 		const owner = setup("feature", { paths: ["src/billing/a.ts"] });
 		await toChecks(owner);
@@ -127,7 +126,6 @@ describe("HU67", () => {
 		expect(t.calls).toEqual([]);
 		expect(t.spawns).toHaveLength(2);
 		expect(t.spawns[1]?.worktree).toEqual(t.spawns[0]?.worktree);
-		expect(t.spawns[1]?.name).toContain("ideating");
 
 		const prose = setup("docs", { paths: ["README.md"] });
 

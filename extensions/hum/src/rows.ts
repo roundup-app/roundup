@@ -1,4 +1,5 @@
 import type { Row } from "./panel.ts";
+import type { Kind } from "./schema.ts";
 
 /** HU89: the first sentence of a refusal, cut to about twelve words. */
 export const brief = (text: string): string => {
@@ -7,7 +8,13 @@ export const brief = (text: string): string => {
 	return words.length > 12 ? `${words.slice(0, 12).join(" ")}…` : words.join(" ");
 };
 
-type Held = { readonly state: string; readonly held?: "stuck" | "cap" | undefined; readonly why?: string | undefined };
+type Held = {
+	readonly state: string;
+	readonly held?: "stuck" | "cap" | undefined;
+	readonly why?: string | undefined;
+	readonly kind?: Pick<Kind, "machine">;
+	readonly agents?: Readonly<Record<string, string>> | undefined;
+};
 
 /** What hum knows of its Todos, by the place each is in. */
 type Places = {
@@ -30,5 +37,9 @@ export const rowOf = async (id: number, at: Places, todo: (id: number) => Promis
 	const by = blockers.find((blocker) => !at.landed.has(blocker)) ?? blockers[0];
 	const chip = state === "stuck" ? `stuck: ${held?.why ?? `${step} ended, no step started`}` : state === "running" ? step : state === "waiting" ? (by === undefined ? "waits" : `waits on #${by}`) : state;
 
-	return { todo: id, title, state, chip };
+	const steps = run?.kind === undefined ? [] : Object.keys(run.kind.machine.states);
+	const now = steps.indexOf(run?.state ?? "");
+	const track = state === "landed" || now < 0 ? undefined : { steps, at: now, agents: run?.agents ?? {} };
+
+	return { todo: id, title, state, chip, track };
 };
