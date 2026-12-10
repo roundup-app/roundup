@@ -159,7 +159,9 @@ export const attachPictures = (terminal: Terminal) => {
         const whole = entry && extent(run.id);
 
         if (entry && whole) {
-          slices.push({ key: `${run.line}:${run.x}:${run.width}:${run.id}:${run.row}:${run.col}`, line: run.line, x: run.x, width: run.width, height: 1, path: entry.path, spill: spills(terminal, run), part: { col: run.col, row: run.row, ...whole } });
+          const spill = spills(terminal, run);
+
+          slices.push({ key: `${run.line}:${run.x}:${run.width}:${run.id}:${run.row}:${run.col}:${spill}`, line: run.line, x: run.x, width: run.width, height: 1, path: entry.path, spill, part: { col: run.col, row: run.row, ...whole } });
         }
       }
     }
