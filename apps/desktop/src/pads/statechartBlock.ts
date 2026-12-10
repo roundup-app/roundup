@@ -55,6 +55,10 @@ const STEP_MS = 1000;
 
 const CAMERA_MS = 400;
 
+const still = () => window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
+
+const ms = (n: number) => (still() ? 0 : n);
+
 const ZOOM = { min: 0.1, max: 2, aim: 1.25, button: 1.25 };
 
 type LayoutFailure = Error | string | undefined;
@@ -549,9 +553,9 @@ const drawChart = ({ api, chart, lines, view, frame, paint, setCamera }: Stage, 
 
   setCamera({ panZoom, rects, fit, size });
   zoom.append(
-    glyph("+", copy.statechartZoomIn, () => void panZoom.scaleBy(ZOOM.button, { duration: 200 })),
-    glyph("−", copy.statechartZoomOut, () => void panZoom.scaleBy(1 / ZOOM.button, { duration: 200 })),
-    glyph("⤢", copy.statechartFit, () => void panZoom.setViewport(fit, { duration: CAMERA_MS })),
+    glyph("+", copy.statechartZoomIn, () => void panZoom.scaleBy(ZOOM.button, { duration: ms(200) })),
+    glyph("−", copy.statechartZoomOut, () => void panZoom.scaleBy(1 / ZOOM.button, { duration: ms(200) })),
+    glyph("⤢", copy.statechartFit, () => void panZoom.setViewport(fit, { duration: ms(CAMERA_MS) })),
   );
   void panZoom.setViewport(fit, { duration: 0 });
   paint();
@@ -626,10 +630,10 @@ export const mountStatechart = (api: StatechartApi, draw: Controls = wordControl
     if (rects.length === 0) return;
     const { width, height } = camera.size;
 
-    void camera.panZoom.setViewport(api.getViewportForBounds(union(rects), width, height, ZOOM.min, ZOOM.aim, { top: PAD, left: PAD, right: PAD, bottom }), { duration });
+    void camera.panZoom.setViewport(api.getViewportForBounds(union(rects), width, height, ZOOM.min, ZOOM.aim, { top: PAD, left: PAD, right: PAD, bottom }), { duration: ms(duration) });
   };
 
-  const fitAll = (duration = CAMERA_MS) => camera && void camera.panZoom.setViewport(camera.fit, { duration });
+  const fitAll = (duration = CAMERA_MS) => camera && void camera.panZoom.setViewport(camera.fit, { duration: ms(duration) });
 
   const follow = () => {
     if (!replay) return fitAll();
