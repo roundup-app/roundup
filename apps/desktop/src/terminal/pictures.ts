@@ -261,21 +261,25 @@ export const attachPictures = (terminal: Terminal) => {
     shown.delete(key);
   };
 
+  /** A picture off the viewport keeps only its path: dropping `src` frees the decoded bitmap that the cached element would otherwise hold. */
+  const unload = (element: string, image: HTMLImageElement) => {
+    image.removeAttribute("src");
+    image.remove();
+    elements.delete(element);
+  };
+
   const reconcile = () => {
     frame = null;
 
     const slices = new Map(wanted().map(slice => [slice.key, slice]));
 
-    for (const element of [...elements.keys()]) {
-      const [head, seq] = element.split(":");
-      const live = head === "direct" ? directs.some(direct => String(direct.seq) === seq) : known.has(head ?? "");
-
-      if (!live) elements.delete(element);
-    }
-
     for (const key of [...shown.keys()]) if (!slices.has(key)) release(key);
 
     for (const [key, slice] of slices) if (!shown.has(key)) draw(slice);
+
+    const inView = new Set(Array.from(slices.values(), slice => slice.element));
+
+    for (const [element, image] of elements) if (!inView.has(element)) unload(element, image);
   };
 
   const schedule = () => {
@@ -378,6 +382,8 @@ export const attachPictures = (terminal: Terminal) => {
       forget(() => false);
 
       for (const key of [...shown.keys()]) release(key);
+
+      for (const [element, image] of elements) unload(element, image);
     },
   };
 };
