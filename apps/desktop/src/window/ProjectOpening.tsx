@@ -14,6 +14,14 @@ type Confirmation =
   | { kind: "failure"; request: ProjectRequest; message: string; unknown: boolean; dismiss: () => void };
 
 /** One FIFO of request-bound decisions, owned by the App rather than the selected Project. */
+const isTodoRequest = (request: ProjectRequest): request is Extract<ProjectRequest, { method: "project.todoUpdate" | "project.todoAssign" }> =>
+  request.method === "project.todoUpdate" || request.method === "project.todoAssign";
+
+const changeTodo = (calls: Pick<AppSeam, "rpc">, request: Extract<ProjectRequest, { method: "project.todoUpdate" | "project.todoAssign" }>) =>
+  request.method === "project.todoUpdate"
+    ? calls.rpc("todo.update", { id: request.params.id, title: request.params.title, body: request.params.body })
+    : calls.rpc("todo.assign", { id: request.params.id, owner: request.params.owner });
+
 export const createProjectOpening = (projects: ProjectsState, forProject: (path: string) => AppSeam) => {
   const [pending, setPending] = createSignal<Confirmation[]>([]);
 
@@ -139,16 +147,11 @@ export const createProjectOpening = (projects: ProjectsState, forProject: (path:
         return { jsonrpc: "2.0", id, result: { path: opened.path, kind, id: node.id } };
       }
 
-      if (request.method === "project.todoUpdate" || request.method === "project.todoAssign") {
+      if (isTodoRequest(request)) {
         const target = await projects.opened(opened.path);
 
         if (!target || signal.aborted) return lost();
-        const calls = withAppSettings(forProject(target.path), () => false);
-
-        const { id: todo } = request.params;
-        const changed = request.method === "project.todoUpdate"
-          ? await calls.rpc("todo.update", { id: todo, title: request.params.title, body: request.params.body })
-          : await calls.rpc("todo.assign", { id: todo, owner: request.params.owner });
+        const changed = await changeTodo(withAppSettings(forProject(target.path), () => false), request);
 
         if (signal.aborted) return lost();
 

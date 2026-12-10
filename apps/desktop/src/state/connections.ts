@@ -3,7 +3,7 @@ import type { ShelfRequest } from "./projectView";
 import type { RailNode } from "@contracts/agent/RailNode";
 import type { Requested } from "@contracts/project/Requested";
 import { RpcError } from "../app/seam";
-import { isProjectRequest, type App as AppCalls, type ActionReply, type ProjectRequest, type Project } from "../app/seam";
+import { isProjectRequest, type App as AppCalls, type ActionReply, type ActionRequest, type ProjectRequest, type Project } from "../app/seam";
 import { projectKeyOf } from "../projectLink";
 import { applyConfig } from "../settings/configApply";
 import { copy } from "./copy";
