@@ -127,3 +127,11 @@ Policy — rendered observer: isolated headless Chromium, dedicated agent-browse
 | `python3 loop/orders.py check <body-file>` before editing the Issue | exit 0 | command, exit code, invalid field |
 | `just ready`; tests reached by changed implementation files | each exits 0 | command, exit code, failed check/test |
 | `just capture U4688a U4688b` (implementation) | exit 0, complete observations, no newly failing Check | command, exit code, missing/failed observation or Check |
+
+## A refused name says its limit (#9532)
+
+Acceptance for #9532. Amends U6380a's `INVALID_PARAMS` message only; the limit stays 42 characters.
+
+**U9532a A rename that is too long says the limit and its length.** Given a row and a new name of 43 or more characters, when the user renames it, then the call is refused with `INVALID_PARAMS`, the name is unchanged, and the message reads `name is <n> characters; at most 42 are allowed`, `<n>` being the count of the trimmed name, so the Shelf's `Rename failed: <message>` (U3789f) shows both numbers. The same message is given by A28's spawn name, a Mode's name and a rename, from one source (`name::MAX_CHARS`), and a name of exactly 42 characters is still accepted. Policy: 42 stays as U6380a decided, so a long title is cut by the user, never by the Daemon.
+
+Observer: `u9532a_a_refused_name_says_its_limit_and_length` in `crates/agents/tests/scenarios/naming.rs` (42 accepted; 43 and 60 refused with the message above, name unchanged); the Shelf line is U3789f's.
