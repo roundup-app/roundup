@@ -30,10 +30,11 @@ async fn ghostty_version(conn: &herdr::Conn, shared: &Shared, key: &str) -> Opti
     if let Some(known) = shared.ghostty.lock().ok()?.get(key) {
         return known.clone();
     }
+    // A tenth of a second of silence ends the read, since this runs before every first spawn (G2d: 300 ms).
     let argv = [
         "sh".to_owned(),
         "-c".into(),
-        r"stty raw -echo min 0 time 10; printf '\033[>q'; cat".into(),
+        r"stty raw -echo min 0 time 1; printf '\033[>q'; cat".into(),
     ];
     let version = conn
         .exec(&argv, "/", std::time::Duration::from_secs(10))
