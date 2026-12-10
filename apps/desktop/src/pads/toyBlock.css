@@ -35,32 +35,37 @@
   font-variant-numeric: tabular-nums;
 }
 
-.toy-slider {
-  display: flex;
-  align-items: center;
-  height: var(--space-5);
-  cursor: pointer;
-  touch-action: none;
+.toy-control [data-slot="slider"] {
+  gap: 0;
+  min-width: 0;
 }
 
-.toy-rail {
-  position: relative;
-  flex: 1;
+.toy-control [data-slot="slider-control"] {
+  height: var(--space-5);
+  cursor: pointer;
+}
+
+.toy-control [data-slot="slider-track"] {
   height: var(--space-1);
   background: var(--hairline);
   border-radius: var(--radius-control);
 }
 
-.toy-rail [data-part="indicator"] {
+.toy-control [data-slot="slider-indicator"] {
   background: var(--accent);
-  border-radius: inherit;
 }
 
-.toy-rail [data-part="thumb"] {
+.toy-control [data-slot="slider-thumb"] {
   width: var(--space-4);
   height: var(--space-4);
   background: var(--accent);
+  border: 0;
   border-radius: var(--radius-round);
+  cursor: pointer;
+}
+
+.toy-control [data-slot="slider-thumb"]:hover {
+  background: var(--text);
 }
 
 .toy-strip {
@@ -147,13 +152,16 @@
   font-variant-numeric: tabular-nums;
 }
 
-.toy-use {
+.visual-toy .toy-use {
   align-self: flex-start;
-  padding: var(--space-1) var(--space-3);
-  color: var(--text);
-  background: var(--ground);
-  border: var(--hairline-width) solid var(--hairline);
-  border-radius: var(--radius-control);
+  padding: 0;
+  color: var(--grey);
+  background: none;
+  border: 0;
   font-size: var(--text-small);
   cursor: pointer;
+}
+
+.visual-toy .toy-use:is(:hover, :focus-visible) {
+  color: var(--text);
 }

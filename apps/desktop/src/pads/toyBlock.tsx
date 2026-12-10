@@ -242,15 +242,13 @@ export const mountToy = (onUse: (agent: string | null, fill: string) => void): V
   const path = createMemo(() => {
     const curve = motion().at;
 
-    const points = Array.from({ length: 41 }, (_, step) => `${(step / 40) * 100} ${(1 - curve(step / 40)) * 60}`);
-
-    return ["M", ...points].join("");
+    return Array.from({ length: 41 }, (_, step) => `${step === 0 ? "M" : "L"}${(step / 40) * 100} ${(1 - curve(step / 40)) * 60}`).join(" ");
   });
 
   const dispose = render(() => (
     <div class="toy">
       <p class="toy-title">{toy.title}</p>
-      <For each={toy.controls}>{(control) => (
+      <For each={toy.controls.filter((control) => control.slider || control.choices.length > 0)}>{(control) => (
         <div class="toy-control">
           <Show when={control.slider} fallback={
             <SegmentGroup label={control.name} segments={control.choices.map((choice) => ({ value: choice, label: choice }))} value={String(values()[control.name] ?? control.value)} onValueChange={(value) => { setValues({ ...values(), [control.name]: value }); }} />
@@ -268,8 +266,8 @@ export const mountToy = (onUse: (agent: string | null, fill: string) => void): V
                 onValueChange={(value) => { setValues({ ...values(), [control.name]: Number(value) }); }}
                 onValueCommit={() => { play(); }}
               >
-                <SliderControl class="toy-slider">
-                  <SliderTrack class="toy-rail">
+                <SliderControl>
+                  <SliderTrack>
                     <SliderIndicator />
                     <SliderThumb aria-label={control.name} />
                   </SliderTrack>
