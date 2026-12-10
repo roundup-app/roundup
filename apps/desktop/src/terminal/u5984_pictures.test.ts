@@ -183,14 +183,14 @@ it("u5984n_a_placement_loads_its_picture_file_once_while_in_view", async () => {
 
 it("u5984o_a_picture_off_the_viewport_holds_no_decoded_image", async () => {
   const { emulator, terminal, live, write } = open();
-  const held: HTMLElement[] = [];
+  const mounted: HTMLElement[] = [];
 
-  const decoded = () => held.reduce((total, div) => total + div.querySelectorAll("img[src]").length, 0);
+  const decoded = () => mounted.reduce((total, div) => total + div.querySelectorAll("img[src]").length, 0);
 
   const paintAll = () => live().forEach((entry) => {
     const div = document.createElement("div");
 
-    held.push(div);
+    mounted.push(div);
     document.body.append(div);
 
     entry.paint(div);
@@ -206,12 +206,12 @@ it("u5984o_a_picture_off_the_viewport_holds_no_decoded_image", async () => {
 
   terminal.scrollToTop();
   await frame();
-  held.length = 0;
+  mounted.length = 0;
   paintAll();
   expect(decoded()).toBe(5);
 
   emulator.dispose();
   expect(decoded()).toBe(0);
 
-  held.forEach(div => div.remove());
+  mounted.forEach(div => div.remove());
 });
