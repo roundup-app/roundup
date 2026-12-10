@@ -906,5 +906,5 @@ async fn b56d_a_reopen_keeps_the_assigned_due_time_and_a_set_one_is_untouched() 
     let user = s.project.client().await;
     notes(&user, &s.w, "[wake] deadline", 1).await;
     let dues = stored_dues(&s.project);
-    assert_eq!(dues[1], Some(assigned));
+    assert_eq!(dues, vec![Some(assigned)]);
 }
