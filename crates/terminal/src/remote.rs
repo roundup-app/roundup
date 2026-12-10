@@ -308,6 +308,7 @@ mod tests {
     async fn mc14_gap_filled_from_history_without_duplicate_lines() {
         let dir = tempfile::tempdir().unwrap();
         let mut terminals = Terminals::open(dir.path(), Bus::new()).unwrap();
+        crate::identity::skip_probe(&terminals.shared, "box");
         // The ssh is lost after tick 10; the repaint of the second connection holds ticks 8 to 20,
         // the last ten of which came during the outage.
         terminals.remotes = Arc::new(Remotes::with(fake_ssh(vec![
@@ -343,6 +344,7 @@ mod tests {
     async fn mc33_load_counts_live_terminals_and_marks_the_silent_machine() {
         let dir = tempfile::tempdir().unwrap();
         let mut terminals = Terminals::open(dir.path(), Bus::new()).unwrap();
+        crate::identity::skip_probe(&terminals.shared, "up");
         let up = fake_ssh(vec![
             Script {
                 frames: vec![],
@@ -482,6 +484,7 @@ mod tests {
     async fn mc35_machine_loss_raises_no_alert() {
         let dir = tempfile::tempdir().unwrap();
         let mut terminals = Terminals::open(dir.path(), Bus::new()).unwrap();
+        crate::identity::skip_probe(&terminals.shared, "box");
         // The ssh is lost after tick 3 and no connection after it answers.
         terminals.remotes = Arc::new(Remotes::with(fake_ssh(vec![Script {
             frames: vec![ticks(1..=3)],
