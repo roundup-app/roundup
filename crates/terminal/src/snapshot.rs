@@ -38,10 +38,13 @@ impl Terminals {
         id: &str,
         state: &ScreenState,
     ) -> Result<Option<BTreeMap<String, String>>, Error> {
+        // Read before the log: `publish` logs an OSC before its file leaves this list.
+        let unpublished = state.unpublished.locked("terminal picture lock")?.clone();
         let log = state.log.locked("terminal log lock")?;
         let live = pictures::referenced(&log.raw(log.start())?);
         let number = parse_terminal_number(id)?;
-        let keep: Vec<_> = live.values().cloned().collect();
+        let mut keep: Vec<_> = live.values().cloned().collect();
+        keep.extend(unpublished);
         pictures::sweep(&self.shared.pictures.join(number.to_string()), &keep);
         Ok((!live.is_empty()).then(|| {
             live.into_iter()

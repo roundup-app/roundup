@@ -146,7 +146,7 @@ pub(super) async fn feed(
     screen: &Mutex<ScreenState>,
     output: &broadcast::Sender<Chunk>,
 ) -> Result<Option<i32>, Error> {
-    let mut cutter = pictures::Cutter::new(shared.pictures.join(number.to_string()), remote);
+    let mut cutter = pictures::Cutter::open(shared, number, remote, screen)?;
     let mut reader = StreamReader {
         stream,
         closed: None,
