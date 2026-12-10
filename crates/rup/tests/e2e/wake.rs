@@ -855,10 +855,12 @@ async fn b56d_a_request_saved_without_a_due_time_gets_one_at_the_first_open() {
     std::fs::write(clock.path(), "2000000").unwrap();
     s.project.restart(&env);
     let user = s.project.client().await;
-    assert_eq!(
-        stored_dues(&s.project),
-        vec![Some(2_000_000 + 60 * MINUTE_MS)]
-    );
+    let assigned = poll_until("the assigned due time", async || {
+        let dues = stored_dues(&s.project);
+        dues.iter().all(Option::is_some).then_some(dues)
+    })
+    .await;
+    assert_eq!(assigned, vec![Some(2_000_000 + 60 * MINUTE_MS)]);
     still(&user, &s.w, "[wake]", 0).await;
 }
 
@@ -902,7 +904,7 @@ async fn b56d_a_reopen_keeps_the_assigned_due_time_and_a_set_one_is_untouched() 
     std::fs::write(clock.path(), (1_000_000 + 30 * MINUTE_MS).to_string()).unwrap();
     s.project.restart(&env);
     let user = s.project.client().await;
-    still(&user, &s.w, "[wake]", 0).await;
+    notes(&user, &s.w, "[wake] deadline", 1).await;
     let dues = stored_dues(&s.project);
     assert_eq!(dues[1], Some(assigned));
 }
