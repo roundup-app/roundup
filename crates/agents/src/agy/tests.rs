@@ -304,6 +304,7 @@ impl Setup {
             machine: None,
             permission: Permission::Inherit,
             role: Role::Agent,
+            extra_dirs: &[],
         }
     }
 
@@ -322,6 +323,41 @@ impl Setup {
 
 pub(super) fn read(path: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+}
+
+#[test]
+fn sd2_agy_launch_adds_each_dir_to_argv_and_trusted_workspaces() {
+    let setup = Setup::new();
+    let extra = [
+        "/tmp/selective-assets".to_owned(),
+        "/tmp/scratch".to_owned(),
+    ];
+    let request = Request {
+        extra_dirs: &extra,
+        ..setup.request()
+    };
+    let (argv, _) = launch_with(setup.var(), &request).unwrap();
+    let dir = setup.dir();
+    let added: Vec<&str> = argv
+        .windows(2)
+        .filter(|pair| pair[0] == "--add-dir")
+        .map(|pair| pair[1].as_str())
+        .collect();
+    assert_eq!(
+        added,
+        [
+            dir.to_str().unwrap(),
+            "/tmp/selective-assets",
+            "/tmp/scratch"
+        ]
+    );
+    let at = argv.iter().position(|arg| arg == "--settings").unwrap();
+    let settings: Value = serde_json::from_str(&argv[at + 1]).unwrap();
+    assert_eq!(
+        settings["trustedWorkspaces"],
+        json!([setup.cwd, dir, "/tmp/selective-assets", "/tmp/scratch"])
+    );
+    assert!(settings.get("permissions").is_none());
 }
 
 #[test]

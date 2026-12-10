@@ -34,6 +34,12 @@ pub struct LaunchParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = std::collections::BTreeMap<String, specta_typescript::Unknown>)]
     pub settings: Option<serde_json::Value>,
+    /// SD1: absolute folders the child may use besides its own, each under the system temporary
+    /// folder or the caller's worktree. They ride the vendor's `--add-dir` (SD2) and are kept for
+    /// every resume. `rup agent spawn --dir <path>` repeats it.
+    #[serde(default, rename = "extraDirs", skip_serializing_if = "Vec::is_empty")]
+    #[specta(optional, type = Vec<String>)]
+    pub extra_dirs: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]

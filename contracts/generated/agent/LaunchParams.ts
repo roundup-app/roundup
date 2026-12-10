@@ -25,4 +25,10 @@ export type LaunchParams = {
 	 *  `--settings @file` from a file.
 	 */
 	settings?: { [key in string]: unknown },
+	/**
+	 *  SD1: absolute folders the child may use besides its own, each under the system temporary
+	 *  folder or the caller's worktree. They ride the vendor's `--add-dir` (SD2) and are kept for
+	 *  every resume. `rup agent spawn --dir <path>` repeats it.
+	 */
+	extraDirs?: string[],
 };
