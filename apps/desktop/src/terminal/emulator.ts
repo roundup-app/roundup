@@ -15,6 +15,7 @@ import { keepSelection } from "./reflowSelection";
 import type { Printed } from "./links";
 import { terminalThemeFor } from "./theme";
 import { attachPictures } from "./pictures";
+import { refuseDaemonReplies } from "./daemonReplies";
 import { attachTurns } from "./turns";
 import { playLines } from "./playLines";
 import type { PlayLine } from "./playLines";
@@ -526,14 +527,7 @@ export const createXtermEmulators = (
       if (opened && !restoringScroll && terminal.buffer.active.baseY > 0) showScrollbars(element);
     });
 
-    // X17: the Daemon answers a program's colour query and DA1 from the App's scheme, shown or not; a second reply from here would reach the program twice.
-    // U6146: so does XTVERSION, where xterm.js would name itself beside herdr-core's Ghostty.
-    for (const handler of [
-      terminal.parser.registerOscHandler(10, (data) => data === "?"),
-      terminal.parser.registerOscHandler(11, (data) => data === "?"),
-      terminal.parser.registerCsiHandler({ final: "c" }, () => true),
-      terminal.parser.registerCsiHandler({ prefix: ">", final: "q" }, () => true),
-    ]) disposers.push(() => handler.dispose());
+    disposers.push(refuseDaemonReplies(terminal));
 
     // U5984b–e: the Daemon's OSC 7503 names each picture's file; the cells the program reserved show it.
     const pictures = attachPictures(terminal);

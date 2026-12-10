@@ -1,5 +1,5 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import type { IDecoration, IMarker, Terminal } from "@xterm/xterm";
+import type { IBufferCell, IDecoration, IMarker, Terminal } from "@xterm/xterm";
 import { DIACRITICS } from "./pictureDiacritics";
 
 const PLACEHOLDER = String.fromCodePoint(0x10eeee);
@@ -15,45 +15,94 @@ type Run = { line: number; x: number; width: number; id: string; row: number; co
 
 type Core = { _core: { _bufferService: { buffer: { x: number } }; _inputHandler: { lineFeed(): boolean } } };
 
-/** U5984b: the placeholder runs of buffer lines `from` up to `to`: consecutive cells with one image id (the foreground colour) whose column diacritics count up on one row diacritic. */
-const runsIn = (terminal: Terminal, from: number, to: number): Run[] => {
-  const buffer = terminal.buffer.active;
-  const cell = buffer.getNullCell();
-  const runs: Run[] = [];
+const hasCore = (terminal: Terminal): terminal is Terminal & Core => "_core" in terminal;
 
-  for (let line = from; line < to; line += 1) {
-    const text = buffer.getLine(line);
+/** The Kitty spec moves the cursor past a placement unless `C=1`: right of its last column, on its last row. */
+const advance = (terminal: Terminal, cols: number, rows: number) => {
+  // SAFETY: pinned xterm 6.1 keeps the cursor on `_core._bufferService.buffer` and moves a line through `_core._inputHandler.lineFeed`.
+  if (!hasCore(terminal)) return;
 
-    if (!text?.translateToString().includes(PLACEHOLDER)) continue;
+  const { _core: core } = terminal;
 
-    let open: Run | null = null;
-    let id = 0;
+  for (let line = 1; line < rows; line += 1) core._inputHandler.lineFeed();
 
-    for (let x = 0; x < terminal.cols; x += 1) {
-      const current = text.getCell(x, cell);
-      const chars = current?.getChars() ?? "";
+  core._bufferService.buffer.x = Math.min(core._bufferService.buffer.x + cols, terminal.cols - 1);
+};
 
-      if (!current || !chars.startsWith(PLACEHOLDER)) {
-        open = null;
-        continue;
-      }
+/** The element for one slice: the whole picture, offset so the slice's cells show their part. */
+const pictureElement = (slice: Slice): HTMLImageElement => {
+  const image = document.createElement("img");
+  const { part } = slice;
 
-      const marks = Array.from(chars).slice(1).map(char => DIACRITICS.get(char.codePointAt(0) ?? 0));
-      const colour = current.isFgRGB() || current.isFgPalette() ? current.getFgColor() : 0;
+  image.alt = "";
+  image.draggable = false;
+  image.className = "terminal-picture";
+  image.style.left = `${-part.col / slice.width * 100}%`;
+  image.style.width = `${part.cols / slice.width * 100}%`;
+  image.style.top = `${-part.row / slice.height * 100}%`;
+  image.style.height = `${part.rows / slice.height * 100}%`;
+  image.style.visibility = "hidden";
+  // listener-owner: the image lives only inside its decoration's element and goes with it.
+  image.addEventListener("load", () => { image.style.visibility = ""; });
+  // listener-owner: the image lives only inside its decoration's element and goes with it.
+  image.addEventListener("error", () => image.remove());
+  image.src = convertFileSrc(slice.path);
 
-      id = ((marks[2] ?? 0) * 2 ** 24 + colour) >>> 0;
+  return image;
+};
 
-      const row = marks[0] ?? open?.row ?? 0;
-      const col = marks[1] ?? (open ? open.col + open.width : 0);
+type Mark = { id: string; row: number | undefined; col: number | undefined };
 
-      if (open && open.id === String(id) && open.row === row && open.col + open.width === col) {
-        open.width += 1;
-      } else {
-        open = { line, x, width: 1, id: String(id), row, col };
-        runs.push(open);
-      }
+const markOf = (cell: IBufferCell, chars: string): Mark => {
+  const marks = Array.from(chars).slice(1).map(char => DIACRITICS.get(char.codePointAt(0) ?? 0));
+  const colour = cell.isFgRGB() || cell.isFgPalette() ? cell.getFgColor() : 0;
+
+  return { id: String(((marks[2] ?? 0) * 2 ** 24 + colour) >>> 0), row: marks[0], col: marks[1] };
+};
+
+type Next = { row: number; col: number; joins: boolean };
+
+const extend = (open: Run | null, mark: Mark): Next => {
+  const row = mark.row ?? open?.row ?? 0;
+  const col = mark.col ?? (open ? open.col + open.width : 0);
+
+  return { row, col, joins: open !== null && open.id === mark.id && open.row === row && open.col + open.width === col };
+};
+
+const runsOnLine = (terminal: Terminal, line: number, cell: IBufferCell, runs: Run[]) => {
+  const text = terminal.buffer.active.getLine(line);
+
+  if (!text?.translateToString().includes(PLACEHOLDER)) return;
+
+  let open: Run | null = null;
+
+  for (let x = 0; x < terminal.cols; x += 1) {
+    const current = text.getCell(x, cell);
+    const chars = current?.getChars() ?? "";
+
+    if (!current || !chars.startsWith(PLACEHOLDER)) {
+      open = null;
+      continue;
+    }
+
+    const mark = markOf(current, chars);
+    const next = extend(open, mark);
+
+    if (open && next.joins) {
+      open.width += 1;
+    } else {
+      open = { line, x, width: 1, id: mark.id, row: next.row, col: next.col };
+      runs.push(open);
     }
   }
+};
+
+/** U5984b: the placeholder runs of buffer lines `from` up to `to`: consecutive cells with one image id (the foreground colour) whose column diacritics count up on one row diacritic. */
+const runsIn = (terminal: Terminal, from: number, to: number): Run[] => {
+  const cell = terminal.buffer.active.getNullCell();
+  const runs: Run[] = [];
+
+  for (let line = from; line < to; line += 1) runsOnLine(terminal, line, cell, runs);
 
   return runs;
 };
@@ -136,22 +185,8 @@ export const attachPictures = (terminal: Terminal) => {
     decoration.onRender((element) => {
       if (element.firstChild) return;
 
-      const image = document.createElement("img");
-      const { part } = slice;
-
-      image.alt = "";
-      image.draggable = false;
-      image.className = "terminal-picture";
-      image.style.left = `${-part.col / slice.width * 100}%`;
-      image.style.width = `${part.cols / slice.width * 100}%`;
-      image.style.top = `${-part.row / slice.height * 100}%`;
-      image.style.height = `${part.rows / slice.height * 100}%`;
-      image.style.visibility = "hidden";
-      image.addEventListener("load", () => { image.style.visibility = ""; });
-      image.addEventListener("error", () => image.remove());
-      image.src = convertFileSrc(slice.path);
       element.classList.add("terminal-picture-cells");
-      element.append(image);
+      element.append(pictureElement(slice));
     });
     shown.set(slice.key, { decoration, marker });
   };
@@ -184,16 +219,6 @@ export const attachPictures = (terminal: Terminal) => {
     directs = directs.filter(keep);
   };
 
-  /** The Kitty spec moves the cursor past a placement unless `C=1`: right of its last column, on its last row. */
-  const advance = (cols: number, rows: number) => {
-    // SAFETY: pinned xterm 6.1 keeps the cursor on `_core._bufferService.buffer` and moves a line through `_core._inputHandler.lineFeed`.
-    const core = (terminal as unknown as Core)._core;
-
-    for (let line = 1; line < rows; line += 1) core._inputHandler.lineFeed();
-
-    core._bufferService.buffer.x = Math.min(core._bufferService.buffer.x + cols, terminal.cols - 1);
-  };
-
   const place = (parts: string[]) => {
     const keys = fields(parts);
     const id = keys.get("i") ?? "0";
@@ -201,7 +226,16 @@ export const attachPictures = (terminal: Terminal) => {
     const cols = Number(keys.get("c"));
     const rows = Number(keys.get("r"));
 
-    if (path !== undefined) known.set(id, { path, ...(cols > 0 && rows > 0 && keys.get("U") === "1" ? { cols, rows } : {}) });
+    if (path !== undefined) {
+      const entry: Known = { path };
+
+      if (cols > 0 && rows > 0 && keys.get("U") === "1") {
+        entry.cols = cols;
+        entry.rows = rows;
+      }
+
+      known.set(id, entry);
+    }
 
     const entry = known.get(id);
     const action = keys.get("a");
@@ -218,7 +252,7 @@ export const attachPictures = (terminal: Terminal) => {
     sequence += 1;
     directs.push({ seq: sequence, id, place: placement, marker, x: buffer.cursorX, width: cols, height: rows, path: entry.path });
 
-    if (keys.get("C") !== "1") advance(cols, rows);
+    if (keys.get("C") !== "1") advance(terminal, cols, rows);
 
     schedule();
   };
@@ -256,6 +290,7 @@ export const attachPictures = (terminal: Terminal) => {
 
     return true;
   });
+
   const listeners = [terminal.onWriteParsed(schedule), terminal.onScroll(schedule), terminal.onResize(schedule)];
 
   return {

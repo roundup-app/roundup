@@ -1,8 +1,9 @@
 import * as xtermModule from "@xterm/xterm";
 import type { IDecorationOptions, Terminal } from "@xterm/xterm";
 import { afterEach, expect, it, vi } from "vitest";
-import cutFixture from "./fixtures/claude-code-kitty-u1.cut.hex?raw";
 import { createXtermEmulators } from "./emulator";
+
+const [cutFixture = ""] = Object.values(import.meta.glob<string>("./fixtures/claude-code-kitty-u1.cut.hex", { query: "?raw", import: "default", eager: true }));
 
 Object.assign(window, { __TAURI_INTERNALS__: { convertFileSrc: (path: string) => `asset://localhost${path}` } });
 
