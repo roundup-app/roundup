@@ -4894,6 +4894,7 @@ dependencies = [
  "file-rotate",
  "findshlibs",
  "getrandom 0.3.4",
+ "glob",
  "herdr",
  "hex",
  "http-body-util",

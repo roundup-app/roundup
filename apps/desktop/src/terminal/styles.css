@@ -348,6 +348,7 @@
 
 /* U5984b: a picture's element lies over the placeholder cells it covers and takes no pointer, so selection and links under it still work. */
 .terminal-picture-cells {
+  background-color: var(--terminal-background);
   overflow: hidden;
   pointer-events: none;
 }

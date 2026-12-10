@@ -1,6 +1,6 @@
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { feedbackReportSchema, menuBarActionSchema, claudeBinarySchema, opencodeBinarySchema, nativeOpenSchema, captureActionSchema, captureStateSchema, projectPageSchema } from "./seam";
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { InvokeArgs, InvokeOptions } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -86,6 +86,9 @@ const captureOff = (cause: string) => console.warn(copy.captureOff(cause));
 /** The App log line is fire-and-forget; the caller falls back to the console. */
 export const writeAppLog = (level: number, message: string): Promise<void> =>
   invoke<void>("plugin:log|log", { level, message, location: "roundup" });
+
+/** U5984b: the WebView URL of a picture file the Daemon wrote; the asset protocol serves it. */
+export const pictureUrl = (path: string): string => convertFileSrc(path);
 
 /** The reset location comes from the invoking webview's native storage configuration. */
 export const webviewDataPath = (): Promise<string> =>

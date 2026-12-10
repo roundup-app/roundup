@@ -1,6 +1,6 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { createRuns, type Host, type Library, type ReadyChange, type Report, type Saved, type StepSpawn, type TodoText, type CiStart } from "./run.ts";
 import type { Panel } from "../../../contracts/generated/extension/Panel";
 import { execFileSync } from "node:child_process";
@@ -10,24 +10,11 @@ import { readChange } from "./change.ts";
 import { z } from "zod";
 import { LandArgs, landOnRunner } from "./ci-land.ts";
 import { Kind } from "./schema.ts";
+import { loadLibrary } from "./library.ts";
 import { createSetup, RECORD } from "./setup.ts";
 import shipped from "../defaults/hum.json" with { type: "json" };
 
 const SettingArgs = z.object({ value: z.string() });
-
-const defaults = (path: string) => new URL(`../defaults/${path}`, import.meta.url);
-
-const loadLibrary = (): Library => {
-	const files = (dir: string) => readdirSync(defaults(dir)).map((name) => [basename(name).replace(/\.[^.]+$/, ""), readFileSync(new URL(`${dir}/${name}`, defaults("")), "utf8")] as const);
-
-	const { roles }: { roles: Record<string, { file: string; skills: string[] }> } = JSON.parse(readFileSync(defaults("hum.json"), "utf8"));
-
-	return {
-		kinds: Object.fromEntries(files("kinds").map(([name, text]) => [name, Kind.parse(JSON.parse(text))])),
-		roles: { ...Object.fromEntries(files("roles")), ...Object.fromEntries(Object.entries(roles).map(([name, { file }]) => [name, readFileSync(defaults(file), "utf8")])) },
-		skills: Object.fromEntries(Object.entries(roles).map(([name, { skills }]) => [name, skills])),
-	};
-};
 
 /** The calls of `$` hum makes. */
 type Dollar = {
@@ -260,10 +247,17 @@ export const hostOf = (on: On, $: Dollar): Host => {
 };
 
 export function register(on: On, _hello: Hello | null, $: Dollar): void {
-	const runs = createRuns(hostOf(on, $), loadLibrary());
+	// HU96: an invalid repo file fails the start, and every frame or action then fails with its error.
+	const started = (async () => createRuns(hostOf(on, $), loadLibrary((await $.daemon.ping()).project)))();
+
+	started.catch((error: Error) => console.error("hum start:", error));
 
 	// A frame or action waits for the Todos hum takes back, so none finds a run missing (HU70).
-	const restored = runs.restore().catch((error: Error) => console.error("hum restore:", error));
+	const restored = started.then(async (runs) => {
+		await runs.restore().catch((error: Error) => console.error("hum restore:", error));
+
+		return runs;
+	});
 
 	const setup = createSetup({
 		recorded: async () => (await $.store.get({ key: RECORD })) != null,
@@ -285,7 +279,7 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 	if (process.env.GITHUB_RUN_ID === undefined) setup.first().catch((error: Error) => console.error("hum setup:", error));
 
 	on<CiStepArgs>("action", { name: "ci.step", label: "Step" }, async (_dollar, { args }) => {
-		await runs.step({ todo: args.todo.id, step: args.step, branch: args.branch, answer: args.answer });
+		await (await restored).step({ todo: args.todo.id, step: args.step, branch: args.branch, answer: args.answer });
 	});
 
 	on<unknown>("action", { name: "ci.land", label: "Land" }, async (_dollar, { args }) => {
@@ -293,25 +287,19 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 	});
 
 	on<StepEndedArgs>("action", { name: "hum.step-ended", label: "Report how a step went" }, async (_dollar, { args }) => {
-		await restored;
-
-		return runs.reported(args);
+		return (await restored).reported(args);
 	});
 
 	on("todo", async (_dollar, frame) => {
-		await restored;
-
-		if (frame.event === "owned") await runs.owned(frame.id);
-		else if (frame.event === "unblocked") await runs.unblocked(frame.id);
-		else if (frame.event === "ready" && frame.ready !== undefined) await runs.ready(frame.ready);
-		else if (frame.event === "answered" && frame.answer != null) await runs.answered(frame.id, { text: frame.answer });
-		else if (frame.event === "taken" || frame.event === "lapsed") await runs.dropped(frame.id);
+		if (frame.event === "owned") await (await restored).owned(frame.id);
+		else if (frame.event === "unblocked") await (await restored).unblocked(frame.id);
+		else if (frame.event === "ready" && frame.ready !== undefined) await (await restored).ready(frame.ready);
+		else if (frame.event === "answered" && frame.answer != null) await (await restored).answered(frame.id, { text: frame.answer });
+		else if (frame.event === "taken" || frame.event === "lapsed") await (await restored).dropped(frame.id);
 	});
 
 	on("agent", async (_dollar, frame) => {
-		await restored;
-
-		if (frame.event === "ended") await runs.ended(frame.agent, frame.result);
-		else if (frame.event === "idle") await runs.idle(frame.agent);
+		if (frame.event === "ended") await (await restored).ended(frame.agent, frame.result);
+		else if (frame.event === "idle") await (await restored).idle(frame.agent);
 	});
 }

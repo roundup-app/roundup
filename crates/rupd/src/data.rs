@@ -251,6 +251,31 @@ mod tests {
     }
 
     #[test]
+    fn u5984c_the_apps_asset_scope_covers_every_picture_the_daemon_writes() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../../desktop/tauri.conf.json")).unwrap();
+        let scopes = config["app"]["security"]["assetProtocol"]["scope"]
+            .as_array()
+            .unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(tmp.path().join("work")).unwrap();
+        let data = Path::new("/app-data");
+        let picture = project_data(data, &tmp.path().join("work"))
+            .unwrap()
+            .join("pictures/1/a.png");
+        let options = glob::MatchOptions {
+            require_literal_separator: true,
+            ..Default::default()
+        };
+        let covered = scopes.iter().any(|scope| {
+            glob::Pattern::new(&scope.as_str().unwrap().replace("$APPDATA", "/app-data"))
+                .unwrap()
+                .matches_path_with(&picture, options)
+        });
+        assert!(covered, "{} is outside {scopes:?}", picture.display());
+    }
+
+    #[test]
     fn n1_the_default_data_folder_is_the_apps() {
         let dir = resolve(None, None, Some("/h".into())).unwrap();
         let expected = if cfg!(target_os = "macos") {
