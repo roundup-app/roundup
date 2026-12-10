@@ -161,3 +161,28 @@ it("u5984e_a_direct_placement_without_c_equals_1_moves_the_cursor_past_it", asyn
   expect(live()).toHaveLength(1);
   expect([terminal.buffer.active.cursorX, terminal.buffer.active.cursorY]).toEqual([12, 6]);
 });
+
+it("u5984n_a_placement_loads_its_picture_file_once", async () => {
+  const { terminal, live, write } = open();
+  const created = vi.spyOn(document, "createElement");
+  const images = () => created.mock.calls.filter(([tag]) => tag === "img").length;
+  const paintAll = () => live().forEach(entry => entry.paint(document.createElement("div")));
+
+  await write(bytes(cutFixture));
+  created.mockClear();
+  paintAll();
+  expect(images()).toBe(5);
+
+  await write(text("\r\n".repeat(200)));
+  expect(live()).toHaveLength(0);
+  terminal.scrollToTop();
+  await frame();
+  expect(live()).toHaveLength(5);
+  created.mockClear();
+  paintAll();
+  terminal.refresh(0, 59);
+  await frame();
+  paintAll();
+
+  expect(images()).toBe(0);
+});
