@@ -26,11 +26,20 @@ const finish = async (projects: ProjectsState, forProject: (path: string) => App
   if (!target || signal.aborted) return lost();
   const calls = withAppSettings(forProject(target.path), () => false);
 
-  const changed = await (request.method === "project.todoUpdate"
+  // A refused Todo change answers the Agent with the target's own error; the Project opened, so no dialog.
+  const call = () => request.method === "project.todoUpdate"
     ? calls.rpc("todo.update", { id: request.params.id, title: request.params.title, body: request.params.body })
-    : calls.rpc("todo.assign", { id: request.params.id, owner: request.params.owner }));
+    : calls.rpc("todo.assign", { id: request.params.id, owner: request.params.owner });
 
-  return signal.aborted ? lost() : { jsonrpc: "2.0", id: request.id, result: changed };
+  try {
+    const result = await call();
+
+    return signal.aborted ? lost() : { jsonrpc: "2.0", id: request.id, result };
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+
+    return signal.aborted ? lost() : { jsonrpc: "2.0", id: request.id, error: { code: error instanceof RpcError ? error.code : -32603, message: error.message } };
+  }
 };
 
 export const createProjectOpening = (projects: ProjectsState, forProject: (path: string) => AppSeam) => {

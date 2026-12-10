@@ -60,6 +60,7 @@ it("x9480b_a_todo_assigned_to_an_extension_creates_no_agent", async () => {
   const refused = await answer({ id: 6, method: "project.todoAssign", params: { id: 107, owner: "hum", path: TARGET, source: SOURCE.path, agent: AGENT } });
 
   expect(refused).toMatchObject({ error: { code: -32602 } });
-  expect("error" in refused && refused.error.message).toContain("ext:hum");
+  expect("error" in refused && refused.error.message).toBe("owner `hum` is not an Actor: did you mean `ext:hum`?");
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(target.calls.some(call => CREATES.has(call.method))).toBe(false);
 });
