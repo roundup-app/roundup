@@ -268,15 +268,6 @@ export const attachPictures = (terminal: Terminal) => {
     shown.set(slice.key, { decoration, marker, cover });
   };
 
-  /** U5984o: an element off the viewport keeps no `src`, so its decoded bitmap goes; the slice's path stays and a later draw loads it again. */
-  const unload = (element: string) => {
-    const image = elements.get(element);
-
-    image?.removeAttribute("src");
-    image?.remove();
-    elements.delete(element);
-  };
-
   const release = (key: string) => {
     const entry = shown.get(key);
 
@@ -284,6 +275,13 @@ export const attachPictures = (terminal: Terminal) => {
     entry?.cover?.dispose();
     entry?.marker.dispose();
     shown.delete(key);
+  };
+
+  /** A picture off the viewport keeps only its path: dropping `src` frees the decoded bitmap that the cached element would otherwise hold. */
+  const unload = (element: string, image: HTMLImageElement) => {
+    image.removeAttribute("src");
+    image.remove();
+    elements.delete(element);
   };
 
   const reconcile = () => {
@@ -295,9 +293,9 @@ export const attachPictures = (terminal: Terminal) => {
 
     for (const [key, slice] of slices) if (!shown.has(key)) draw(slice);
 
-    const inView = new Set([...slices.values()].map(slice => slice.element));
+    const inView = new Set(Array.from(slices.values(), slice => slice.element));
 
-    for (const element of [...elements.keys()]) if (!inView.has(element)) unload(element);
+    for (const [element, image] of elements) if (!inView.has(element)) unload(element, image);
   };
 
   const schedule = () => {
@@ -401,7 +399,7 @@ export const attachPictures = (terminal: Terminal) => {
 
       for (const key of [...shown.keys()]) release(key);
 
-      for (const element of [...elements.keys()]) unload(element);
+      for (const [element, image] of elements) unload(element, image);
     },
   };
 };
