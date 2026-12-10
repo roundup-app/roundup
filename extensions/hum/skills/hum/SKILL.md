@@ -22,7 +22,7 @@ The first time hum runs in a Project, it starts one setup Agent the user talks w
 Assign the Todo to hum, with the `todo_assign` tool or the owner list on the Todo:
 
 ```json
-{"id": 12, "owner": {"kind": "ext", "id": "hum"}}
+{"id": 12, "owner": {"kind": "ext", "id": "ext:hum"}}
 ```
 
 hum then runs each step. When it needs the user it posts a question on the Todo's thread and the user becomes owner; the user's answer hands the Todo back. Taking the Todo back stops hum's Agents.
