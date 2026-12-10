@@ -891,6 +891,8 @@ async fn b56d_a_reopen_keeps_the_assigned_due_time_and_a_set_one_is_untouched() 
     s.project.crash();
     save_request(&s.project, &s.w, &[&s.a], 0);
     s.project.restart(&env);
+    let user = s.project.client().await;
+    still(&user, &s.w, "[wake]", 0).await;
     let assigned = 1_000_000 + 60 * MINUTE_MS;
     assert_eq!(
         stored_dues(&s.project),
@@ -899,6 +901,8 @@ async fn b56d_a_reopen_keeps_the_assigned_due_time_and_a_set_one_is_untouched() 
     s.project.crash();
     std::fs::write(clock.path(), (1_000_000 + 30 * MINUTE_MS).to_string()).unwrap();
     s.project.restart(&env);
+    let user = s.project.client().await;
+    still(&user, &s.w, "[wake]", 0).await;
     let dues = stored_dues(&s.project);
     assert_eq!(dues[1], Some(assigned));
 }
