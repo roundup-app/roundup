@@ -1,5 +1,4 @@
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
-import type { PanZoomInstance } from "@xyflow/system";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createActor, createMachine } from "xstate";
 import { input, mountAskBar, press } from "../ask/askFixture";
@@ -13,6 +12,15 @@ import { bundledRenderers, statechartMount, useRenderers } from "./visualKinds";
 Range.prototype.getClientRects ??= () => document.body.getClientRects();
 
 Range.prototype.getBoundingClientRect ??= () => new DOMRect();
+
+// SAFETY: the stand-in answers the calls the block makes of the panner, which the library types as a wider instance.
+const panner = (() => ({ setViewport: async () => true, scaleBy: async () => true, update: () => {}, destroy: () => {} })) as never;
+
+// SAFETY: the block reads only x, y and zoom from the viewport.
+const viewport = (() => ({ x: 0, y: 0, zoom: 1 })) as never;
+
+// SAFETY: "free" is a member of the panner's scroll modes.
+const scrollMode = "free" as never;
 
 const api: StatechartApi = {
   createMachine: (config) => {
@@ -28,10 +36,9 @@ const api: StatechartApi = {
     routes: Object.fromEntries(moves.map(([key]) => [key, []])),
     labels: Object.fromEntries(moves.map(([key]) => [key, { x: 0, y: 0 }])),
   }),
-  // SAFETY: the stand-in answers the calls the block makes of the panner.
-  XYPanZoom: (() => ({ setViewport: async () => true, scaleBy: async () => true, update: () => {}, destroy: () => {} }) as unknown as PanZoomInstance) as never,
-  getViewportForBounds: (() => ({ x: 0, y: 0, zoom: 1 })) as never,
-  panOnScrollMode: "free" as never,
+  XYPanZoom: panner,
+  getViewportForBounds: viewport,
+  panOnScrollMode: scrollMode,
 };
 
 beforeEach(() => {
@@ -140,11 +147,13 @@ it("sc13_the_changes_readback_offers_ask_why_only_with_an_ask_bar", () => {
 
     return node;
   };
+
   const filled = vi.fn();
   const text = JSON.stringify(chart("docs"));
   const [withBar, without] = [document.createElement("div"), document.createElement("div")];
 
   document.body.append(withBar, without);
+
   const releases = [statechartMount(draw, filled)(withBar, { text, readonly: true, replace: () => {} }), statechartMount(draw)(without, { text, readonly: true, replace: () => {} })];
 
   return waitFor(() => expect(without.querySelector(".statechart-state")).not.toBeNull()).then(() => {
@@ -156,7 +165,9 @@ it("sc13_the_changes_readback_offers_ask_why_only_with_an_ask_bar", () => {
     expect(why(without)).toBeUndefined();
     expect(without.querySelector(".statechart-step")?.textContent).not.toBe("");
     fireEvent.click(why(withBar) ?? withBar);
+
     expect(filled).toHaveBeenCalledWith("docs", 'why can it reach "Unsaved"? Path: Saved → (you type) Unsaved');
+
     for (const release of releases) release();
   });
 });

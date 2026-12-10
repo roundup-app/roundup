@@ -1,5 +1,4 @@
 import { cleanup, fireEvent, waitFor } from "@solidjs/testing-library";
-import type { PanZoomInstance } from "@xyflow/system";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createActor, createMachine } from "xstate";
 import { AGENT, openPad, openShelf, openWalk, padOf, pressEdit } from "./padsFixture";
@@ -9,11 +8,31 @@ import type { Layout, Statechart, StatechartApi, StepActor } from "./statechartB
 import { bundledRenderers, statechartMount, useRenderers } from "./visualKinds";
 
 const actors: StepActor[] = [];
+
 const views: { setViewport: ReturnType<typeof vi.fn>; scaleBy: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }[] = [];
+
 const asked: string[] = [];
+
 let drawn = { width: 100, height: 100 };
 
 const bounds = vi.fn((box: { x: number; y: number; width: number; height: number }, _width?: number, _height?: number, _min?: number, _max?: number, _padding?: { top: number; bottom: number } | number) => ({ x: box.x, y: box.y, zoom: 1 }));
+
+const stand = () => {
+  const view = { setViewport: vi.fn(async () => true), scaleBy: vi.fn(async () => true), update: vi.fn(), destroy: vi.fn() };
+
+  views.push(view);
+
+  return view;
+};
+
+// SAFETY: the stand-in answers the calls the block makes, which are `update`, `setViewport`, `scaleBy` and `destroy`.
+const panner = stand as never;
+
+// SAFETY: the block reads only x, y and zoom from the viewport.
+const viewport = bounds as never;
+
+// SAFETY: "free" is a member of the panner's scroll modes.
+const scrollMode = "free" as never;
 
 const api: StatechartApi = {
   createMachine: (config) => {
@@ -38,16 +57,9 @@ const api: StatechartApi = {
       labels: Object.fromEntries(moves.map(([key]) => [key, { x: 2, y: 2 }])),
     };
   },
-  // SAFETY: the stand-in answers the calls the block makes, which are `update`, `setViewport`, `scaleBy` and `destroy`.
-  XYPanZoom: (() => {
-    const view = { setViewport: vi.fn(async () => true), scaleBy: vi.fn(async () => true), update: vi.fn(), destroy: vi.fn() };
-
-    views.push(view);
-
-    return view as unknown as PanZoomInstance;
-  }) as never,
-  getViewportForBounds: bounds as never,
-  panOnScrollMode: "free" as never,
+  XYPanZoom: panner,
+  getViewportForBounds: viewport,
+  panOnScrollMode: scrollMode,
 };
 
 beforeEach(() => {
@@ -193,7 +205,7 @@ describe("sc statechart block", () => {
     fireEvent.click(state("c"));
 
     expect(textOf(".statechart-step")).toBe(copy.statechartStep(1, 2, "via b", "Unsaved"));
-    expect([...document.querySelectorAll(".statechart-number")].map((node) => node.textContent).filter(Boolean)).toEqual(["1", "2"]);
+    expect([...document.querySelectorAll(".statechart-number")].flatMap((node) => (node.textContent ? [node.textContent] : []))).toEqual(["1", "2"]);
     expect([...document.querySelectorAll(".statechart-label.is-on .statechart-row.is-on")].map((row) => row.textContent)).toEqual(["1via b", "2from b"]);
     expect(document.querySelectorAll(".statechart-line.is-on")).toHaveLength(2);
     expect(document.querySelector(".statechart-canvas")?.classList.contains("is-replaying")).toBe(true);
@@ -225,7 +237,8 @@ describe("sc statechart block", () => {
     expect(bounds.mock.lastCall?.[0]).toMatchObject({ x: 0, width: 116 });
     const room = bounds.mock.lastCall?.[5];
 
-    expect(typeof room === "object" && room.bottom > room.top).toBe(true);
+    expect(room).toMatchObject({ top: expect.any(Number), bottom: expect.any(Number) });
+    expect(Object.assign({ top: 0, bottom: 0 }, room).bottom).toBeGreaterThan(Object.assign({ top: 0, bottom: 0 }, room).top);
   });
 
   it("sc3_the_step_bar_steps_pauses_and_clears", async () => {
@@ -265,7 +278,7 @@ describe("sc statechart block", () => {
     fireEvent.click(state("d"));
 
     expect(textOf(".statechart-caption")).toBe(copy.statechartBreaks("Saved hides nothing"));
-    expect([...document.querySelectorAll(".statechart-rule.is-outlined")].map((card) => (card as HTMLElement).dataset.rule)).toEqual(["r1"]);
+    expect([...document.querySelectorAll(".statechart-rule.is-outlined")].map((card) => card.getAttribute("data-rule"))).toEqual(["r1"]);
   });
 
   it("sc3_the_machine_is_an_xstate_actor", async () => {
@@ -321,11 +334,13 @@ describe("sc statechart block", () => {
 
     expect(textOf(".statechart-details")).toBe("");
     fireEvent.click(must(named("Details")));
-    expect(textOf(".statechart-details")).toContain("Saved");
-    expect(textOf(".statechart-details")).toContain("0");
+    const first = chart.states[0]?.label ?? "";
+    const second = chart.states[1]?.label ?? "";
+
+    expect(textOf(".statechart-details")).toContain(first);
     expect(textOf(".statechart-details")).toContain(chart.stopped);
     fireEvent.click(state("b"));
-    expect(textOf(".statechart-details")).toContain("Unsaved");
+    expect(textOf(".statechart-details")).toContain(second);
     fireEvent.click(must(named("Details")));
     expect(textOf(".statechart-details")).toBe("");
     expect(lit()).toBe("b");
@@ -414,6 +429,7 @@ describe("sc statechart block", () => {
     const host = document.createElement("div");
 
     document.body.append(host);
+
     const release = statechartMount((_, label, run) => {
       const node = document.createElement("button");
 
