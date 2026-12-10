@@ -14,13 +14,24 @@ type Confirmation =
   | { kind: "failure"; request: ProjectRequest; message: string; unknown: boolean; dismiss: () => void };
 
 /** One FIFO of request-bound decisions, owned by the App rather than the selected Project. */
-const isTodoRequest = (request: ProjectRequest): request is Extract<ProjectRequest, { method: "project.todoUpdate" | "project.todoAssign" }> =>
+type TodoRequest = Extract<ProjectRequest, { method: "project.todoUpdate" | "project.todoAssign" }>;
+
+const isTodoRequest = (request: ProjectRequest): request is TodoRequest =>
   request.method === "project.todoUpdate" || request.method === "project.todoAssign";
 
-const changeTodo = (calls: Pick<AppSeam, "rpc">, request: Extract<ProjectRequest, { method: "project.todoUpdate" | "project.todoAssign" }>) =>
-  request.method === "project.todoUpdate"
+const finish = async (projects: ProjectsState, forProject: (path: string) => AppSeam, request: ProjectRequest, path: string, signal: AbortSignal, lost: () => ActionReply): Promise<ActionReply> => {
+  if (!isTodoRequest(request)) return { jsonrpc: "2.0", id: request.id, result: { path } };
+  const target = await projects.opened(path);
+
+  if (!target || signal.aborted) return lost();
+  const calls = withAppSettings(forProject(target.path), () => false);
+
+  const changed = await (request.method === "project.todoUpdate"
     ? calls.rpc("todo.update", { id: request.params.id, title: request.params.title, body: request.params.body })
-    : calls.rpc("todo.assign", { id: request.params.id, owner: request.params.owner });
+    : calls.rpc("todo.assign", { id: request.params.id, owner: request.params.owner }));
+
+  return signal.aborted ? lost() : { jsonrpc: "2.0", id: request.id, result: changed };
+};
 
 export const createProjectOpening = (projects: ProjectsState, forProject: (path: string) => AppSeam) => {
   const [pending, setPending] = createSignal<Confirmation[]>([]);
@@ -147,18 +158,7 @@ export const createProjectOpening = (projects: ProjectsState, forProject: (path:
         return { jsonrpc: "2.0", id, result: { path: opened.path, kind, id: node.id } };
       }
 
-      if (isTodoRequest(request)) {
-        const target = await projects.opened(opened.path);
-
-        if (!target || signal.aborted) return lost();
-        const changed = await changeTodo(withAppSettings(forProject(target.path), () => false), request);
-
-        if (signal.aborted) return lost();
-
-        return { jsonrpc: "2.0", id, result: changed };
-      }
-
-      return { jsonrpc: "2.0", id, result: { path: opened.path } };
+      return await finish(projects, forProject, request, opened.path, signal, lost);
     } catch (error) {
       if (!(error instanceof Error)) throw error;
 
