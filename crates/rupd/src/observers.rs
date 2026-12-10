@@ -11,7 +11,7 @@ pub struct Observers {
     /// HU29: this Daemon's own executable, which the App's bundle (or a checkout's `target`) surrounds.
     pub(crate) exe: Option<PathBuf>,
     pub(crate) messages_clock: Option<PathBuf>,
-    /// B56b: the Agents' Status clock, a file like `RUPD_MESSAGES_CLOCK`, so a wake note's held minutes
+    /// B56b: the Agents' Status clock, a file like `RUPD_MESSAGES_CLOCK`, so a wake note's minutes of waiting
     /// follow the fake time. Unset, Statuses keep the system clock that the settlement pass reads.
     pub(crate) agents_clock: Option<PathBuf>,
     pub(crate) messages_fault: Option<String>,
