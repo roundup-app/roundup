@@ -97,6 +97,7 @@ export const copy = {
   pickNoContent: (letter: string) => `Pick: option ${letter} has no content.`,
   pickNoKind: (letter: string) => `Pick: option ${letter} is no Mermaid, Excalidraw, table or code block.`,
   pickBlock: "Options",
+  pickFill: (who: string, letter: string) => `${who}picked ${letter}: `,
   pickOption: (letter: string, caption: string) => `Option ${letter}: ${caption}`,
   /** @prose */
   statechartLayoutUnknown: "The chart could not be drawn.",

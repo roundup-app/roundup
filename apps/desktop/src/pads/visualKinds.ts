@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { useContext } from "solid-js";
 import { ConnectedProjectContext } from "../state/connectedProject";
 import { loadLayout } from "../ui/graphLayout";
+import { copy } from "./copy";
 import type { CanvasApi } from "./drawingBlock";
 import { mountDrawing } from "./drawingBlock";
 import type { MermaidApi } from "./mermaidBlock";
@@ -121,6 +122,6 @@ export const usePickFill = () => {
     const named = agent === null ? [] : (connected?.rail.nodes ?? []).filter((node) => node.kind === "workstream" && node.name.toLowerCase() === agent.toLowerCase());
     const who = named.length === 1 && named[0] ? `@${named[0].name} ` : "";
 
-    connected?.panels.fillAsk(`${who}picked ${letter}: `);
+    connected?.panels.fillAsk(copy.pickFill(who, letter));
   };
 };

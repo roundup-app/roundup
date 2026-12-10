@@ -118,7 +118,7 @@ export const mountPick = (kinds: () => ReadonlyMap<string, VisualKind>, onPick: 
     value: option.letter,
     label: copy.pickOption(option.letter, option.caption),
     get class() {
-      return picked() === option.letter ? "pick-option is-picked" : "pick-option";
+      return ["pick-option", picked() === option.letter ? "is-picked" : ""].join(" ").trim();
     },
     content: <>
       <span class="pick-letter">{option.letter}</span>
