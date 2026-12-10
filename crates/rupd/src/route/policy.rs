@@ -338,7 +338,7 @@ static TABLE: &[(&str, Policy)] = &[
     ("terminal.spawn", PLAIN),
     ("terminal.write", Policy { actor: Actor::TerminalWriter, gate: Gate::TerminalWrite, ..PLAIN }),
     ("todo.addRef", Policy { gate: Gate::RefTarget, observes: true, serial: Serial::Yes, ..PLAIN }),
-    ("todo.answer", Policy { gate: Gate::UserOnly, after: After::TodoNotice, observes: true, serial: Serial::Yes, ..PLAIN }),
+    ("todo.answer", Policy { after: After::TodoNotice, observes: true, serial: Serial::Yes, ..PLAIN }),
     ("todo.ask", Policy { observes: true, serial: Serial::Yes, ..PLAIN }),
     ("todo.assign", Policy { gate: Gate::Owner, after: After::TodoNotice, observes: true, serial: Serial::Yes, inputs: Inputs::Owner, ..PLAIN }),
     ("todo.checkPr", Policy { observes: true, ..PLAIN }),

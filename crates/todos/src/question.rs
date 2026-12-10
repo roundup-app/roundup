@@ -166,9 +166,15 @@ impl Todos {
         last_comment(&store, p.id)
     }
 
-    /// HU5: the user's `todo.answer`.
+    /// HU5: the user's `todo.answer`; HU102: the Extension that asked the open question may relay the user's text for that one question.
     pub(crate) async fn answer(&self, ctx: &Ctx, p: AnswerParams) -> Result<Comment, Error> {
-        if ctx.actor.kind != ActorKind::User && ctx.actor != Actor::daemon() {
+        let user = ctx.actor.kind == ActorKind::User || ctx.actor == Actor::daemon();
+        let asker = ctx.actor.kind == ActorKind::Ext
+            && self
+                .store()?
+                .open_question(p.id)?
+                .is_some_and(|open| open.asker == ctx.actor);
+        if !user && !asker {
             return Err(Error::Forbidden("only the user answers a question".into()));
         }
         let text = match (p.text, p.choice) {

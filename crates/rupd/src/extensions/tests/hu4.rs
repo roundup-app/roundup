@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use todos::Notice;
 
 use super::{Fx, extensions, with};
+
+mod hu102;
 use crate::auto_tests::running_daemon;
 
 const HUM: &str = r#"import { appendFileSync } from "node:fs";
@@ -30,7 +32,7 @@ export function register(on) {
 }
 "#;
 
-fn hum(root: &Path, uses: &[&str]) {
+pub(super) fn hum(root: &Path, uses: &[&str]) {
     let dir = extensions(root).join("hum");
     std::fs::create_dir_all(&dir).unwrap();
     let manifest = json!({"name": "hum", "module": "index.mjs", "permissions": ["store", "todos"], "uses": uses});
@@ -40,7 +42,7 @@ fn hum(root: &Path, uses: &[&str]) {
 
 impl Fx {
     /// Approves `hum`'s `todos.own` and waits until it runs with it granted.
-    async fn hum_owns_todos(&self) {
+    pub(super) async fn hum_owns_todos(&self) {
         let mut tick = tokio::time::interval(Duration::from_millis(50));
         let mut user = self.user().await;
         while user.call("action.userList", Value::Null).await["result"]
