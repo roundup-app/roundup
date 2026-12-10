@@ -1,5 +1,8 @@
 //! U5984h: the Terminal names Ghostty, marked roundup, with the version herdr-core itself answers.
 
+use std::future::Future;
+use std::time::{Duration, Instant};
+
 use serde_json::{Value, json};
 
 use super::Shared;
@@ -26,26 +29,49 @@ pub(super) async fn mark(
     }
 }
 
+/// A failed probe is not asked again for this long.
+const RETRY_AFTER: Duration = Duration::from_secs(60);
+
+/// What a machine's probe has come to: its version, or when it last got no `ghostty` reply.
+pub(super) enum Probe {
+    Version(String),
+    Failed(Instant),
+}
+
 async fn ghostty_version(conn: &herdr::Conn, shared: &Shared, key: &str) -> Option<String> {
-    if let Some(known) = shared.ghostty.lock().ok()?.get(key) {
-        return known.clone();
+    version_cached(shared, key, Instant::now(), || async {
+        // A tenth of a second of silence ends the read, since this runs before every first spawn (G2d: 300 ms).
+        let argv = [
+            "sh".to_owned(),
+            "-c".into(),
+            r"stty raw -echo min 0 time 1; printf '\033[>q'; cat".into(),
+        ];
+        conn.exec(&argv, "/", Duration::from_secs(10))
+            .await
+            .ok()
+            .and_then(|done| xtversion_reply(&done.stdout))
+    })
+    .await
+}
+
+/// U5984k: only a reply is kept for good; a silent core is asked again once `RETRY_AFTER` has passed.
+async fn version_cached<F: Future<Output = Option<String>>>(
+    shared: &Shared,
+    key: &str,
+    now: Instant,
+    probe: impl FnOnce() -> F,
+) -> Option<String> {
+    match shared.ghostty.lock().ok()?.get(key) {
+        Some(Probe::Version(version)) => return Some(version.clone()),
+        Some(Probe::Failed(at)) if now < *at + RETRY_AFTER => return None,
+        _ => {}
     }
-    // A tenth of a second of silence ends the read, since this runs before every first spawn (G2d: 300 ms).
-    let argv = [
-        "sh".to_owned(),
-        "-c".into(),
-        r"stty raw -echo min 0 time 1; printf '\033[>q'; cat".into(),
-    ];
-    let version = conn
-        .exec(&argv, "/", std::time::Duration::from_secs(10))
-        .await
-        .ok()
-        .and_then(|done| xtversion_reply(&done.stdout));
-    shared
-        .ghostty
-        .lock()
-        .ok()?
-        .insert(key.to_owned(), version.clone());
+    let version = probe().await;
+    let entry = match &version {
+        Some(version) => Probe::Version(version.clone()),
+        None => Probe::Failed(now),
+    };
+    shared.ghostty.lock().ok()?.insert(key.to_owned(), entry);
     version
 }
 
@@ -60,9 +86,44 @@ fn xtversion_reply(bytes: &[u8]) -> Option<String> {
 /// A test core that never answers XTVERSION is not probed for `machine`.
 #[cfg(test)]
 pub(super) fn skip_probe(shared: &Shared, machine: &str) {
-    shared
-        .ghostty
-        .lock()
-        .unwrap()
-        .insert(machine.to_owned(), None);
+    shared.ghostty.lock().unwrap().insert(
+        machine.to_owned(),
+        Probe::Failed(Instant::now() + Duration::from_secs(3600)),
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn u5984k_a_failed_version_probe_is_retried_never_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = crate::Terminals::open(dir.path(), rpc::Bus::new())
+            .unwrap()
+            .shared;
+        let start = Instant::now();
+        let silent = || async { None };
+        let answers = || async { Some("1.3.2-dev".to_owned()) };
+
+        assert_eq!(version_cached(&shared, "box", start, silent).await, None);
+        // Within 60 s the failed probe is not run again, even though the core would now answer.
+        let soon = start + Duration::from_secs(59);
+        assert_eq!(version_cached(&shared, "box", soon, answers).await, None);
+        let later = start + Duration::from_secs(60);
+        assert_eq!(
+            version_cached(&shared, "box", later, answers)
+                .await
+                .as_deref(),
+            Some("1.3.2-dev")
+        );
+        // A reply is kept: a later silent core changes nothing.
+        let much_later = later + Duration::from_secs(600);
+        assert_eq!(
+            version_cached(&shared, "box", much_later, silent)
+                .await
+                .as_deref(),
+            Some("1.3.2-dev")
+        );
+    }
 }
