@@ -333,7 +333,7 @@ impl Agents {
         } else {
             (model, effort)
         };
-        let pair = self.choose(&ctx.actor, role, engine, model, effort)?;
+        let pair = self.choose(role, engine, model, effort)?;
         if saved && first.is_none() {
             // A36: a resume takes the pair the Door parked; one the call names replaces it.
             if own {

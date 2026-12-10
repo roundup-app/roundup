@@ -502,6 +502,11 @@ impl ClaudeCode {
             }
             Some("SessionStart" | "Stop") => self.prompted = false,
             Some("StopFailure") if !std::mem::take(&mut self.prompted) => return None,
+            // TS12: the vendor sends `other` while its program still runs the turn; only a Stop
+            // or the process exit ends it.
+            Some("SessionEnd") if self.prompted && payload["reason"].as_str() == Some("other") => {
+                return None;
+            }
             _ => {}
         }
         if matches!(
