@@ -23,6 +23,8 @@
     { "name": "defaultKind", "label": "Kind of a Todo with no Kind line", "type": "choice", "default": "Ask", "choices": ["Ask", "check", "docs", "feature", "fix", "hotfix"] },
     { "name": "todosAtOnce", "label": "Todos at once", "type": "count", "default": 2 },
     { "name": "ciRetryCap", "label": "CI retry cap", "type": "count", "default": 3, "when": { "setting": "runsOn", "equals": "GitHub CI" } },
+    { "name": "prAppClientId", "label": "Secret holding the pull request App's client id", "type": "text", "default": "" },
+    { "name": "prAppKeySecret", "label": "Secret holding the pull request App's private key", "type": "text", "default": "" },
     { "name": "runCap", "label": "Run cap", "type": "count", "default": 8 },
     { "name": "noteToCiAgent", "label": "Note to a running CI Agent", "type": "bool", "default": false, "when": { "setting": "runsOn", "equals": "GitHub CI" } },
     { "name": "continueCiOnMac", "label": "Continue a CI Agent on this Mac", "type": "bool", "default": false, "when": { "setting": "runsOn", "equals": "GitHub CI" } }

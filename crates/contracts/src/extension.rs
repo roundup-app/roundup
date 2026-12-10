@@ -121,6 +121,7 @@ pub enum SettingKind {
     Bool,
     Count,
     Choice,
+    Text,
 }
 
 /// HU9: one entry of a manifest's `settings`: its default is of its `type`, and a `choice` lists

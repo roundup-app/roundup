@@ -5,4 +5,6 @@ export type PrCreateParams = {
 	base: string,
 	title: string,
 	body: string,
+	/**  HU98: labels to set in the creating call; one the repository lacks is left out and named in the answer. */
+	labels: string[],
 };

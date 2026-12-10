@@ -95,7 +95,7 @@ export const CONTRACT = {
     "github.branchRules": "59c4c3d93e6a4340",
     "github.issueGet": "5752a99b295ac021",
     "github.prAutoMerge": "451c0803a86aaa94",
-    "github.prCreate": "f0821d9d3e252f14",
+    "github.prCreate": "7305cdd51f85962c",
     "github.prGet": "3686d6505b1be8d7",
     "github.prReady": "f40b52bc1035eb22",
     "github.prSetBody": "e724ea4dd71a6bae",

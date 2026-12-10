@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import { createRuns, type Host, type Library, type ReadyChange, type Report, type Saved, type StepSpawn, type TodoText, type CiStart } from "./run.ts";
 import type { Panel } from "../../../contracts/generated/extension/Panel";
 import { execFileSync } from "node:child_process";
+import { labelsFor } from "./labels.ts";
 import { runCheck } from "./checks.ts";
 import { readChange } from "./change.ts";
 import { z } from "zod";
@@ -54,7 +55,7 @@ type Dollar = {
 	readonly settings: { get(): Promise<{ todosAtOnce: number; runCap: number; runsOn?: string }>; set(p: { name: "runsOn" | "defaultKind"; value: string }): Promise<object> };
 	readonly ci: { start(p: CiStart): Promise<object> };
 	readonly github: {
-		prCreate(p: { head: string; base: string; title: string; body: string }): Promise<{ number: number }>;
+		prCreate(p: { head: string; base: string; title: string; body: string; labels: readonly string[] }): Promise<{ number: number; missingLabels: readonly string[] }>;
 		branchRules(p: { branch: string }): Promise<{ requiresPr: boolean }>;
 		prAutoMerge(p: { number: number }): Promise<object>;
 	};
@@ -207,7 +208,10 @@ export const hostOf = (on: On, $: Dollar): Host => {
 		},
 	},
 	openPr: async (change) => {
-		return $.github.prCreate({ head: change.branch, base: change.base, title: change.title, body: change.body });
+		const folder = await project();
+		const files = git(["diff", "--name-only", `${change.base}...${change.branch}`], folder).split("\n").filter((path) => path !== "");
+
+		return $.github.prCreate({ head: change.branch, base: change.base, title: change.title, body: change.body, labels: labelsFor(files, shipped.growthLabels) });
 	},
 	armAutoMerge: async (number) => {
 		await $.github.prAutoMerge({ number });

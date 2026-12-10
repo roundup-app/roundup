@@ -59,6 +59,18 @@ pub struct PrCreateParams {
     pub base: String,
     pub title: String,
     pub body: String,
+    /// HU98: labels to set in the creating call; one the repository lacks is left out and named in the answer.
+    #[serde(default)]
+    pub labels: Vec<String>,
+}
+
+/// HU98: the PR `github.prCreate` opened and the labels asked for that the repository lacks.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct PrCreated {
+    #[serde(flatten)]
+    pub pr: Pr,
+    #[serde(rename = "missingLabels")]
+    pub missing_labels: Vec<String>,
 }
 
 /// HU26: a branch by name.

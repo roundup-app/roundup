@@ -46,6 +46,7 @@ mod fork_tests;
 mod github;
 pub mod github_channel;
 pub mod github_send;
+mod github_token;
 #[cfg(test)]
 mod group_tests;
 mod handoff;

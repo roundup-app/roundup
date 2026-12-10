@@ -72,6 +72,7 @@ export type Launch = z.infer<typeof Launch>;
 const Shipped = z.object({
 	checks: z.array(name).describe("The shell commands that must all exit 0 in a run's clone before its change merges, and on the base after a merge."),
 	kindLabels: z.record(name, name).describe("Item label (lower case) → kind name: the kind an item takes from a label of the repo's own, such as { \"bug\": \"fix\" }."),
+	growthLabels: z.array(z.strictObject({ glob: name, label: name })).describe("A pull request that changes a file matching a glob carries its label, set when the pull request opens."),
 	runBranchPrefix: branchPrefix.describe("Each run builds on the branch this prefix and its item id make."),
 	claimPrefix: branchPrefix.describe("A claim is the first push of the branch this prefix and its item id make."),
 	readyLabel: name.describe("The label that marks an issue ready for hum."),
