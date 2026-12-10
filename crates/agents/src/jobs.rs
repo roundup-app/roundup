@@ -102,6 +102,27 @@ impl Agents {
         Ok(open)
     }
 
+    /// RC8901h: whether one Agent is an open Job (role `Job` with no report of `attempt`),
+    /// without listing the whole Rail.
+    pub fn is_open_job(
+        &self,
+        id: &str,
+        attempt: &str,
+        reported_attempts: impl Fn(&str) -> Result<Vec<String>, RpcError>,
+    ) -> Result<bool, RpcError> {
+        let rail = self.shared.rail();
+        let Ok(agent_id) = crate::rail::agent_id(id) else {
+            return Ok(false);
+        };
+        if rail.role(agent_id)? != Some(SpawnRole::Job) {
+            return Ok(false);
+        }
+        drop(rail);
+        Ok(!reported_attempts(id)?
+            .iter()
+            .any(|reported| reported == attempt))
+    }
+
     /// DCR1: on a quit, before any program ends, record each open Job that is mid-turn as cut
     /// off. A Job that reported, went idle without a report, or was stopped is finished.
     pub fn mark_cut_off(

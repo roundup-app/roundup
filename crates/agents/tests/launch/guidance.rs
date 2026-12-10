@@ -346,6 +346,39 @@ fn u7416b_the_drawing_rule_is_absent_from_a_brief_without_pad_tools() {
 }
 
 #[test]
+fn ty5_the_toy_rule_reaches_each_writer() {
+    let s = setup();
+
+    for role in [Role::Agent, Role::Door] {
+        let text = brief(&s, "7", role);
+
+        for part in [
+            "fenced `toy` block",
+            "`retry`, `limit` or `motion`",
+            "easier felt than read",
+            "current value and real samples, never a demo value",
+            "`agent:` with your own name",
+            "`@<name> set …` Message",
+            "longer than any fence inside it",
+            "`attempts: 3 | 1..8`",
+            "`motion` takes `duration` and `easing`",
+            "never a formula or code",
+            "by changing the setting, or by redrawing the block with new values",
+        ] {
+            assert!(text.contains(part), "{role:?}: {part}");
+        }
+    }
+}
+
+#[test]
+fn ty5_the_toy_rule_is_absent_from_a_brief_without_pad_tools() {
+    let s = setup();
+
+    assert!(!brief(&s, "7", Role::Scout).contains("`toy`"));
+    assert!(brief(&s, "7", Role::Agent).contains("`toy`"));
+}
+
+#[test]
 fn q12_door_brief_says_a_message_stands_on_its_own() {
     let s = setup();
     let door = brief(&s, "7", Role::Door);
@@ -468,4 +501,35 @@ fn q12_the_check_rejects_a_dropped_fact() {
             "{case}"
         );
     }
+}
+
+#[test]
+fn pk7_the_brief_teaches_the_pick_block_to_each_pad_writer() {
+    let s = setup();
+    for role in [Role::Agent, Role::Door] {
+        let text = brief(&s, "7", role);
+        let line = text
+            .lines()
+            .find(|l| l.starts_with("Picks:"))
+            .expect("the brief holds a picks line");
+        for word in [
+            "2 to 6 options",
+            "`pick` block in a Pad and link that Pad",
+            "`agent: <your own Rail name>`",
+            "`--- <caption>`",
+            "`@<name> picked <letter>: <words>`",
+            "redrawing the same block",
+            "stays an `AskUserQuestion`",
+        ] {
+            assert!(line.contains(word), "{role:?}: {word}");
+        }
+        assert!(text.contains("a `pick` block only in a Pad or a Todo's body"));
+    }
+    assert!(brief(&s, "7", Role::Door).contains("relay a choice of 2 to 6 options"));
+}
+
+#[test]
+fn pk7_the_picks_paragraph_is_absent_from_a_brief_without_pad_tools() {
+    let s = setup();
+    assert!(!brief(&s, "7", Role::Scout).contains("\nPicks:"));
 }

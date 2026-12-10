@@ -1,0 +1,184 @@
+/* TY1 to TY3: one setting as controls, the consequence it causes and a button. Nothing here moves outside the block. */
+.visual-toy .toy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--sunken);
+  border-radius: var(--radius-control);
+}
+
+.toy-title {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-small);
+}
+
+.toy-control {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.toy-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-small);
+}
+
+.toy-name {
+  color: var(--grey);
+}
+
+.toy-value {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.toy-control [data-slot="slider"] {
+  gap: 0;
+  min-width: 0;
+}
+
+.toy-control [data-slot="slider-control"] {
+  height: var(--space-5);
+  cursor: pointer;
+}
+
+.toy-control [data-slot="slider-track"] {
+  height: var(--space-1);
+  background: var(--hairline);
+  border-radius: var(--radius-control);
+}
+
+.toy-control [data-slot="slider-indicator"] {
+  background: var(--accent);
+}
+
+.toy-control [data-slot="slider-thumb"] {
+  display: grid;
+  place-items: center;
+  width: var(--space-5);
+  height: var(--space-5);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.toy-control [data-slot="slider-thumb"]::after {
+  width: var(--space-4);
+  height: var(--space-4);
+  background: var(--accent);
+  border-radius: var(--radius-round);
+  content: "";
+}
+
+.toy-control [data-slot="slider-thumb-input"] {
+  cursor: pointer;
+}
+
+.toy-control [data-slot="slider-thumb-input"]:hover {
+  color: var(--accent);
+}
+
+.toy-control [data-slot="slider-thumb"]:hover::after {
+  opacity: 0.8;
+}
+
+.toy-strip {
+  display: flex;
+  align-items: center;
+  height: var(--space-3);
+}
+
+.toy-try {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-3);
+  background: var(--accent);
+  border-radius: var(--radius-control);
+}
+
+.toy-wait {
+  flex-basis: 0;
+  min-width: var(--space-1);
+  height: var(--hairline-width);
+  background: var(--hairline);
+}
+
+.toy-scale,
+.toy-track {
+  position: relative;
+  height: var(--space-4);
+}
+
+.toy-dot {
+  position: absolute;
+  top: 50%;
+  width: var(--space-2);
+  height: var(--space-2);
+  background: var(--grey);
+  border-radius: var(--radius-round);
+  transform: translate(-50%, -50%);
+}
+
+.toy-dot.is-over {
+  background: var(--red);
+}
+
+.toy-limit {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--hairline-width);
+  background: var(--accent);
+}
+
+.toy-curve {
+  width: 100%;
+  height: var(--space-6);
+}
+
+.toy-curve path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.toy-track {
+  cursor: pointer;
+  border-bottom: var(--hairline-width) solid var(--hairline);
+}
+
+.toy-ball {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: var(--space-3);
+  height: var(--space-3);
+  margin-top: calc(var(--space-3) / -2);
+  background: var(--accent);
+  border-radius: var(--radius-round);
+}
+
+.toy-consequence {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.visual-toy .toy-use {
+  align-self: flex-start;
+  padding: 0;
+  color: var(--grey);
+  background: none;
+  border: 0;
+  font-size: var(--text-small);
+  cursor: pointer;
+}
+
+.visual-toy .toy-use:is(:hover, :focus-visible) {
+  color: var(--text);
+}

@@ -717,6 +717,24 @@ fn b45_the_brief_says_to_wake_not_poll() {
     }
 }
 
+#[test]
+fn b56a_the_brief_names_the_default_and_within() {
+    let s = setup();
+    for role in [Role::Agent, Role::Door] {
+        for (text, ask) in [
+            (brief(&s, "7", role), "`agent_wake`"),
+            (off_brief(&s, "7", role), "`rup agent wake`"),
+        ] {
+            let line = text
+                .lines()
+                .find(|line| line.trim_start_matches("- ").starts_with(ask))
+                .unwrap_or_else(|| panic!("{role:?} brief names no {ask}"));
+            assert!(line.contains("60 minutes"), "{line}");
+            assert!(line.contains("--within"), "{line}");
+        }
+    }
+}
+
 /// `rup help`, from the `rup` that `cargo build -p rup` left beside the test binaries.
 fn rup_help() -> String {
     let rup = std::env::current_exe()

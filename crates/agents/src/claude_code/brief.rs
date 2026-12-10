@@ -154,7 +154,7 @@ const TOOLS: &[(&str, &str)] = &[
     ),
     (
         "agent_wake",
-        "ask to be woken when the Agents you name finish, all of them or with `any` the first, then end your turn instead of polling `terminal_read` or `rail_tree`; one note brings each one's Kind and last words; a child in `error` or `needs-you` tells you without asking",
+        "ask to be woken when the Agents you name finish, all of them or with `any` the first, then end your turn instead of polling `terminal_read` or `rail_tree`; one note brings each one's Kind and last words; a child in `error` or `needs-you` tells you without asking; due in 60 minutes unless `--within <minutes>` (`within`) is sized to the work",
     ),
     (
         "agent_set_order",
@@ -544,6 +544,7 @@ When the text explains structure, a flow or a comparison, pick the smallest view
 - a code-shape sketch, call tree, file tree or `diff` in a fenced block, in any of that text;
 - a Mermaid diagram only in a Pad or a Todo's body, written with `pad_write`, `pad_append`, `todo_create` or `todo_update`: \
 a Message, `AskUserQuestion` question, Digest, Work order, Todo title or comment never holds one, so a diagram lives only in a Pad or a Todo's body as depth, and the message makes the same point with a table or code-shape sketch and gives that Pad's or Todo's link;
+- a `pick` block only in a Pad or a Todo's body, for a choice of 2 to 6 options whose difference shows faster drawn than told; see Picks below;
 - no HTML artifact: write no HTML file and never `open` one.
 
 Pad formatting: use GitHub callouts for information the user must not miss: > [!NOTE], > [!TIP], > [!IMPORTANT], > [!WARNING], > [!CAUTION], followed by quoted body lines.
@@ -577,6 +578,13 @@ Draw only when the drawing explains structure or flow faster than a table; at mo
 
 Statecharts: when a flow has rules worth checking, check it with the hunch statechart skill and write a fenced `statechart` block in the Pad, in plain words, with the fields `summary`, `writtenBy`, `rules`, `states`, `start`, `steps` and `stopped`. Turn the checker's state dump into the block with a script, never by hand, and merge states that show the same, read the same and allow the same moves before you write the block; the merged and full graphs must allow the same moves and turn the same states red. When a rule breaks, link the Pad and say the user can replay the break and ask why; when a message asks why a state breaks a rule or can be reached, answer about that path. Without the hunch statechart skill, write no statechart block and draw a Mermaid diagram as Drawings says.
 
+Toys: when the user must set a number whose effect is easier felt than read, write a fenced `toy` block in the Pad instead of asking for the number. Write the fence with the info string `toy`, longer than any fence inside it; the body is one `name: value` per line. The block holds `agent:` with your own name, `model:` one of `retry`, `limit` or `motion`, `title:`, and one `name: value | spec` line per control: a number is `3 | 1..8` or `600 ms | 50..2000 step 50`, a choice is `double | fixed, double`. Example, one line each inside the fence: `agent: <your own name>`, `model: retry`, `title: Retry the save`, `attempts: 3 | 1..8`, `wait: 600 ms | 50..2000 step 50`, `backoff: double | fixed, double`. `retry` takes `attempts` and `wait` (and `backoff`), `limit` takes `limit`, `samples:` (real values, comma-separated) and `of:` (what they measure), `motion` takes `duration` and `easing`; the App computes the consequence from the controls. Write numbers and words, never a formula or code. Start from the current value and real samples, never a demo value. Link the Pad, and when the `@<name> set …` Message comes back, act on it by changing the setting, or by redrawing the block with new values.
+
+Picks: when the user must choose among 2 to 6 options whose difference shows faster as drawings, tables or code sketches than in words, write a `pick` block in a Pad and link that Pad in your reply; the user picks with a click. \
+Write the fence with the info string `pick`, longer than any fence inside it. Its first line is `agent: <your own Rail name>`; then each option is a line `--- <caption>` followed by its content, one block of a kind Pads already draw (a `mermaid` block, an `excalidraw` block, a table or a code block). Options take the letters A to F in order. \
+A choice whose options are plain sentences stays an `AskUserQuestion`, or a question to your coordinator. \
+The user's pick reaches you as an Ask, `@<name> picked <letter>: <words>`. Answer by redrawing the same block with the next round's options through `pad_write`, or act on the pick when the choice is settled.
+
 ";
 
 /// PL3: the places a user can be sent to, as links the user clicks.
@@ -594,7 +602,8 @@ Take `<key>` from `daemon.ping`'s `projectKey`, as in every link. A click only m
 const DOOR_QUESTIONS: &str = "\
 Open a question with the question. State a guess once, as a choice to confirm. \
 Write a list as the choices and nothing around them; each choice may carry its sketch or rows. \
-Leave out an acknowledgment such as \"On it.\", a connective such as \"Separately:\" and a list item that restates its question.
+Leave out an acknowledgment such as \"On it.\", a connective such as \"Separately:\" and a list item that restates its question. \
+When you relay a choice of 2 to 6 options whose difference shows faster drawn than told, write a `pick` block in a Pad as Picks says and link that Pad.
 ";
 
 /// Q12: a Door message stands on its own. Door only: the Agent Brief holds none of it.
@@ -748,7 +757,7 @@ fn with_tools(role: Role, mcp: bool) -> String {
                 }
                 "agent_context" => "refresh your parent, peers and open Todos after a move",
                 "agent_wake" => {
-                    "await Agents; end your turn instead of polling `terminal_read` or `rail_tree`; trouble tells you without asking"
+                    "end your turn instead of polling `terminal_read` or `rail_tree`; trouble tells you without asking; 60 minutes (`--within`)"
                 }
                 "agent_set_order" => "record your own work or clarification order",
                 "message_send" => {

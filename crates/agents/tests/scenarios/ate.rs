@@ -67,8 +67,19 @@ async fn ate1_a_timeout_names_the_runs_liveness_and_last_output() {
 async fn ate1_a_timeout_with_no_holder_does_not_blame_one() {
     let f = Fixture::running(&resumed_script("echo boom; sleep 1; exit 1"));
 
-    let (message, _) = resume_to_the_bound(f, CONVERSATION, |_, _, _| async {
-        tokio::time::sleep(Duration::from_secs(5)).await;
+    let (message, _) = resume_to_the_bound(f, CONVERSATION, |f, _, _| async move {
+        // The fake run is a real process: wait in real time for its exit, since the paused
+        // clock would fire the bound while it is still alive on a slow runner.
+        for _ in 0..500 {
+            if !f.terminals.list().await.iter().any(|t| t.running) {
+                return;
+            }
+            // A blocking wait keeps the paused clock from advancing past the bound.
+            tokio::task::spawn_blocking(|| std::thread::park_timeout(Duration::from_millis(20)))
+                .await
+                .unwrap();
+        }
+        panic!("the fake run never exited");
     })
     .await
     .unwrap();

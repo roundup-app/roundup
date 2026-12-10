@@ -83,8 +83,11 @@ async fn u5984h_the_terminal_names_ghostty_marked_roundup_once() {
         .spawn(sh(dir.path(), &script(r"\033[>q\033[c")))
         .await
         .unwrap();
-    // herdr-core answers XTVERSION; the Daemon adds none, so only DA1's reply is typed here.
-    assert_eq!(typed_back(&mut spawned).await, hex("\x1b[?62;22c"));
+    // herdr-core answers XTVERSION, the Daemon adds none: one reply, then DA1's.
+    assert_eq!(
+        typed_back(&mut spawned).await,
+        hex("\x1bP>|ghostty 1.3.2-dev (roundup)\x1b\\\x1b[?62;22c")
+    );
 }
 
 #[tokio::test]
@@ -201,7 +204,8 @@ async fn u7029c_a_reattach_after_a_restart_gives_the_core_a_zero_cell() {
         .lines()
         .filter_map(|line| serde_json::from_str(line).ok())
         .collect();
-    assert_eq!(displays.len(), 2, "{displays:?}");
+    // The XTVERSION probe's attach, then the two reattaches.
+    assert_eq!(displays.len(), 3, "{displays:?}");
     for display in displays {
         assert_eq!(display["cell"], serde_json::json!([0, 0]));
     }
@@ -225,7 +229,9 @@ async fn u6144b_a_terminal_claims_only_this_emulator() {
     let mut spawned = terminals.spawn(params).await.unwrap();
     let printed = drain(&mut spawned.output).await;
     assert!(
-        printed.contains("term=xterm-256color program=none version=none kitty=none images=none"),
+        printed.contains(
+            "term=xterm-256color program=ghostty version=1.3.2-dev (roundup) kitty=none images=none"
+        ),
         "{printed:?}"
     );
 }

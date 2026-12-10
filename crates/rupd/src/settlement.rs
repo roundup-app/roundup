@@ -3,17 +3,18 @@
 //! note's own delivery are never a child change, so none of them arms another.
 
 use parking_lot::Mutex;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::Path;
 
-use contracts::agent::{NodeKind, RailNode};
-use contracts::message::{Message, MessageStatus};
+use contracts::agent::NodeKind;
+use contracts::message::Message;
 use contracts::{Actor, Kind};
+use messages::digest::{DigestNode, DigestState};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-use crate::digest::{Reader, World};
+use crate::digest::Reader;
 
 /// Where the note names the child changes it answers, so a crash after sending finds it again.
 const TOKEN: &str = "settlement:";
@@ -82,35 +83,17 @@ impl Settlements {
     }
 }
 
-/// Every Agent below `door`, nested Workstreams included.
-fn descendants<'a>(nodes: &'a [RailNode], door: &str) -> Vec<&'a RailNode> {
-    let mut found: Vec<&RailNode> = Vec::new();
-    let mut parents = vec![door.to_owned()];
-    while let Some(parent) = parents.pop() {
-        for node in nodes
-            .iter()
-            .filter(|n| n.parent.as_deref() == Some(&parent))
-        {
-            if node.kind() == NodeKind::Agent {
-                found.push(node);
-            }
-            parents.push(node.id.clone());
-        }
-    }
-    found
-}
-
 /// What the children are, as one string: it moves when a child finishes a turn, is replaced or
 /// restarts, and by nothing the Door or the Daemon does.
-fn marker(children: &[&RailNode]) -> String {
+fn marker(children: &[&DigestNode]) -> String {
     let mut parts: Vec<String> = children
         .iter()
         .map(|c| {
-            let finished = c.status().map_or("0", |s| s.finished.as_str());
+            let finished = c.status.as_ref().map_or("0", |s| s.finished.as_str());
             format!(
                 "{}/{}/{finished}",
                 c.id,
-                c.attempt()
+                c.attempt
                     .as_ref()
                     .map_or("", contracts::agent::Ordinal::as_str)
             )
@@ -121,100 +104,154 @@ fn marker(children: &[&RailNode]) -> String {
     sum.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
-/// A child is at work, waiting on something or asking the user.
-fn busy(child: &RailNode) -> bool {
-    child
-        .status()
-        .is_some_and(|s| matches!(s.kind, Kind::Working | Kind::Blocked | Kind::NeedsYou))
+/// Which settlement note a Door needs once its children rest.
+enum DueKind {
+    /// Open Jobs with no report of their current Attempt block settlement until the Door decides.
+    Stop(Vec<String>),
+    /// Every child is settled; `sent` is true when a crashed pass already sent the note.
+    Settled { sent: bool },
 }
 
-/// A Door whose children changed and now rest: the marker to answer, and whether a crashed pass
-/// already sent its note.
+/// A Door whose children changed and now rest: the marker to answer and which note to send.
 struct Due {
     door: String,
     marker: String,
-    sent: bool,
-    /// The names of the open Jobs when this is their stop note, not the settled note.
-    stop: Vec<String>,
+    kind: DueKind,
 }
 
-/// DCL6: every Door to settle. `open` holds the Jobs with no report of their current Attempt and
-/// `waiting` what each Door has not yet been sent. `deferred` are the pending digests no inbox write
-/// carries until a Message that is no quiet digest comes, so they are no delivery to wait for.
-fn due(
-    nodes: &[RailNode],
-    sent: &[Message],
-    open: &HashSet<String>,
-    (waiting, deferred): (&HashMap<String, u32>, &HashSet<u32>),
+/// Outcome of one settlement pass: earliest quiet wait remaining and the Doors waiting on it.
+pub(crate) struct QuietWait {
+    pub(crate) wait: std::time::Duration,
+    pub(crate) doors: HashSet<String>,
+}
+
+/// Settle every Door in `state` (startup and lag recovery).
+pub(crate) async fn settle_all(
+    reader: &Reader,
+    messages: &messages::Messages,
     store: &Settlements,
-    now: i64,
-    quiet: &mut Option<i64>,
-) -> Vec<Due> {
-    let mut due = Vec::new();
-    for door in nodes.iter().filter(|n| n.kind() == NodeKind::Workstream) {
-        let children = descendants(nodes, &door.id);
-        let ids: HashSet<&str> = children
-            .iter()
-            .map(|c| c.id.as_str())
-            .chain([door.id.as_str()])
-            .collect();
-        let pending = sent.iter().any(|m| {
-            m.status == MessageStatus::Pending
-                && !deferred.contains(&m.id)
-                && ids.contains(m.to.as_str())
-        });
-        // A child that never finished a turn changed nothing worth settling.
-        let finished = children
-            .iter()
-            .any(|c| c.status().is_some_and(|s| s.finished != "0"));
-        // A stopped Door is told nothing; its changes wait for the start, as B21's entries do.
-        let stopped = door.status().is_some_and(|s| s.kind == Kind::Done);
-        if !finished
-            || stopped
-            || pending
-            || waiting.get(&door.id).is_some_and(|n| *n > 0)
-            || busy(door)
-            || children.iter().any(|c| busy(c))
+    state: &DigestState,
+) -> Option<QuietWait> {
+    let doors: Vec<String> = state.doors().iter().cloned().collect();
+    settle_doors(reader, messages, store, state, &doors).await
+}
+
+/// RC8901h: settle only `doors`, checking open Jobs and pending Messages only for a Door whose
+/// children are finished and at rest.
+pub(crate) async fn settle_doors(
+    reader: &Reader,
+    messages: &messages::Messages,
+    store: &Settlements,
+    state: &DigestState,
+    doors: &[String],
+) -> Option<QuietWait> {
+    if doors.is_empty() {
+        return None;
+    }
+    let agents = reader.agents()?;
+    let now = provenance::now_ms();
+    let mut quiet: Option<i64> = None;
+    let mut quiet_doors = HashSet::new();
+    let mut found = Vec::new();
+
+    for door_id in doors {
+        let Some(door) = state.node(door_id) else {
+            continue;
+        };
+        if door.kind != NodeKind::Workstream {
+            continue;
+        }
+        let stopped = door.status.as_ref().is_some_and(|s| s.kind == Kind::Done);
+        if stopped
+            || door.is_busy()
+            || !state.door_has_finished_child(&door.id)
+            || state.door_has_busy_child(&door.id)
         {
             continue;
         }
-        // The children have rested for the quiet period, or the pass after it comes back.
+        let children = state.descendants(&door.id);
+        let has_any_pending = std::iter::once(door.id.as_str())
+            .chain(children.iter().map(|c| c.id.as_str()))
+            .any(|id| state.pending_to(id).is_some());
+        if has_any_pending {
+            let ids: Vec<&str> = std::iter::once(door.id.as_str())
+                .chain(children.iter().map(|c| c.id.as_str()))
+                .collect();
+            match messages.has_non_deferred_pending(&ids).await {
+                Ok(true) => continue,
+                Ok(false) => {}
+                Err(err) => {
+                    log::warn!(
+                        "settlement could not read pending Messages for {}: {err}",
+                        door.id
+                    );
+                    continue;
+                }
+            }
+        }
+        match messages.waiting_count_unquiet(&door.id).await {
+            Ok(0) => {}
+            Ok(_) => continue,
+            Err(err) => {
+                log::warn!(
+                    "settlement could not read waiting count for {}: {err}",
+                    door.id
+                );
+                continue;
+            }
+        }
+        // The Door's own last turn counts too: a note answers a Door that has had the quiet
+        // period to take what it was just given, such as a started Door's replayed backlog.
         let last = children
             .iter()
-            .filter_map(|c| c.status().map(|s| s.since))
+            .chain(std::iter::once(&door))
+            .filter_map(|c| c.status.as_ref().map(|s| s.since))
             .max()
             .unwrap_or(0);
         let left = last + store.1 - now;
         if left > 0 {
-            *quiet = Some(quiet.map_or(left, |q| q.min(left)));
+            quiet = Some(quiet.map_or(left, |q| q.min(left)));
+            quiet_doors.insert(door.id.clone());
             continue;
         }
         let marker = marker(&children);
-        // An unfinished Job is never counted complete: its stop note gives the Door the choice to
-        // resume, replace or accept it first. Once that note is delivered the Door has chosen.
-        let stops = |m: &&Message| m.to == door.id && m.body.contains(&format!("{STOP}{marker}"));
-        let jobs: Vec<String> = children
-            .iter()
-            .filter(|c| open.contains(&c.id))
-            .map(|c| c.name.clone())
-            .collect();
+        let mut jobs = Vec::new();
+        let mut open_err = false;
+        for child in &children {
+            let attempt = child
+                .attempt
+                .as_ref()
+                .map(ToString::to_string)
+                .unwrap_or_default();
+            match agents.is_open_job(&child.id, &attempt, |id| {
+                Ok(messages
+                    .result_reports(id)?
+                    .into_iter()
+                    .map(|report| report.attempt)
+                    .collect())
+            }) {
+                Ok(true) => jobs.push(child.name.clone()),
+                Ok(false) => {}
+                Err(err) => {
+                    log::warn!("settlement could not read open Jobs: {err}");
+                    open_err = true;
+                    break;
+                }
+            }
+        }
+        if open_err {
+            continue;
+        }
         if !jobs.is_empty() {
-            let (waiting_on_door, told) =
-                sent.iter()
-                    .filter(stops)
-                    .fold((false, false), |(waiting, told), m| match m.status {
-                        MessageStatus::Pending => (true, told),
-                        _ => (waiting, true),
-                    });
+            let (waiting_on_door, told) = state.stop_note_state(&door.id, &marker);
             if waiting_on_door {
                 continue;
             }
             if !told {
-                due.push(Due {
+                found.push(Due {
                     door: door.id.clone(),
                     marker,
-                    sent: false,
-                    stop: jobs,
+                    kind: DueKind::Stop(jobs),
                 });
                 continue;
             }
@@ -229,113 +266,82 @@ fn due(
         if settled.as_deref() == Some(&marker) {
             continue;
         }
-        let token = format!("{TOKEN}{marker}");
-        due.push(Due {
-            sent: publishing.as_deref() == Some(&marker)
-                && sent
-                    .iter()
-                    .any(|m| m.to == door.id && m.body.contains(&token)),
+        found.push(Due {
+            kind: DueKind::Settled {
+                sent: publishing.as_deref() == Some(&marker)
+                    && state.has_settled_note(&door.id, &marker),
+            },
             door: door.id.clone(),
             marker,
-            stop: Vec::new(),
         });
     }
-    due
-}
 
-/// One pass: each Door whose children changed since its last settled note and now rest gets one.
-/// Answers the milliseconds until a Door's quiet period ends, so the caller passes again then.
-pub(crate) async fn settle(
-    reader: &Reader,
-    messages: &messages::Messages,
-    store: &Settlements,
-    world: &World,
-    waiting: &HashMap<String, u32>,
-    deferred: &HashSet<u32>,
-) -> Option<std::time::Duration> {
-    let agents = reader.agents()?;
-    let open: HashSet<String> = match agents.open_jobs(|id| {
-        Ok(messages
-            .result_reports(id)?
-            .into_iter()
-            .map(|report| report.attempt)
-            .collect())
-    }) {
-        Ok(jobs) => jobs.into_iter().map(|job| job.id).collect(),
-        Err(err) => {
-            log::warn!("settlement could not read open Jobs: {err}");
-            return None;
-        }
-    };
-    let mut quiet = None;
-    let found = due(
-        world.nodes(),
-        world.messages(),
-        &open,
-        (waiting, deferred),
-        store,
-        provenance::now_ms(),
-        &mut quiet,
-    );
     for due in found {
-        let Due {
-            door,
-            marker,
-            sent,
-            stop,
-        } = due;
-        if !stop.is_empty() {
-            let body = format!(
-                "[stopped] Every Agent in this Workstream is at rest, but {} has no report of its \
-                 current Attempt ({STOP}{marker}). For each, resume it, replace it, or accept \
-                 its outcome as it stands; the Workstream settles after you have.",
-                stop.join(", ")
-            );
-            let reply = reader
-                .call::<Message>(
-                    "message",
-                    "message.send",
-                    json!({"to": door, "kind": "note", "body": body}),
-                    Actor::daemon(),
-                )
-                .await;
-            if let Err(err) = reply {
-                log::warn!("stop note for {door} not sent: {err}");
+        let Due { door, marker, kind } = due;
+        match kind {
+            DueKind::Stop(stop) => {
+                let body = format!(
+                    "[stopped] Every Agent in this Workstream is at rest, but {} has no report of its \
+                     current Attempt ({STOP}{marker}). For each, resume it, replace it, or accept \
+                     its outcome as it stands; the Workstream settles after you have.",
+                    stop.join(", ")
+                );
+                let reply = reader
+                    .call::<Message>(
+                        "message",
+                        "message.send",
+                        json!({"to": door, "kind": "note", "body": body}),
+                        Actor::daemon(),
+                    )
+                    .await;
+                if let Err(err) = reply {
+                    log::warn!("stop note for {door} not sent: {err}");
+                }
             }
-            continue;
-        }
-        if !sent {
-            // Written before the note, so a crash after sending finds the note by its token.
-            let settled = store.row(&door).ok().and_then(|(settled, _)| settled);
-            if let Err(err) = store.write(&door, settled.as_deref(), Some(&marker)) {
-                log::warn!("settlement of {door} not stored: {err}");
-                continue;
+            DueKind::Settled { sent } => {
+                if !sent {
+                    // Written before the note, so a crash after sending finds the note by its token.
+                    let settled = match store.row(&door) {
+                        Ok((settled, _)) => settled,
+                        Err(err) => {
+                            log::warn!("settlement of {door} not read: {err}");
+                            continue;
+                        }
+                    };
+                    if let Err(err) = store.write(&door, settled.as_deref(), Some(&marker)) {
+                        log::warn!("settlement of {door} not stored: {err}");
+                        continue;
+                    }
+                    let body = format!(
+                        "[settled] Every Agent in this Workstream is at rest ({TOKEN}{marker}). Read the \
+                         authoritative Todos and Pads, reconcile them with what the Agents reported, then \
+                         clear the finished children in one `workstream_clear_finished` call, and \
+                         summarize for the user what is done and what remains, with the call's counts \
+                         and restore link."
+                    );
+                    let reply = reader
+                        .call::<Message>(
+                            "message",
+                            "message.send",
+                            json!({"to": door, "kind": "note", "body": body}),
+                            Actor::daemon(),
+                        )
+                        .await;
+                    if let Err(err) = reply {
+                        log::warn!("settled note for {door} not sent: {err}");
+                        continue;
+                    }
+                }
+                if let Err(err) = store.write(&door, Some(&marker), None) {
+                    log::warn!("settlement of {door} not stored: {err}");
+                }
             }
-            let body = format!(
-                "[settled] Every Agent in this Workstream is at rest ({TOKEN}{marker}). Read the \
-                 authoritative Todos and Pads, reconcile them with what the Agents reported, then \
-                 clear the finished children in one `workstream_clear_finished` call, and \
-                 summarize for the user what is done and what remains, with the call's counts \
-                 and restore link."
-            );
-            let reply = reader
-                .call::<Message>(
-                    "message",
-                    "message.send",
-                    json!({"to": door, "kind": "note", "body": body}),
-                    Actor::daemon(),
-                )
-                .await;
-            if let Err(err) = reply {
-                log::warn!("settled note for {door} not sent: {err}");
-                continue;
-            }
-        }
-        if let Err(err) = store.write(&door, Some(&marker), None) {
-            log::warn!("settlement of {door} not stored: {err}");
         }
     }
-    quiet.map(|ms| std::time::Duration::from_millis(ms.unsigned_abs() + 50))
+    quiet.map(|ms| QuietWait {
+        wait: std::time::Duration::from_millis(ms.unsigned_abs() + 50),
+        doors: quiet_doors,
+    })
 }
 
 #[cfg(test)]

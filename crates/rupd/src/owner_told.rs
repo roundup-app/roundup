@@ -6,7 +6,7 @@ use provenance::now_ms;
 use std::collections::HashMap;
 use std::time::Duration;
 
-use contracts::agent::{NodeKind, RailNode};
+use contracts::agent::RailNode;
 use contracts::todo::{Comment, Todo, TodoRow};
 use contracts::{Actor, ActorKind, Event, EventData, Kind};
 use serde_json::json;
@@ -249,13 +249,7 @@ impl Told {
     }
 }
 
-fn is_agent(node: &RailNode) -> bool {
-    match node.kind() {
-        NodeKind::Group | NodeKind::Extension => false,
-        NodeKind::Agent => true,
-        NodeKind::Workstream => node.attempt().is_some(),
-    }
-}
+use crate::wake::is_agent;
 
 /// Sends each idle Agent its waiting changes; an Agent that is gone or has no Terminal program
 /// is dropped, never retried.
@@ -266,9 +260,13 @@ async fn flush(told: &mut Told, reader: &Reader) {
     let Ok(nodes) = reader.rail().await else {
         return;
     };
+    let by_id: HashMap<&str, &RailNode> = nodes
+        .iter()
+        .filter(|n| is_agent(n))
+        .map(|n| (n.id.as_str(), n))
+        .collect();
     for id in told.waiting() {
-        let node = nodes.iter().find(|n| n.id == id && is_agent(n));
-        let Some(node) = node else {
+        let Some(node) = by_id.get(id.as_str()).copied() else {
             told.drop_agent(&id);
             continue;
         };
@@ -365,11 +363,22 @@ async fn read(told: &mut Told, reader: &Reader, event: &Event) {
 
 /// Runs until the Bus closes.
 pub async fn tell_owners(reader: Reader, mut events: rpc::Subscription) {
-    let todos = reader
-        .world()
+    let todos: Vec<TodoRow> = match reader
+        .call(
+            "todo",
+            "todo.list",
+            serde_json::Value::Null,
+            Actor::daemon(),
+        )
         .await
-        .map(|world| world.todos())
-        .unwrap_or_default();
+    {
+        Ok(todos) => todos,
+        Err(err) => {
+            // A Daemon without a todo module starts with none, as before.
+            log::warn!("owner told: initial todo.list failed: {err}");
+            Vec::new()
+        }
+    };
     let mut told = Told::new(todos);
     while let Some(event) = events.next().await {
         read(&mut told, &reader, &event).await;

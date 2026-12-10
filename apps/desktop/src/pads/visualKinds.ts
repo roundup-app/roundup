@@ -8,6 +8,7 @@ import { mountDrawing } from "./drawingBlock";
 import type { MermaidApi } from "./mermaidBlock";
 import { mountMermaid } from "./mermaidBlock";
 import { mountPick } from "./pickBlock";
+import { mountToy } from "./toyBlock";
 import type { AskFill, Controls, StatechartApi } from "./statechartBlock";
 import { mountStatechart } from "./statechartBlock";
 import type { VisualKind, VisualMount } from "./visualBlocks";
@@ -108,30 +109,24 @@ const drawnKinds = (ask?: AskFill) =>
     ["excalidraw", { textWhenFocused: false, mount: lazy(renderers.canvas, mountDrawing) }],
   ]);
 
-/** PK1: a `pick` block's options are drawn by the kinds above; `onPick` hears the writing Agent's name (or none) and the letter. */
-export const visualKinds = (onPick: (agent: string | null, letter: string) => void = () => {}, ask?: AskFill) => {
-  const kinds = drawnKinds(ask);
+/** PK1: a `pick` block's options are drawn by the kinds above; `onPick` hears the writing Agent's name (or none) and the letter. A `toy` block (TY1) is drawn beside it; `onUse` hears the writing Agent's name and the fill. */
+export const visualKinds = (onFill: (agent: string | null, fill: string) => void = () => {}) => {
+  const kinds = drawnKinds(onFill);
 
-  kinds.set("pick", { textWhenFocused: false, mount: mountPick(() => drawnKinds(), onPick) });
+  kinds.set("pick", { textWhenFocused: false, mount: mountPick(() => drawnKinds(), (agent, letter) => onFill(agent, copy.pickFill(letter))) });
+  kinds.set("toy", { textWhenFocused: false, mount: mountToy(onFill) });
 
   return kinds;
 };
 
-/** PK3, SC12: the Ask bar opens holding `text`; it names the writing Agent only when exactly one Workstream has that name. */
+/** PK3, TY3: a block fills the Ask bar; the fill names the writing Agent only when exactly one Workstream has that name. */
 export const useAskFill = () => {
   const connected = useContext(ConnectedProjectContext);
 
-  return (agent: string | null, text: string) => {
+  return (agent: string | null, fill: string) => {
     const named = agent === null ? [] : (connected?.rail.nodes ?? []).filter((node) => node.kind === "workstream" && node.name.toLowerCase() === agent.toLowerCase());
     const who = named.length === 1 && named[0] ? `@${named[0].name} ` : "";
 
-    connected?.panels.fillAsk(`${who}${text}`);
+    connected?.panels.fillAsk(`${who}${fill}`);
   };
-};
-
-/** PK3: a pick fills the Ask bar. */
-export const usePickFill = () => {
-  const fill = useAskFill();
-
-  return (agent: string | null, letter: string) => fill(agent, copy.pickFill("", letter));
 };

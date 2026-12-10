@@ -9,6 +9,7 @@ mod error;
 use error::Locked;
 pub use error::{Error, FileError};
 mod host;
+mod identity;
 pub use host::{MachineLoad, record_core};
 mod input;
 mod integration;
@@ -20,6 +21,7 @@ mod reattach;
 pub mod reconcile;
 mod remote;
 mod slots;
+mod snapshot;
 mod stream;
 pub use stream::InputEnded;
 mod recorder;
@@ -228,6 +230,8 @@ struct Shared {
     last_size: AtomicU32,
     /// U5984c: `<data dir>/pictures`, one folder a Terminal.
     pictures: std::path::PathBuf,
+    /// U5984h: the Ghostty version each machine's core answers XTVERSION with (`""` is this one).
+    ghostty: Mutex<BTreeMap<String, Option<String>>>,
 }
 
 impl Shared {
@@ -347,6 +351,7 @@ impl Terminals {
                 answer_status_query: AtomicBool::new(false),
                 last_size: AtomicU32::new(0),
                 pictures: dir.join("pictures"),
+                ghostty: Mutex::default(),
             }),
             integration_dir: dir.join("shell-integration"),
             next: AtomicU64::new(1),
@@ -477,6 +482,7 @@ impl Terminals {
         if self.shared.table()?.remove(&number).is_none() {
             return Err(Error::not_found(format!("terminal {id}")));
         }
+        self.remove_pictures(number);
         self.shared.changed(number, Vec::new());
         self.shared
             .bus
@@ -505,6 +511,7 @@ impl Terminals {
                 Err(err) => return Err(err),
             }
             self.shared.table()?.remove(number);
+            self.remove_pictures(*number);
             self.shared.changed(*number, Vec::new());
         }
         if !ids.is_empty() {
@@ -563,37 +570,10 @@ impl Terminals {
         Ok(())
     }
 
-    /// Return the Terminal's last screen and the output offset represented by it, from one cut.
-    pub fn snapshot(&self, id: &str) -> Result<Snapshot, RpcError> {
-        Ok(self.snapshot_in(id)?)
-    }
-
     /// The screen's `after` once the chunk it counts is in the log: `publish` holds the log's lock from
     /// before it releases the screen, so the wait here makes `after` the log's end.
     fn settled_after(state: &ScreenState) -> Result<u64, Error> {
         Ok(state.log.locked("terminal log lock")?.end())
-    }
-
-    fn snapshot_in(&self, id: &str) -> Result<Snapshot, Error> {
-        let screen = self.screen(id)?;
-        let mut state = screen.locked("terminal screen lock")?;
-        if !state.snapshot_available {
-            return Err(Error::conflict(format!(
-                "terminal {id} screen is too large to snapshot"
-            )));
-        }
-        let after = Self::settled_after(&state)?;
-        let parser = state
-            .ensure_parser()
-            .ok_or_else(|| Error::internal("terminal screen parser stopped"))?;
-        let (rows, cols) = parser.screen().size();
-        let data = screen::formatted_snapshot(parser.screen())?;
-        Ok(Snapshot {
-            cols,
-            rows,
-            after,
-            data: STANDARD.encode(data),
-        })
     }
 
     /// X13: the screen as it is now, as plain text. Changes nothing.

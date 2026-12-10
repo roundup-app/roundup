@@ -97,6 +97,7 @@ for line in sys.stdin:
         agents: agents.clone(),
         rail: agents.clone(),
         wake_gate: Default::default(),
+        wake_notify: Default::default(),
         sender: Default::default(),
         restarting: Default::default(),
         me: Default::default(),
