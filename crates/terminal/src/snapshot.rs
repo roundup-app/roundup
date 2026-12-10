@@ -38,7 +38,7 @@ impl Terminals {
         id: &str,
         state: &ScreenState,
     ) -> Result<Option<BTreeMap<String, String>>, Error> {
-        // Held through the sweep, so a cutter's push, which precedes its file write, waits for it.
+        // Locked through the sweep, so a cutter's push, which precedes its file write, waits for it.
         // Taken before the log: `publish` logs an OSC before its file leaves this list.
         let unpublished = state.unpublished.locked("terminal picture lock")?;
         let log = state.log.locked("terminal log lock")?;
