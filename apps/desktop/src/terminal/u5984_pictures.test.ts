@@ -52,7 +52,7 @@ const open = () => {
 
   const alive = () => drawn.filter(entry => entry.dispose.mock.calls.length === 0);
   const live = () => alive().filter(entry => (entry.options.width ?? 0) > 2);
-  const covers = () => alive().filter(entry => entry.options.width === 2);
+  const covers = () => alive().filter(entry => (entry.options.width ?? 0) <= 2);
 
   return { emulator, terminal, drawn, live, covers, write };
 };
@@ -96,6 +96,15 @@ it("u5984b_a_picture_in_a_fullscreen_program_is_shown", async () => {
   expect(live().length).toBeGreaterThan(0);
   live()[0]?.paint(element);
   expect(element.style.display).toBe("block");
+});
+
+it("u5984b_program_text_after_a_picture_stays_uncovered", async () => {
+  const { covers, write } = open();
+
+  await write(bytes(cutFixture));
+  await write(text("\x1b[10;64HX"));
+
+  expect(covers().find(entry => entry.line === 9)?.options.width).toBe(1);
 });
 
 it("u5984d_a_reopened_terminal_redraws_every_picture", async () => {

@@ -7,7 +7,7 @@ const PLACEHOLDER = String.fromCodePoint(0x10eeee);
 type Known = { path: string; cols?: number; rows?: number };
 
 /** A picture's rectangle of cells on one buffer line, and which part of the whole picture it shows. */
-type Slice = { key: string; line: number; x: number; width: number; height: number; path: string; spill?: boolean; part: { col: number; row: number; cols: number; rows: number } };
+type Slice = { key: string; line: number; x: number; width: number; height: number; path: string; spill?: number; part: { col: number; row: number; cols: number; rows: number } };
 
 type Direct = { seq: number; id: string; place: string; marker: IMarker; x: number; width: number; height: number; path: string };
 
@@ -74,11 +74,14 @@ const showInAlternate = (terminal: Terminal, element: HTMLElement, marker: IMark
 
 type Mark = { id: string; row: number | undefined; col: number | undefined };
 
-/** The glyph of a placeholder paints up to two cells right of its own; the two cells after a run are covered with the picture's decoration. */
-const spills = (terminal: Terminal, run: Run): boolean => {
-  const next = terminal.buffer.active.getLine(run.line)?.getCell(run.x + run.width);
+/** The glyph of a placeholder paints up to two cells right of its own: how many of the two cells after a run are blank, and so covered with the picture's decoration (program text there stays). */
+const spillCells = (terminal: Terminal, run: Run): number => {
+  const text = terminal.buffer.active.getLine(run.line);
+  let blank = 0;
 
-  return run.x + run.width < terminal.cols && (next?.getChars() ?? "") === "";
+  while (blank < 2 && run.x + run.width + blank < terminal.cols && (text?.getCell(run.x + run.width + blank)?.getChars() ?? "") === "") blank += 1;
+
+  return blank;
 };
 
 const markOf = (cell: IBufferCell, chars: string): Mark => {
@@ -180,7 +183,7 @@ export const attachPictures = (terminal: Terminal) => {
         const whole = entry && extent(run.id);
 
         if (entry && whole) {
-          const spill = spills(terminal, run);
+          const spill = spillCells(terminal, run);
 
           slices.push({ key: `${run.line}:${run.x}:${run.width}:${run.id}:${run.row}:${run.col}:${spill}`, line: run.line, x: run.x, width: run.width, height: 1, path: entry.path, spill, part: { col: run.col, row: run.row, ...whole } });
         }
@@ -221,11 +224,11 @@ export const attachPictures = (terminal: Terminal) => {
       element.append(pictureElement(slice));
     });
 
-    const cover = slice.spill ? terminal.registerDecoration({ marker, x: slice.x + slice.width, width: 2, height: slice.height, layer: "top" }) : undefined;
+    const cover = slice.spill ? terminal.registerDecoration({ marker, x: slice.x + slice.width, width: slice.spill, height: slice.height, layer: "top" }) : undefined;
 
     cover?.onRender((element) => {
       element.classList.add("terminal-picture-spill");
-      showInAlternate(terminal, element, marker, { x: slice.x + slice.width, width: 2, height: slice.height });
+      showInAlternate(terminal, element, marker, { x: slice.x + slice.width, width: slice.spill ?? 0, height: slice.height });
     });
     shown.set(slice.key, { decoration, marker, cover });
   };
