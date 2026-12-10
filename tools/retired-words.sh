@@ -57,6 +57,7 @@ alert_tokens = {
     "apps/desktop/src/fork/fs5979_fork_sheet.test.tsx": {"held"},
     "crates/contracts/src/identity.rs": {"held"},
     "crates/rupd/src/fork_tests.rs": {"held"},
+    "crates/rupd/src/cb8787_tests.rs": {"HELD", "HELD:", "hm8660b_a_hot_read_answers_while_a_write_is_held"},
     # B56b: the deadline note carries `held: <n>m`, as `scenarios/messages.md` words it.
     "crates/messages/src/wake.rs": {"held:"},
 }
