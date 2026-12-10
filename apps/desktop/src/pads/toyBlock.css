@@ -73,14 +73,6 @@
   content: "";
 }
 
-.toy-control [data-slot="slider-thumb"] input {
-  cursor: pointer;
-}
-
-.toy-control [data-slot="slider-thumb"] input:hover {
-  color: var(--accent);
-}
-
 .toy-control [data-slot="slider-thumb"]:hover::after {
   opacity: 0.8;
 }
