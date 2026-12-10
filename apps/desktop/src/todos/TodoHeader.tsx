@@ -93,11 +93,13 @@ export const TodoHeader = (props: {
         </AfterFirstFrame>
       </div>
     </header>
+    <AfterFirstFrame>
     <OwnerPicker target={picking} offers={offers} label={id => copy.ownersFor(id ?? "")} close={closePicker}
       choose={(id, owner) => { closePicker();
 
  if (!props.todo.done) void attempt(() => applied(() => connected.app.rpc("todo.assign", { id, owner }))); }} />
     <HomePicker target={moving} offers={() => homesToOffer(connected.rail.nodes, props.todo.home)} close={closeHome}
       choose={(id, home) => { closeHome(); void attempt(() => applied(() => connected.app.rpc("todo.move", { id, home }))); }} />
+    </AfterFirstFrame>
   </>;
 };

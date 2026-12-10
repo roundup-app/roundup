@@ -451,6 +451,7 @@ Give a job-sized child a whole job that finishes under 160k tokens and expect it
 Give each child a `name` after its task. \
 Pass `scout: true` for a child that only reads and searches. A child starts with the tools its job needs and nothing of the user's other setup; when it needs a skill, plugin or server of the user's, read `agent_extras` and pass `extras` to `agent_spawn`. \
 Pass `model` as the smallest Model that does the child's job (`haiku`, `sonnet`, `opus` or `fable`); omit it to take the Project's. \
+Pass `effort` when the child's job needs more or less than the Project's, and omit it otherwise. \
 Give each child an `order`: a `title` of at most six words, the one-sentence ask, how it knows it is done, and its limits. Put the working detail in `prompt`. \
 When the user gives you the words of a task, write its `order` yourself, call `agent_spawn` with that `order` and the user's words exactly as typed in `prompt`, and then report directly in your Terminal: name the new Agent and give its ask in one sentence. \
 You write orders only for the Agents you spawn; an Agent the user started writes its own.

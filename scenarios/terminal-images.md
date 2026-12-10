@@ -1,6 +1,6 @@
 # UI: the Terminal draws pictures from files (U5984b–U5984i)
 
-Module: `apps/desktop` (the webview) and `crates/terminal`. Ids: U5984b, U5984c, U5984d, U5984e, U5984f, U5984g, U5984h, U5984i, U6144b, U6146, U7029, U7029b, U7029c. Retired: U5984a, U5984, U5985, U6144, U6144a, U6144c, U6145. Terms: Agent, Terminal, Door, Bubble, Pad (`GLOSSARY.md`). Acceptance only.
+Module: `apps/desktop` (the webview) and `crates/terminal`. Ids: U5984b, U5984c, U5984d, U5984e, U5984f, U5984g, U5984h, U5984i, U5984j, U6144b, U6146, U7029, U7029b, U7029c. Retired: U5984a, U5984, U5985, U6144, U6144a, U6144c, U6145. Terms: Agent, Terminal, Door, Bubble, Pad (`GLOSSARY.md`). Acceptance only.
 
 **U5984a retired by U5984b to U5984h (2026-12-09).** The Terminal drew no pictures and Claude Code showed its file-name box. The owner picked "File path": the Daemon cuts each Kitty picture into a file and the App draws it. Its *No remote image* clause stays in force: `u5984a_a_remote_or_foreign_path_is_not_loaded` (`apps/desktop/src/terminal/u5984a_no_pictures.test.ts`) keeps `renderMarkdown.ts` drawing the alt text. Its *No answer* clause goes: herdr-core answers the Kitty query (U6146). Its *No spoofing* clause becomes U5984h.
 
@@ -74,4 +74,6 @@ The asset protocol scope is `$APPDATA/pictures/**`, no longer every `**/*.png`. 
 
 **U5984i every Ghostty path Claude Code turns on works or stays off.** Given a real Claude Code run in a roundup Terminal, then pictures draw (U5984b), a plain click on an OSC 8 link opens it once, a notification (OSC 777) shows or is ignored without printing text, and keys, scroll and synchronized output match `main`. Policy: recorded on the user's Mac with a real `claude` (L46), part 3 of the work.
 
-Observer: `cargo nextest` and Vitest in `just check` for U5984b to U5984f and U5984h; the user's Mac for U5984g and U5984i. Order: Daemon cut and store (U5984c, U5984d's list, U5984f, U5984h), then App draw (U5984b, U5984d, U5984e), then the Mac profile (U5984g, U5984i).
+**U5984j a delete names the picture it removes.** Source: the review of PR #9385. U5984c cuts `a=d` into `OSC 7503 ; delete ; <keys>` with only the placement keys, so `ESC _ G a=d,d=I,i=5 ; ESC \` arrived as `OSC 7503;delete;a=d` and the App could not tell which picture it removes. Given a program that writes `ESC _ G a=d,d=I,i=5 ; ESC \`, then the stream carries `OSC 7503 ; delete ; a=d ; d=I ; i=5 ST`: the delete selector `d` and the image id `i` (and the placement id `p` when sent) arrive with the placement keys, in the order written, and a delete with no `d` still carries the keys it has. Test: `u5984j_a_delete_names_the_picture_it_removes` (`crates/terminal/tests/scenarios/pictures.rs`, the bytes of the delete OSC for `d=I,i=5`, `d=i,i=5,p=2` and a bare `a=d`).
+
+Observer: `cargo nextest` and Vitest in `just check` for U5984b to U5984f, U5984h and U5984j; the user's Mac for U5984g and U5984i. Order: Daemon cut and store (U5984c, U5984d's list, U5984f, U5984h), then App draw (U5984b, U5984d, U5984e), then the Mac profile (U5984g, U5984i).

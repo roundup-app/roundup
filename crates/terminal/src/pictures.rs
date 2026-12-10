@@ -1,0 +1,416 @@
+//! U5984c: cuts each Kitty graphics APC (`ESC _ G <keys> ; <base64> ESC \`) out of a program's
+//! bytes, writes the picture to a file and puts one short private OSC in its place, so the log,
+//! the recorder and every subscriber carry a path and never picture bytes.
+//!
+//! The OSC is `ESC ] 7503 ; picture ; i=<id> ; p=<placement> ; path=<path> ; <keys> ESC \`, and a
+//! delete is `ESC ] 7503 ; delete ; <keys> ESC \`. The keys kept are those that place a picture.
+
+use base64::Engine as _;
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+/// The most base64 one picture may hold across its chunks: 20 MB of picture.
+const MAX_BASE64: usize = 28 * 1024 * 1024;
+/// The most a picture file may hold: 20 MB.
+const MAX_FILE: u64 = 20 * 1024 * 1024;
+const PLACEMENT_KEYS: &[&str] = &["a", "U", "c", "r", "x", "y", "C", "z"];
+const APC_START: &[u8] = b"\x1b_G";
+const ST: &[u8] = b"\x1b\\";
+
+#[derive(Default)]
+struct Assembling {
+    keys: Vec<(String, String)>,
+    base64: Vec<u8>,
+    spoiled: bool,
+}
+
+pub(crate) struct Cutter {
+    dir: PathBuf,
+    /// Bytes carried to the next feed: the unfinished APC, or the start of one.
+    pending: Vec<u8>,
+    assembling: Option<Assembling>,
+    paths: HashMap<String, PathBuf>,
+    /// Whether a `t=f` or `t=t` path names a file on this machine: false for a remote Terminal's program.
+    local_files: bool,
+}
+
+impl Cutter {
+    pub(crate) fn new(dir: PathBuf, local_files: bool) -> Self {
+        Self {
+            dir,
+            local_files,
+            pending: Vec::new(),
+            assembling: None,
+            paths: HashMap::new(),
+        }
+    }
+
+    /// `bytes` with each complete picture APC replaced; the tail of a split one waits for the next call.
+    pub(crate) fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(bytes.len());
+        // Where the pending APC's terminator may begin: its last byte could be the terminator's ESC.
+        let resume = self.pending.len().saturating_sub(1);
+        let mut work = std::mem::take(&mut self.pending);
+        work.extend_from_slice(bytes);
+        let mut at = 0;
+        loop {
+            let rest = tail(&work, at);
+            let Some(start) = find(rest, APC_START).map(|n| at + n) else {
+                // A bare ESC passes, since holding it would stall a program's own escape; only inside a
+                // chunked picture is the next APC's start expected, so only there is its start pending.
+                let keep = if self.assembling.is_some() {
+                    partial_start(rest)
+                } else {
+                    0
+                };
+                let (pass, pending) = rest.split_at(rest.len() - keep);
+                out.extend_from_slice(pass);
+                self.pending = pending.to_vec();
+                return out;
+            };
+            out.extend_from_slice(work.get(at..start).unwrap_or_default());
+            let from = if start == 0 {
+                resume.max(APC_START.len())
+            } else {
+                start + APC_START.len()
+            };
+            let Some(end) = find(tail(&work, from), ST).map(|n| from + n) else {
+                if work.len() - start > MAX_BASE64 + 4096 {
+                    self.assembling = None;
+                    return out;
+                }
+                self.pending = tail(&work, start).to_vec();
+                return out;
+            };
+            let body = work.get(start + APC_START.len()..end).unwrap_or_default();
+            out.extend_from_slice(&self.cut(body));
+            at = end + ST.len();
+        }
+    }
+
+    fn cut(&mut self, body: &[u8]) -> Vec<u8> {
+        let (head, payload) = match body.iter().position(|b| *b == b';') {
+            Some(n) => (body.get(..n).unwrap_or_default(), tail(body, n + 1)),
+            None => (body, &[][..]),
+        };
+        let keys = parse_keys(head);
+        let get = |name: &str| {
+            keys.iter()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| v.as_str())
+        };
+        let more = get("m") == Some("1");
+        if let Some(mut open) = self.assembling.take() {
+            // A continuation carries only `m` and `q`.
+            if open.base64.len() + payload.len() > MAX_BASE64 {
+                open.spoiled = true;
+            } else if !open.spoiled {
+                open.base64.extend_from_slice(payload);
+            }
+            if more {
+                self.assembling = Some(open);
+                return Vec::new();
+            }
+            return self.finish(open);
+        }
+        match get("a").unwrap_or("t") {
+            "t" | "T" => {
+                let open = Assembling {
+                    keys,
+                    base64: payload.to_vec(),
+                    spoiled: payload.len() > MAX_BASE64,
+                };
+                if more {
+                    self.assembling = Some(open);
+                    Vec::new()
+                } else {
+                    self.finish(open)
+                }
+            }
+            "p" => self.place(&keys),
+            "d" => osc("delete", &placement(&keys)),
+            _ => Vec::new(),
+        }
+    }
+
+    fn finish(&mut self, open: Assembling) -> Vec<u8> {
+        let get = |name: &str| {
+            open.keys
+                .iter()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| v.as_str())
+        };
+        let medium = get("t").unwrap_or("d");
+        if open.spoiled || get("f").unwrap_or("32") != "100" || !matches!(medium, "d" | "f" | "t") {
+            return Vec::new();
+        }
+        let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(&open.base64) else {
+            log::warn!("terminal picture: payload is not base64");
+            return Vec::new();
+        };
+        let file =
+            (medium != "d").then(|| PathBuf::from(String::from_utf8_lossy(&raw).into_owned()));
+        let png = match &file {
+            None => raw,
+            Some(_) if !self.local_files => return Vec::new(),
+            Some(path) => match read_file(path) {
+                Some(bytes) => bytes,
+                None => return Vec::new(),
+            },
+        };
+        if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Vec::new();
+        }
+        if let (Some(path), "t") = (&file, medium) {
+            let _ = std::fs::remove_file(path);
+        }
+        let digest: String = Sha256::digest(&png)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let path = self.dir.join(format!("{digest}.png"));
+        if let Err(err) = store(&path, &png) {
+            log::warn!("terminal picture: {err}");
+            return Vec::new();
+        }
+        let id = get("i").unwrap_or("0").to_owned();
+        self.paths.insert(id.clone(), path.clone());
+        picture(&id, &path, &open.keys)
+    }
+
+    fn place(&self, keys: &[(String, String)]) -> Vec<u8> {
+        let id = keys
+            .iter()
+            .find(|(k, _)| k == "i")
+            .map_or("0", |(_, v)| v.as_str());
+        match self.paths.get(id) {
+            Some(path) => picture(id, path, keys),
+            None => Vec::new(),
+        }
+    }
+}
+
+/// U5984f: the file a `t=f` or `t=t` transmit names, only when it is a regular file of at most 20 MB.
+/// A symlink is no regular file here, so it is never followed.
+fn read_file(path: &std::path::Path) -> Option<Vec<u8>> {
+    if !path.is_absolute() {
+        return None;
+    }
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_FILE {
+        return None;
+    }
+    std::fs::read(path).ok()
+}
+
+fn picture(id: &str, path: &std::path::Path, keys: &[(String, String)]) -> Vec<u8> {
+    let p = keys
+        .iter()
+        .find(|(k, _)| k == "p")
+        .map_or("0", |(_, v)| v.as_str());
+    let mut fields = format!("i={id};p={p};path={}", path.display());
+    for (key, value) in placement(keys) {
+        fields.push_str(&format!(";{key}={value}"));
+    }
+    osc("picture", &[("", fields)])
+}
+
+fn placement(keys: &[(String, String)]) -> Vec<(String, String)> {
+    keys.iter()
+        .filter(|(k, _)| PLACEMENT_KEYS.contains(&k.as_str()))
+        .cloned()
+        .collect()
+}
+
+/// `fields` are written as `key=value`, or raw when the key is empty.
+fn osc(verb: &str, fields: &[(impl AsRef<str>, impl AsRef<str>)]) -> Vec<u8> {
+    let mut text = format!("\x1b]7503;{verb}");
+    for (key, value) in fields {
+        text.push(';');
+        if !key.as_ref().is_empty() {
+            text.push_str(key.as_ref());
+            text.push('=');
+        }
+        text.push_str(value.as_ref());
+    }
+    text.push_str("\x1b\\");
+    text.into_bytes()
+}
+
+fn store(path: &std::path::Path, png: &[u8]) -> std::io::Result<()> {
+    if path.exists() {
+        return Ok(());
+    }
+    let dir = path.parent().unwrap_or(path);
+    std::fs::create_dir_all(dir)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    std::io::Write::write_all(&mut tmp, png)?;
+    tmp.persist(path).map(|_| ()).map_err(|err| err.error)
+}
+
+fn parse_keys(head: &[u8]) -> Vec<(String, String)> {
+    String::from_utf8_lossy(head)
+        .split(',')
+        .filter_map(|pair| pair.split_once('='))
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect()
+}
+
+fn tail(bytes: &[u8], from: usize) -> &[u8] {
+    bytes.get(from..).unwrap_or_default()
+}
+
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+/// How many trailing bytes could begin `ESC _ G`.
+fn partial_start(bytes: &[u8]) -> usize {
+    (1..APC_START.len())
+        .rev()
+        .find(|n| {
+            APC_START
+                .get(..*n)
+                .is_some_and(|prefix| bytes.ends_with(prefix))
+        })
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Claude Code 2.1.323's bytes, kept as hex text.
+    fn fixture() -> Vec<u8> {
+        let text: String = include_str!("../tests/fixtures/claude-code-kitty-u1.hex")
+            .split_whitespace()
+            .collect();
+        (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    fn cut_in(dir: &tempfile::TempDir, chunk: usize) -> Vec<u8> {
+        let mut cutter = Cutter::new(dir.path().to_path_buf(), true);
+        let mut out = Vec::new();
+        // An APC's three opening bytes arrive together; everything after them may be cut anywhere.
+        let fixture = fixture();
+        let first = find(&fixture, APC_START).unwrap() + APC_START.len();
+        out.extend(cutter.feed(&fixture[..first]));
+        for piece in fixture[first..].chunks(chunk) {
+            out.extend(cutter.feed(piece));
+        }
+        out
+    }
+
+    #[test]
+    fn u5984c_the_stream_carries_a_path_never_picture_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let whole = cut_in(&dir, usize::MAX);
+        for size in [1, 7, 4096] {
+            assert!(cut_in(&dir, size) == whole, "chunks of {size}");
+        }
+        let text = String::from_utf8_lossy(&whole);
+        assert_eq!(text.matches("\x1b]7503;picture;").count(), 1);
+        assert!(!whole.windows(3).any(|w| w == b"\x1b_G"));
+        assert_eq!(text.matches('\u{10eeee}').count(), 300);
+        let osc = text.split("\x1b]7503;").nth(1).unwrap();
+        let osc = osc.split("\x1b\\").next().unwrap();
+        assert!(osc.len() < 512, "{osc}");
+        assert!(osc.starts_with("picture;i=7161573;p=0;path="), "{osc}");
+        assert!(osc.ends_with(";a=T;U=1;c=60;r=5"), "{osc}");
+        let path = osc
+            .split("path=")
+            .nth(1)
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap();
+        let png = std::fs::read(path).unwrap();
+        let name: String = Sha256::digest(&png)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            path,
+            dir.path().join(format!("{name}.png")).to_str().unwrap()
+        );
+        assert!(png.starts_with(b"\x89PNG"));
+    }
+
+    fn transmit(cutter: &mut Cutter, medium: char, path: &std::path::Path) -> String {
+        let body = base64::engine::general_purpose::STANDARD.encode(path.to_str().unwrap());
+        let apc = format!("\x1b_Ga=T,t={medium},f=100,i=3;{body}\x1b\\");
+        String::from_utf8(cutter.feed(apc.as_bytes())).unwrap()
+    }
+
+    #[test]
+    fn u5984f_a_file_path_is_read_only_where_it_lives() {
+        let store = tempfile::tempdir().unwrap();
+        let src = tempfile::tempdir().unwrap();
+        let png = src.path().join("a.png");
+        std::fs::write(&png, b"\x89PNG\r\n\x1a\nbody").unwrap();
+        let mut cutter = Cutter::new(store.path().to_path_buf(), true);
+
+        let kept = transmit(&mut cutter, 'f', &png);
+        assert!(
+            kept.starts_with("\x1b]7503;picture;i=3;p=0;path="),
+            "{kept}"
+        );
+        assert!(png.exists(), "a t=f file stays");
+        std::fs::remove_file(&png).unwrap();
+        let stored = kept
+            .split("path=")
+            .nth(1)
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap();
+        assert!(
+            std::fs::read(stored).unwrap().ends_with(b"body"),
+            "the store outlives the program's file"
+        );
+
+        std::fs::write(&png, b"\x89PNG\r\n\x1a\nbody").unwrap();
+        assert!(transmit(&mut cutter, 't', &png).contains("path="));
+        assert!(!png.exists(), "a t=t file goes once read");
+
+        assert_eq!(transmit(&mut cutter, 'f', src.path()), "", "a directory");
+        assert_eq!(transmit(&mut cutter, 'f', &src.path().join("none.png")), "");
+        let big = src.path().join("big.png");
+        std::fs::File::create(&big)
+            .unwrap()
+            .set_len(MAX_FILE + 1)
+            .unwrap();
+        assert_eq!(transmit(&mut cutter, 'f', &big), "", "over 20 MB");
+        let text = src.path().join("t.png");
+        std::fs::write(&text, b"not a png").unwrap();
+        assert_eq!(transmit(&mut cutter, 'f', &text), "", "not an image");
+        std::fs::write(&png, b"\x89PNG\r\n\x1a\nbody").unwrap();
+        let mut remote = Cutter::new(store.path().to_path_buf(), false);
+        assert_eq!(
+            transmit(&mut remote, 't', &png),
+            "",
+            "a remote path is not read here"
+        );
+        assert!(png.exists(), "and a remote t=t path is not deleted here");
+        std::fs::write(&text, b"not a png").unwrap();
+        assert_eq!(transmit(&mut cutter, 't', &text), "");
+        assert!(text.exists(), "a t=t file that is no PNG stays");
+        assert_eq!(
+            transmit(&mut cutter, 's', &png),
+            "",
+            "shared memory is not read"
+        );
+    }
+
+    #[test]
+    fn a_delete_becomes_a_short_osc() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cutter = Cutter::new(dir.path().to_path_buf(), true);
+        let out = cutter.feed(b"a\x1b_Ga=d,d=I,i=5;\x1b\\b");
+        assert_eq!(out, b"a\x1b]7503;delete;a=d\x1b\\b");
+    }
+}

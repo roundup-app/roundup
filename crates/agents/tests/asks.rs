@@ -328,7 +328,7 @@ impl DoorHarness {
             loop {
                 if let contracts::EventData::AgentStatus(status) = events.recv().await.unwrap().data
                     && status.id == id
-                    && status.status.kind == contracts::Kind::Idle
+                    && status.status.label == "working"
                 {
                     break;
                 }

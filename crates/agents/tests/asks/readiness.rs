@@ -133,7 +133,7 @@ pub(super) async fn star(f: &DoorHarness, dir: &std::path::Path, id: &str) {
         loop {
             match events.recv().await.unwrap().data {
                 contracts::EventData::TerminalTitle(title)
-                    if already_idle && title.id == terminal && title.title.starts_with('✳') =>
+                    if title.id == terminal && title.title.starts_with('✳') =>
                 {
                     break;
                 }
