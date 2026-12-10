@@ -101,8 +101,21 @@ impl Run {
     }
 
     async fn start_with(child: Option<Child<'_>>) -> Self {
+        Self::start_in(child, false).await
+    }
+
+    /// `linked`: the Project folder is spelled through a symlink to its directory, as macOS
+    /// spells `/var` for `/private/var`.
+    async fn start_in(child: Option<Child<'_>>, linked: bool) -> Self {
         let root = tempfile::tempdir().unwrap();
-        let dir = root.path().canonicalize().unwrap().join("proj");
+        let real = root.path().canonicalize().unwrap();
+        let dir = if linked {
+            let link = real.join("link");
+            std::os::unix::fs::symlink(&real, &link).unwrap();
+            link.join("proj")
+        } else {
+            real.join("proj")
+        };
         std::fs::create_dir_all(dir.join("work")).unwrap();
         std::fs::write(root.path().join("caller.py"), CALLER).unwrap();
         let data = root.path().canonicalize().unwrap().join("data");
@@ -123,6 +136,20 @@ impl Run {
             params["settings"] = settings;
         }
         params
+    }
+
+    /// Returns once the Daemon has applied the Agent's hook Spool line, so its conversation is saved.
+    async fn saved_conversation(&self, id: &Value) {
+        let read = || async {
+            let tree = self.user.request("rail.tree", Value::Null).await.unwrap();
+            let saved = tree
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|n| n["id"] == *id && n["has_conversation"] == json!(true));
+            if saved { Ok(()) } else { Err("not yet") }
+        };
+        read.retry(patient()).await.expect("the saved conversation");
     }
 
     async fn agents(&self) -> usize {
@@ -267,17 +294,26 @@ async fn sd1_extra_dirs_survive_a_resume() {
         .await
         .unwrap();
     run.added_dirs(1).await;
+    run.saved_conversation(&node["id"]).await;
     run.user
         .request("agent.stop", json!({"id": node["id"]}))
         .await
         .unwrap();
-    let resume = || async {
-        run.user
-            .request("agent.resume", json!({"id": node["id"]}))
-            .await
-            .map_err(|e| e.to_string())
-    };
-    resume.retry(patient()).await.expect("the resume");
+    run.user
+        .request("agent.resume", json!({"id": node["id"]}))
+        .await
+        .expect("the resume");
     let launches = run.added_dirs(2).await;
     assert_eq!(launches[1], [inside.to_owned()]);
+}
+
+#[tokio::test]
+async fn sd5_the_spool_line_is_applied_when_the_temporary_directory_is_spelled_through_a_symlink() {
+    let run = Run::start_in(None, true).await;
+    let node = run
+        .user
+        .request("agent.spawn", run.spawn_with_dirs(&[]))
+        .await
+        .unwrap();
+    run.saved_conversation(&node["id"]).await;
 }
