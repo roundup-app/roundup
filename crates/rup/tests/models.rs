@@ -413,7 +413,10 @@ async fn a36_an_agents_spawn_takes_any_listed_model_and_effort() {
     };
 
     let unlisted = agent
-        .request("agent.spawn", json!({ "cwd": run.cwd(), "effort": "no-such" }))
+        .request(
+            "agent.spawn",
+            json!({ "cwd": run.cwd(), "effort": "no-such" }),
+        )
         .await
         .unwrap_err();
     assert_eq!(unlisted.code, rpc::code::INVALID_PARAMS);
