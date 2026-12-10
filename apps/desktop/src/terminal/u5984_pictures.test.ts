@@ -192,6 +192,7 @@ it("u5984o_a_picture_off_the_viewport_holds_no_decoded_image", async () => {
 
     held.push(div);
     document.body.append(div);
+
     entry.paint(div);
   });
 
