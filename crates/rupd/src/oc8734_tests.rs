@@ -127,6 +127,7 @@ fn todo_struct(id: u32, creator: &str, done: bool, blockers: Vec<u32>) -> Todo {
         owner: None,
         refs: vec![],
         priority: None,
+        handling: None,
         pr: None,
     }
 }

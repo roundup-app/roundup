@@ -502,3 +502,92 @@ async fn t4902_todo_values_and_history_have_no_duration() {
         assert!(!wire.to_string().contains("estimate_minutes"), "{wire}");
     }
 }
+
+#[tokio::test]
+async fn t9430a_handling_round_trips_and_clears() {
+    let dir = tempfile::tempdir().unwrap();
+    for handling in ["unattended", "prototype", "sandbox", "user"] {
+        let mut h = Harness::new(dir.path());
+        let todo = made(&h, json!({"title":"h","handling":handling})).await;
+        let id = todo["id"].clone();
+        assert_eq!(todo["handling"], handling);
+        assert_eq!(h.event_data()["handling"], handling);
+        assert_eq!(
+            h.call("todo.get", json!({"id":id})).await.unwrap()["handling"],
+            handling
+        );
+        let listed = h.call("todo.list", json!(null)).await.unwrap();
+        assert_eq!(
+            listed.as_array().unwrap().last().unwrap()["handling"],
+            handling
+        );
+        let renamed = h
+            .call("todo.update", json!({"id":id,"title":"renamed"}))
+            .await
+            .unwrap();
+        assert_eq!(renamed["handling"], handling);
+        let cleared = h
+            .call("todo.update", json!({"id":id,"handling":null}))
+            .await
+            .unwrap();
+        assert_eq!(cleared["handling"], json!(null));
+        let history = changes(&h, id.as_u64().unwrap() as u32).await;
+        let last = history["changes"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()
+            .clone();
+        assert_eq!(last["before"]["handling"], handling);
+        assert_eq!(last["after"]["handling"], json!(null));
+        let set = h
+            .call("todo.update", json!({"id":id,"handling":handling}))
+            .await
+            .unwrap();
+        assert_eq!(set["handling"], handling);
+        drop(h);
+        let h = Harness::new(dir.path());
+        assert_eq!(
+            h.call("todo.get", json!({"id":id})).await.unwrap()["handling"],
+            handling
+        );
+    }
+    let h = Harness::new(dir.path());
+    let plain = made(&h, json!({"title":"unset"})).await;
+    assert_eq!(plain["handling"], json!(null));
+}
+
+#[tokio::test]
+async fn t9430a_an_unknown_handling_is_invalid_params() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = Harness::new(dir.path());
+    let original = made(&h, json!({"title":"kept","handling":"user"})).await;
+    for bad in [
+        json!(""),
+        json!("User"),
+        json!("auto"),
+        json!(0),
+        json!(true),
+    ] {
+        let err = h
+            .call("todo.create", json!({"title":"bad","handling":bad}))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, code::INVALID_PARAMS);
+        let err = h
+            .call("todo.update", json!({"id":1,"handling":bad}))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, code::INVALID_PARAMS);
+    }
+    assert_eq!(h.call("todo.get", json!({"id":1})).await.unwrap(), original);
+    assert_eq!(
+        h.call("todo.list", json!(null))
+            .await
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}

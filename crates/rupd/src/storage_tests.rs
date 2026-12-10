@@ -648,6 +648,7 @@ fn todos_schema(db: &mut Connection, _: &Path) -> rusqlite::Result<()> {
         // T7708a: the Project's own migration adds the columns the Todos crate now reads.
         include_str!("../../storage/migrations/project/0060-todo-pr.sql"),
         include_str!("../../storage/migrations/project/0081-todo-owner-change.sql"),
+        include_str!("../../storage/migrations/project/0088-todo-handling.sql"),
     ] {
         db.execute_batch(sql)?;
     }

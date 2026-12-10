@@ -708,6 +708,7 @@ fn t5642b_narrow_history_matches_actor_semantics() {
                 Some(&agent("a")),
                 None,
                 None,
+                None,
                 0,
             )
             .unwrap();
