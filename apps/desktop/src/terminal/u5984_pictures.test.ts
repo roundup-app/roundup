@@ -162,7 +162,7 @@ it("u5984e_a_direct_placement_without_c_equals_1_moves_the_cursor_past_it", asyn
   expect([terminal.buffer.active.cursorX, terminal.buffer.active.cursorY]).toEqual([12, 6]);
 });
 
-it("u5984n_a_placement_loads_its_picture_file_once", async () => {
+it("u5984n_a_placement_loads_its_picture_file_once_while_in_view", async () => {
   const { terminal, live, write } = open();
   const created = vi.spyOn(document, "createElement");
   const images = () => created.mock.calls.filter(([tag]) => tag === "img").length;
@@ -172,12 +172,6 @@ it("u5984n_a_placement_loads_its_picture_file_once", async () => {
   created.mockClear();
   paintAll();
   expect(images()).toBe(5);
-
-  await write(text("\r\n".repeat(200)));
-  expect(live()).toHaveLength(0);
-  terminal.scrollToTop();
-  await frame();
-  expect(live()).toHaveLength(5);
   created.mockClear();
   paintAll();
   terminal.refresh(0, 59);
@@ -185,4 +179,38 @@ it("u5984n_a_placement_loads_its_picture_file_once", async () => {
   paintAll();
 
   expect(images()).toBe(0);
+});
+
+it("u5984o_a_picture_off_the_viewport_holds_no_decoded_image", async () => {
+  const { emulator, terminal, live, write } = open();
+  const held: HTMLElement[] = [];
+
+  const decoded = () => held.reduce((total, div) => total + div.querySelectorAll("img[src]").length, 0);
+
+  const paintAll = () => live().forEach((entry) => {
+    const div = document.createElement("div");
+
+    held.push(div);
+    document.body.append(div);
+    entry.paint(div);
+  });
+
+  await write(bytes(cutFixture));
+  paintAll();
+  expect(decoded()).toBe(5);
+
+  await write(text("\r\n".repeat(200)));
+  expect(live()).toHaveLength(0);
+  expect(decoded()).toBe(0);
+
+  terminal.scrollToTop();
+  await frame();
+  held.length = 0;
+  paintAll();
+  expect(decoded()).toBe(5);
+
+  emulator.dispose();
+  expect(decoded()).toBe(0);
+
+  held.forEach(div => div.remove());
 });
