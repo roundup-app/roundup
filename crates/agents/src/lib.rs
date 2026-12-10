@@ -180,6 +180,8 @@ pub struct Folded {
 pub(crate) enum StatusSource {
     Hooks,
     HooksAndProgram,
+    /// TS13: hooks, until a started Claude Code shows its empty prompt before any Signal.
+    HooksUntilPrompt,
     Program,
 }
 
@@ -191,12 +193,18 @@ impl StatusSource {
 
     /// Whether `Shared::observe_program` delivers `Observation::Program` to this Adapter.
     pub(crate) fn reads_program(self) -> bool {
-        matches!(self, Self::HooksAndProgram | Self::Program)
+        matches!(
+            self,
+            Self::HooksAndProgram | Self::HooksUntilPrompt | Self::Program
+        )
     }
 
     #[cfg(test)]
     pub(crate) fn is_hooked(self) -> bool {
-        matches!(self, Self::Hooks | Self::HooksAndProgram)
+        matches!(
+            self,
+            Self::Hooks | Self::HooksAndProgram | Self::HooksUntilPrompt
+        )
     }
 }
 
@@ -643,7 +651,7 @@ impl Agents {
     pub fn drop_hooks_for_test(&self, id: &str) {
         if let Some(Slot::Running(run)) = self.shared.runs().slot_mut(id) {
             let clock = Arc::clone(&self.shared.clock);
-            run.replace_fold(claude_code::hookless(move || clock()));
+            run.replace_fold(claude_code::starting::hookless(move || clock()));
         }
     }
 

@@ -49,6 +49,14 @@ fn prompt_holds_text(lines: &[String]) -> bool {
         .unwrap_or(false)
 }
 
+/// TS13: whether a Claude Code screen shows a prompt row with nothing typed on it.
+pub(crate) fn prompt_row_empty(lines: &[String]) -> bool {
+    lines
+        .iter()
+        .any(|line| line.trim_start_matches(['│', ' ']).starts_with(['>', '❯']))
+        && !prompt_holds_text(lines)
+}
+
 impl Agents {
     /// ISE8838b(d): the Daemon reads the Terminal's prompt row; a screen it cannot read counts as
     /// unsent input, since ending the session would lose it.

@@ -36,6 +36,7 @@ pub use placement::Call as PlacementCall;
 pub use stop::Call as StopCall;
 pub mod plugins;
 mod skills;
+mod starting;
 mod status_label;
 mod stop;
 mod vendor_list;
@@ -761,6 +762,11 @@ impl ClaudeCode {
                 self.commands_asked = false;
                 None
             }
+            Observation::Program { status, .. }
+                if self.hooked && self.starting_unsignalled() && status.kind == Kind::Idle =>
+            {
+                self.settle(Kind::Idle, "idle".into())
+            }
             Observation::Program { .. } if self.hooked => None,
             Observation::Signal(_)
             | Observation::Title(_)
@@ -862,7 +868,11 @@ impl ClaudeCode {
             compactions: self.compactions,
             retained: self.retained(),
             ended: self.ending != Ending::Running,
-            status_source: crate::StatusSource::from_hooked(self.hooked),
+            status_source: if self.starting_unsignalled() {
+                crate::StatusSource::HooksUntilPrompt
+            } else {
+                crate::StatusSource::from_hooked(self.hooked)
+            },
             next_due: self.tick_at(),
             needs_snapshot: self.ending == Ending::Running && self.background.stopped,
             quiet_since: self.quiet_since(),
@@ -890,36 +900,6 @@ impl AgentAdapter for ClaudeCode {
             view: self.view(),
         }
     }
-}
-
-/// The spawn seam: the adapter of a program that has just started, working until it says
-/// otherwise, and its first view.
-pub(crate) fn starting(
-    clock: impl Fn() -> i64 + Send + 'static,
-) -> (Box<dyn AgentAdapter + Send>, View) {
-    let adapter = ClaudeCode::starting(clock);
-    let view = adapter.view();
-    (Box::new(adapter), view)
-}
-
-/// B56: `starting`, for a program whose first prompt is typed after the session starts.
-pub(crate) fn starting_prompted(
-    clock: impl Fn() -> i64 + Send + 'static,
-) -> (Box<dyn AgentAdapter + Send>, View) {
-    let mut adapter = ClaudeCode::starting(clock);
-    adapter.awaiting_prompt = true;
-    let view = adapter.view();
-    (Box::new(adapter), view)
-}
-
-/// PS9.2: `starting`, for an Agent whose tooling pushes no Signal.
-#[cfg(feature = "test-support")]
-pub(crate) fn hookless(
-    clock: impl Fn() -> i64 + Send + 'static,
-) -> (Box<dyn AgentAdapter + Send>, View) {
-    let adapter = ClaudeCode::starting(clock).without_hooks();
-    let view = adapter.view();
-    (Box::new(adapter), view)
 }
 
 /// E3: mutable Context travels after the work text so A27's name still comes from the work.
