@@ -5,17 +5,32 @@ use std::collections::{HashMap, HashSet};
 /// Would giving `id` the blocker list `new` make `id` (transitively) block itself?
 /// `blockers_of` holds the current blocker list of every Todo.
 pub(crate) fn creates_cycle(blockers_of: &HashMap<u32, Vec<u32>>, id: u32, new: &[u32]) -> bool {
+    let Ok(cycle) = creates_cycle_with(id, new, |next| {
+        Ok::<Vec<u32>, std::convert::Infallible>(
+            blockers_of.get(&next).cloned().unwrap_or_default(),
+        )
+    });
+    cycle
+}
+
+/// Would giving `id` the blocker list `new` make `id` (transitively) block itself, reading only
+/// reachable blocker lists on demand?
+pub(crate) fn creates_cycle_with<E>(
+    id: u32,
+    new: &[u32],
+    mut blockers_of: impl FnMut(u32) -> Result<Vec<u32>, E>,
+) -> Result<bool, E> {
     let mut seen = HashSet::new();
     let mut stack = new.to_vec();
     while let Some(next) = stack.pop() {
         if next == id {
-            return true;
+            return Ok(true);
         }
         if seen.insert(next) {
-            stack.extend(blockers_of.get(&next).into_iter().flatten().copied());
+            stack.extend(blockers_of(next)?);
         }
     }
-    false
+    Ok(false)
 }
 
 #[cfg(test)]

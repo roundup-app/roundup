@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use contracts::Actor;
-use contracts::message::{Delivery, Message, MessageKind, MessageStatus, Reason, Route};
+use contracts::message::{Message, MessageKind, MessageStatus, Reason};
 use rpc::OpenError;
 
 mod wakes;
@@ -467,6 +467,20 @@ impl Store {
             .map_err(Error::internal)
     }
 
+    /// RC8901h: one Door's waiting count by primary key, without scanning other Doors.
+    pub(crate) fn door_waiting_one(&self, door: &str, with_quiet: bool) -> Result<u32, Error> {
+        let column = if with_quiet { "total" } else { "unquiet" };
+        self.db
+            .query_row(
+                &format!("SELECT {column} FROM door_waiting WHERE door = ?1"),
+                [door],
+                |row| row.get(0),
+            )
+            .optional()
+            .map(|count| count.unwrap_or(0))
+            .map_err(Error::internal)
+    }
+
     /// Every `pending` Message, oldest first.
     pub(crate) fn pending_all(&self) -> Result<Vec<Message>, Error> {
         // ES8859a: left to itself, SQLite walks the whole table to skip the sort by id.
@@ -788,65 +802,9 @@ impl Store {
             .map_err(Error::internal)?;
         Ok(changed == 1)
     }
-
-    pub(crate) fn set_route(
-        &self,
-        from: &str,
-        to: &str,
-        delivery: Delivery,
-        set_by: &str,
-    ) -> Result<(), Error> {
-        self.db
-            .execute(
-                "INSERT INTO routes (from_id, to_id, delivery, set_by) VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT(from_id, to_id) DO UPDATE SET
-                     delivery = excluded.delivery, set_by = excluded.set_by",
-                params![from, to, text_of(delivery), set_by],
-            )
-            .map_err(Error::internal)?;
-        Ok(())
-    }
-
-    /// M14: whether an Agent set the Route `from` to `to`; false for none, the user's or an Extension's.
-    pub(crate) fn route_set_by_agent(&self, from: &str, to: &str) -> Result<bool, Error> {
-        self.db
-            .query_row(
-                "SELECT set_by FROM routes WHERE from_id = ?1 AND to_id = ?2",
-                params![from, to],
-                |row| Ok(row.get::<_, String>(0)? == "agent"),
-            )
-            .optional()
-            .map(|set| set.unwrap_or(false))
-            .map_err(Error::internal)
-    }
-
-    pub(crate) fn get_route(&self, from: &str, to: &str) -> Result<Option<Delivery>, Error> {
-        self.db
-            .query_row(
-                "SELECT delivery FROM routes WHERE from_id = ?1 AND to_id = ?2",
-                params![from, to],
-                |row| from_text(0, &row.get::<_, String>(0)?),
-            )
-            .optional()
-            .map_err(Error::internal)
-    }
-
-    pub(crate) fn list_routes(&self) -> Result<Vec<Route>, Error> {
-        self.db
-            .prepare("SELECT from_id, to_id, delivery FROM routes ORDER BY from_id, to_id")
-            .and_then(|mut stmt| {
-                stmt.query_map([], |row| {
-                    Ok(Route {
-                        from: row.get(0)?,
-                        to: row.get(1)?,
-                        delivery: from_text(2, &row.get::<_, String>(2)?)?,
-                    })
-                })?
-                .collect()
-            })
-            .map_err(Error::internal)
-    }
 }
+
+mod routes;
 
 #[cfg(test)]
 thread_local! { static MATERIALIZED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }

@@ -492,8 +492,8 @@ impl Daemon {
         conn: &mut Conn,
         NodeId { id }: NodeId,
     ) -> Result<contracts::agent::Digest, RpcError> {
-        let world = self.reader().world().await?;
-        Ok(self.digests.ask(&conn.actor, &id, &world.sources())?)
+        let state = self.reader().load_state().await?;
+        Ok(self.digests.ask_state(&conn.actor, &id, &state)?)
     }
 
     fn ctx(&self, actor: Actor) -> Ctx {
@@ -783,20 +783,8 @@ pub mod test_support {
         clock: impl Fn() -> i64 + Send + Sync + 'static,
     ) -> (Daemon, Watchers) {
         assert!(data.is_absolute(), "test data directory must be absolute");
-        Daemon::open_stores(project, data, Observers::default(), |_| {
-            let bus = Bus::new();
-            let terminals = Arc::new(terminal::Terminals::open(data, bus.clone()).unwrap());
-            agents::Agents::open_in(
-                project,
-                data,
-                bus,
-                terminals,
-                launcher,
-                agents::worktree::Git::from_env(),
-                agents::Quiet::default().shared(),
-            )
-            .unwrap()
-            .with_clock(clock)
+        Daemon::open_stores(project, data, Observers::default(), |own| {
+            own.with_launcher_for_test(launcher).with_clock(clock)
         })
         .unwrap()
     }

@@ -68,6 +68,12 @@ impl Shared {
                 if let Err(err) = saved {
                     log::warn!("agents: delivery state of {id} not saved: {err}");
                 }
+                // RC8901h: the delivery state moves a Door's digest line and emits no event of its
+                // own, so the digest, which folds events and runs no timer, is told here.
+                shared.bus.emit(
+                    contracts::Actor::daemon(),
+                    contracts::EventData::RailChanged,
+                );
             }
             if let Err(err) = &result {
                 log::warn!("agents: the coordination text of {id} failed: {err}");
