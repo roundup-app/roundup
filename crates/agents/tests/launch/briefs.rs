@@ -388,3 +388,22 @@ fn a8646c_the_brief_names_the_clash_question_in_order() {
     ];
     assert!(order.windows(2).all(|pair| at(pair[0]) < at(pair[1])));
 }
+
+#[test]
+fn sc14_the_brief_tells_an_agent_to_link_a_broken_rule_and_answer_why() {
+    let s = setup();
+    for role in [Role::Agent, Role::Door] {
+        let text = brief(&s, "7", role);
+        let line = text
+            .lines()
+            .find(|l| l.starts_with("Statecharts:"))
+            .expect("the brief holds a statechart line");
+        for word in [
+            "When a rule breaks, link the Pad",
+            "the user can replay the break and ask why",
+            "when a message asks why a state breaks a rule or can be reached, answer about that path",
+        ] {
+            assert!(line.contains(word), "{word}");
+        }
+    }
+}

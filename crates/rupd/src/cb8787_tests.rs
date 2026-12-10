@@ -230,6 +230,28 @@ mod reads {
         ("route.list", "payload grows by design: one row per Route"),
     ];
 
+    /// HM8660: methods the `is_read` filter does not match and `GUARDED` leaves out, each with the
+    /// `hm8660b_a_hot_read_answers_while_a_write_is_held` case that holds its 100 ms.
+    const HELD: &[(&str, &str)] = &[
+        ("pad.delete", "pad.delete"),
+        ("message.reconcileWork", "message.reconcileWork"),
+        ("agent.printedCommands", "agent.printedCommands"),
+    ];
+
+    /// The methods HM8660b holds, each of which must be in `GUARDED`, `EXEMPT` or `HELD`.
+    const HM8660B: &[&str] = &[
+        "rail.tree",
+        "agent.signal",
+        "agent.worktreeState",
+        "agent.made",
+        "pad.list",
+        "pad.delete",
+        "message.reconcileWork",
+        "agent.printedCommands",
+        "link.read",
+        "import.list",
+    ];
+
     #[test]
     fn rc8901g_every_read_method_is_guarded() {
         let is_read = |name: &str| {
@@ -261,6 +283,26 @@ mod reads {
             missing.is_empty(),
             "a read method has no scaling guard: {missing:?}"
         );
+        let unlisted: Vec<&&str> = HM8660B
+            .iter()
+            .filter(|name| {
+                !GUARDED.iter().any(|(guarded, _)| guarded == *name)
+                    && !EXEMPT.iter().any(|(exempt, _)| exempt == *name)
+                    && !HELD.iter().any(|(blocked, _)| blocked == *name)
+            })
+            .collect();
+        assert!(
+            unlisted.is_empty(),
+            "a hot read is in no list: {unlisted:?}"
+        );
+        for (method, case) in HELD {
+            assert!(HM8660B.contains(method), "{method} is in HELD but not hot");
+            assert_eq!(method, case);
+            assert!(
+                !GUARDED.iter().any(|(guarded, _)| guarded == method),
+                "{method} is in HELD and GUARDED"
+            );
+        }
     }
 
     async fn store(

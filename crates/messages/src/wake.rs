@@ -134,6 +134,14 @@ impl Messages {
         lock(&self.inner.store).wakes()
     }
 
+    /// B56d: gives a request saved before due times existed the default deadline, counted from now.
+    pub fn assign_missing_due(&self, id: u32) -> Result<(), Error> {
+        let due_at = self
+            .now_ms()
+            .saturating_add(i64::from(DEFAULT_WITHIN_MIN) * MINUTE_MS);
+        lock(&self.inner.store).set_due_if_missing(id, due_at)
+    }
+
     /// B44: the request `id` if it is still open.
     pub fn wake(&self, id: u32) -> Result<Option<Wake>, Error> {
         lock(&self.inner.store).wake(id)

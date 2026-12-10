@@ -905,3 +905,89 @@ async fn b56c_a_finish_during_the_downtime_fires_as_b42_not_as_a_deadline() {
     assert!(!body.contains("deadline"), "{body}");
     still(&user, &s.w, "[wake]", 1).await;
 }
+
+fn null_due_env(clock: &tempfile::NamedTempFile) -> [(&'static str, String); 3] {
+    let path = clock.path().to_str().unwrap().to_owned();
+    [
+        (super::daemon::CORE_PERSIST, String::new()),
+        ("RUPD_MESSAGES_CLOCK", path.clone()),
+        ("RUPD_AGENTS_CLOCK", path),
+    ]
+}
+
+fn stored_dues(project: &Project) -> Vec<Option<i64>> {
+    project_db(project)
+        .prepare("SELECT due_at FROM wakes ORDER BY id")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+#[tokio::test]
+async fn b56d_a_request_saved_without_a_due_time_gets_one_at_the_first_open() {
+    let clock = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(clock.path(), "1000000").unwrap();
+    let owned = null_due_env(&clock);
+    let env: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let mut s = scene(&env).await;
+    s.project.crash();
+    save_request(&s.project, &s.w, &[&s.a], 0);
+    assert_eq!(stored_dues(&s.project), vec![None]);
+    std::fs::write(clock.path(), "2000000").unwrap();
+    s.project.restart(&env);
+    let user = s.project.client().await;
+    let assigned = poll_until("the assigned due time", async || {
+        let dues = stored_dues(&s.project);
+        dues.iter().all(Option::is_some).then_some(dues)
+    })
+    .await;
+    assert_eq!(assigned, vec![Some(2_000_000 + 60 * MINUTE_MS)]);
+    still(&user, &s.w, "[wake]", 0).await;
+}
+
+#[tokio::test]
+async fn b56d_the_deadline_note_fires_for_a_child_stuck_working_after_the_upgrade() {
+    let clock = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(clock.path(), "1000000").unwrap();
+    let owned = null_due_env(&clock);
+    let env: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let mut s = scene(&env).await;
+    s.project.crash();
+    save_request(&s.project, &s.w, &[&s.a], 0);
+    s.project.restart(&env);
+    let user = s.project.client().await;
+    still(&user, &s.w, "[wake]", 0).await;
+    std::fs::write(clock.path(), (1_000_000 + 60 * MINUTE_MS).to_string()).unwrap();
+    let found = notes(&user, &s.w, "[wake] deadline", 1).await;
+    assert_eq!(found.len(), 1);
+    still(&user, &s.w, "[wake]", 1).await;
+}
+
+#[tokio::test]
+async fn b56d_a_reopen_keeps_the_assigned_due_time_and_a_set_one_is_untouched() {
+    let clock = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(clock.path(), "1000000").unwrap();
+    let owned = null_due_env(&clock);
+    let env: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let mut s = scene(&env).await;
+    ask_within(&s.as_w, &[&s.b], 5).await.unwrap();
+    s.project.crash();
+    save_request(&s.project, &s.w, &[&s.a], 0);
+    s.project.restart(&env);
+    let user = s.project.client().await;
+    still(&user, &s.w, "[wake]", 0).await;
+    let assigned = 1_000_000 + 60 * MINUTE_MS;
+    assert_eq!(
+        stored_dues(&s.project),
+        vec![Some(1_000_000 + 5 * MINUTE_MS), Some(assigned)]
+    );
+    s.project.crash();
+    std::fs::write(clock.path(), (1_000_000 + 30 * MINUTE_MS).to_string()).unwrap();
+    s.project.restart(&env);
+    let user = s.project.client().await;
+    notes(&user, &s.w, "[wake] deadline", 1).await;
+    let dues = stored_dues(&s.project);
+    assert_eq!(dues, vec![Some(assigned)]);
+}

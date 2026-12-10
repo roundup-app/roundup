@@ -8,7 +8,8 @@ import { mountDrawing } from "./drawingBlock";
 import type { MermaidApi } from "./mermaidBlock";
 import { mountMermaid } from "./mermaidBlock";
 import { mountPick } from "./pickBlock";
-import type { Controls, StatechartApi } from "./statechartBlock";
+import { mountToy } from "./toyBlock";
+import type { AskFill, Controls, StatechartApi } from "./statechartBlock";
 import { mountStatechart } from "./statechartBlock";
 import type { VisualKind, VisualMount } from "./visualBlocks";
 
@@ -21,7 +22,7 @@ export type Renderers = {
 
 export const bundledRenderers: Renderers = {
   statechart: async () => {
-    const [{ createMachine, createActor }, layout] = await Promise.all([import("xstate"), loadLayout()]);
+    const [{ createMachine, createActor }, layout, { XYPanZoom, getViewportForBounds, PanOnScrollMode }] = await Promise.all([import("xstate"), loadLayout(), import("@xyflow/system")]);
 
     return {
       createMachine: (config) => {
@@ -31,6 +32,9 @@ export const bundledRenderers: Renderers = {
         return () => createActor(machine);
       },
       layout,
+      XYPanZoom,
+      getViewportForBounds,
+      panOnScrollMode: PanOnScrollMode.Free,
     };
   },
   mermaid: async () => {
@@ -96,32 +100,33 @@ export const emptyDrawing = { language: "excalidraw", body: '{"type":"excalidraw
 export const currentRenderers = () => renderers;
 
 /** The statechart viewer for a surface that draws its own controls, requested as a Pad's is. */
-export const statechartMount = (controls: Controls): VisualMount => lazy(renderers.statechart, (api) => mountStatechart(api, controls));
+export const statechartMount = (controls: Controls, ask?: AskFill): VisualMount => lazy(renderers.statechart, (api) => mountStatechart(api, controls, ask));
 
-const drawnKinds = () =>
+const drawnKinds = (ask?: AskFill) =>
   new Map<string, VisualKind>([
     ["mermaid", { textWhenFocused: true, mount: lazy(renderers.mermaid, mountMermaid) }],
-    ["statechart", { textWhenFocused: false, mount: lazy(renderers.statechart, mountStatechart) }],
+    ["statechart", { textWhenFocused: false, mount: lazy(renderers.statechart, (api) => mountStatechart(api, undefined, ask)) }],
     ["excalidraw", { textWhenFocused: false, mount: lazy(renderers.canvas, mountDrawing) }],
   ]);
 
-/** PK1: a `pick` block's options are drawn by the kinds above; `onPick` hears the writing Agent's name (or none) and the letter. */
-export const visualKinds = (onPick: (agent: string | null, letter: string) => void = () => {}) => {
-  const kinds = drawnKinds();
+/** PK1: a `pick` block's options are drawn by the kinds above; `onPick` hears the writing Agent's name (or none) and the letter. A `toy` block (TY1) is drawn beside it; `onUse` hears the writing Agent's name and the fill. */
+export const visualKinds = (onFill: (agent: string | null, fill: string) => void = () => {}) => {
+  const kinds = drawnKinds(onFill);
 
-  kinds.set("pick", { textWhenFocused: false, mount: mountPick(drawnKinds, onPick) });
+  kinds.set("pick", { textWhenFocused: false, mount: mountPick(() => drawnKinds(), (agent, letter) => onFill(agent, copy.pickFill(letter))) });
+  kinds.set("toy", { textWhenFocused: false, mount: mountToy(onFill) });
 
   return kinds;
 };
 
-/** PK3: a pick fills the Ask bar; the fill names the writing Agent only when exactly one Workstream has that name. */
-export const usePickFill = () => {
+/** PK3, TY3: a block fills the Ask bar; the fill names the writing Agent only when exactly one Workstream has that name. */
+export const useAskFill = () => {
   const connected = useContext(ConnectedProjectContext);
 
-  return (agent: string | null, letter: string) => {
+  return (agent: string | null, fill: string) => {
     const named = agent === null ? [] : (connected?.rail.nodes ?? []).filter((node) => node.kind === "workstream" && node.name.toLowerCase() === agent.toLowerCase());
     const who = named.length === 1 && named[0] ? `@${named[0].name} ` : "";
 
-    connected?.panels.fillAsk(copy.pickFill(who, letter));
+    connected?.panels.fillAsk(`${who}${fill}`);
   };
 };

@@ -58,6 +58,17 @@ impl Store {
             .map_err(Error::internal)
     }
 
+    /// Sets the due time of a request that has none; a request that has one is untouched.
+    pub(crate) fn set_due_if_missing(&self, id: u32, due_at: i64) -> Result<(), Error> {
+        self.db
+            .execute(
+                "UPDATE wakes SET due_at = ?2 WHERE id = ?1 AND due_at IS NULL",
+                params![id, due_at],
+            )
+            .map(drop)
+            .map_err(Error::internal)
+    }
+
     pub(crate) fn update_wake(&self, id: u32, finished: &[String], seen: u64) -> Result<(), Error> {
         self.db
             .execute(

@@ -127,6 +127,27 @@ async fn dcl2_idle_door_receives_while_child_works() {
     })
     .await;
 
+    // The child's idle fact, kept back until the Door started, reaches it as a Door turn of its own:
+    // the Door is at rest once every Message to it is delivered (the receipt is the turn's start)
+    // and its Kind is idle again.
+    let mut tick = tokio::time::interval(Duration::from_millis(10));
+    tokio::time::timeout(BOUND, async {
+        loop {
+            let messages = user.request("message.list", json!({})).await.unwrap();
+            let pending = messages
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| m["to"] == door && m["status"] == "pending");
+            if !pending && node(&user, &door).await["status"]["kind"] == "idle" {
+                break;
+            }
+            tick.tick().await;
+        }
+    })
+    .await
+    .expect("the Door at rest after its start Messages");
+
     // The child's turn begins and does not end.
     user.request(
         "agent.signal",

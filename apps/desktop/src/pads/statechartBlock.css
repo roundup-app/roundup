@@ -1,0 +1,307 @@
+.visual-statechart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.statechart-rules {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.statechart-rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-row);
+  background: var(--gray-3);
+}
+
+.statechart-verdict {
+  font-size: var(--text-caption);
+  font-weight: 600;
+}
+
+.statechart-rule.is-broken .statechart-verdict {
+  color: var(--red);
+}
+
+.statechart-rule.is-holds .statechart-verdict {
+  color: var(--green);
+}
+
+.statechart-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.statechart-rule.is-outlined {
+  background-image: linear-gradient(var(--selected), var(--selected));
+}
+
+.statechart-reason {
+  flex-basis: 100%;
+  color: var(--grey);
+  font-size: var(--text-small);
+}
+
+.statechart-reason:empty {
+  display: none;
+}
+
+.statechart-chart {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-row);
+  background: var(--gray-3);
+}
+
+.statechart-chart .visual-error {
+  margin: 0;
+  padding: var(--space-3);
+  white-space: normal;
+  font-size: var(--text-small);
+}
+
+.statechart-pane {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+
+.statechart-pane:active {
+  cursor: grabbing;
+}
+
+.statechart-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.statechart-canvas svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.statechart-line {
+  fill: none;
+  stroke: var(--grey);
+  stroke-width: 1.5;
+}
+
+.statechart-head {
+  fill: var(--grey);
+}
+
+.statechart-head-on {
+  fill: var(--accent);
+}
+
+.statechart-line.is-on {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+
+.statechart-state {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  max-width: 15em;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-row);
+  overflow-wrap: anywhere;
+  text-align: center;
+  font-size: var(--text-small);
+  line-height: var(--line-menu);
+  color: var(--text);
+  background: var(--surface);
+  border: var(--hairline-width) solid var(--hairline);
+  cursor: pointer;
+  transition: opacity var(--duration-instant) var(--easing-out);
+}
+
+.statechart-state:is(:hover, :focus-visible) {
+  border-color: var(--grey);
+}
+
+.statechart-state.is-red {
+  color: var(--red);
+}
+
+.statechart-state.is-lit {
+  background-image: linear-gradient(var(--selected), var(--selected));
+}
+
+.statechart-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.2em;
+  height: 1.2em;
+  border-radius: var(--radius-round);
+  background: var(--red);
+  color: var(--surface);
+  font-size: var(--text-caption);
+  font-weight: 700;
+}
+
+.statechart-label {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: max-content;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-chip);
+  background: var(--gray-3);
+  color: var(--text);
+  font-size: var(--text-caption);
+  line-height: 1.8;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.statechart-row {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.statechart-number {
+  display: none;
+  min-width: 1.4em;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--surface);
+  text-align: center;
+}
+
+.statechart-row.is-on .statechart-number {
+  display: inline-block;
+}
+
+.statechart-label.is-on {
+  color: var(--accent);
+}
+
+.statechart-canvas.is-replaying :is(.statechart-state, .statechart-label):not(.is-on, .is-lit),
+.statechart-canvas.is-replaying .statechart-line:not(.is-on) {
+  opacity: 0.3;
+}
+
+.statechart-probe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.statechart-probe :is(.statechart-state, .statechart-label) {
+  position: static;
+}
+
+.statechart-zoom {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  display: flex;
+  gap: var(--space-1);
+}
+
+.statechart-zoom button {
+  min-width: 2.4em;
+  min-height: 2.4em;
+}
+
+.statechart-bar {
+  position: absolute;
+  left: var(--space-2);
+  right: var(--space-2);
+  bottom: var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-row);
+  background: var(--surface);
+  border: var(--hairline-width) solid var(--hairline);
+  font-size: var(--text-small);
+}
+
+.statechart-bar[hidden] {
+  display: none;
+}
+
+.statechart-step {
+  flex: 1;
+  min-width: 8em;
+}
+
+.statechart-caption {
+  flex-basis: 100%;
+  color: var(--red);
+}
+
+.statechart-caption:empty {
+  display: none;
+}
+
+.statechart-state-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.statechart-state-list .statechart-state {
+  position: static;
+  padding: var(--space-1) var(--space-3);
+}
+
+.visual-statechart [aria-expanded]:not([data-button="icon"])::before {
+  content: "▸ ";
+}
+
+.visual-statechart [aria-expanded="true"]:not([data-button="icon"])::before {
+  content: "▾ ";
+}
+
+.statechart-values {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+}
+
+.statechart-values dd {
+  margin: 0;
+}
+
+.statechart-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.statechart-bar button {
+  min-width: 2.4em;
+  min-height: 2.4em;
+}
