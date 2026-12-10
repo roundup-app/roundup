@@ -510,3 +510,43 @@ async fn af1_the_tool_is_listed_for_every_engine() {
         let _ = shim.client.cancel().await;
     }
 }
+
+#[tokio::test]
+async fn b56a_the_mcp_tool_takes_within() {
+    use serde_json::{Value, json};
+    let project = super::start_daemon();
+    let shim = super::spawn_shim(&project.socket, "a1").await;
+    let tools = shim.client.list_all_tools().await.unwrap();
+    let wake = tools
+        .iter()
+        .find(|tool| tool.name == "agent_wake")
+        .expect("agent_wake is offered");
+    let schema = Value::Object((*wake.input_schema).clone());
+    assert_eq!(schema["required"], json!(["ids"]));
+    assert_eq!(
+        schema["properties"]["within"]["type"],
+        json!(["integer", "null"])
+    );
+    // Out-of-range and non-integer values fail validation before lookup; valid `within` passes validation.
+    for bad in [json!(0), json!(1441), json!(-3), json!(1.5)] {
+        let reply = shim
+            .call("agent_wake", json!({"ids": ["a2"], "within": bad}))
+            .await;
+        assert_eq!(reply.is_error, Some(true), "expected refusal for {bad}");
+        let msg = reply.content[0].as_text().unwrap().text.as_str();
+        assert!(
+            !msg.contains("gone") && !msg.contains("available Agent"),
+            "bad {bad} must fail parameter validation, got: {msg}"
+        );
+    }
+    let valid = shim
+        .call("agent_wake", json!({"ids": ["a2"], "within": 5}))
+        .await;
+    assert_eq!(valid.is_error, Some(true));
+    let msg = valid.content[0].as_text().unwrap().text.as_str();
+    assert!(
+        msg.contains("available Agent") || msg.contains("gone"),
+        "valid within: 5 passed parameter parsing and reached lookup, got: {msg}"
+    );
+    let _ = shim.client.cancel().await;
+}

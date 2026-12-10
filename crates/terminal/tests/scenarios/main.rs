@@ -12,6 +12,7 @@ mod common;
 mod control;
 mod in_process;
 mod owned;
+mod pictures;
 mod plain_text;
 mod program_status;
 mod read;
