@@ -727,7 +727,7 @@ export const createRuns = (host: Host, library: Library) => {
 
 		const adopted = saved.ask === undefined && run.agent === undefined ? await host.started?.(stepName(await host.todo(id), run)) : undefined;
 
-		if (adopted !== undefined) {
+		if (adopted !== undefined && adopted !== run.last) {
 			run.agent = adopted;
 			run.last = adopted;
 			run.log.push("run");
