@@ -155,13 +155,33 @@ pub fn render(commit: &str, options: &Options, settings: &Value) -> Result<Strin
         .iter()
         .map(|(name, value)| format!("\n          {name}: {}", quoted(value)))
         .collect();
-    Ok(TEMPLATE
-        .replace("@COMMIT@", commit)
-        .replace("@RUNNER@", &runner)
-        .replace("@CONTAINER@", &container)
-        .replace("@ENV@", &env)
-        .replace("@SECRET@", secret)
-        .replace("@PLUGINS@", &plugins))
+    let values = [
+        ("@COMMIT@", commit),
+        ("@RUNNER@", runner.as_str()),
+        ("@CONTAINER@", container.as_str()),
+        ("@ENV@", env.as_str()),
+        ("@SECRET@", secret),
+        ("@PLUGINS@", plugins.as_str()),
+    ];
+    // One pass, so a value holding a marker is never substituted again.
+    let mut out = String::with_capacity(TEMPLATE.len());
+    let mut rest = TEMPLATE;
+    while let Some(at) = rest.find('@') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        match values.iter().find(|(marker, _)| rest.starts_with(marker)) {
+            Some((marker, value)) => {
+                out.push_str(value);
+                rest = &rest[marker.len()..];
+            }
+            None => {
+                out.push('@');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    Ok(out)
 }
 
 /// Write the file under `repo`; the message names what to commit.

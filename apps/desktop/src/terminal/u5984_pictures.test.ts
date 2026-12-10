@@ -1,6 +1,8 @@
 import * as xtermModule from "@xterm/xterm";
 import type { IDecorationOptions, Terminal } from "@xterm/xterm";
+import * as v from "valibot";
 import { afterEach, expect, it, vi } from "vitest";
+import { pictureUrl } from "../app/tauri";
 import { createXtermEmulators } from "./emulator";
 
 const [cutFixture = ""] = Object.values(import.meta.glob<string>("./fixtures/claude-code-kitty-u1.cut.hex", { query: "?raw", import: "default", eager: true }));
@@ -214,4 +216,39 @@ it("u5984o_a_picture_off_the_viewport_holds_no_decoded_image", async () => {
   expect(decoded()).toBe(0);
 
   mounted.forEach(div => div.remove());
+});
+
+it("u5984p_a_replay_draws_each_slice_without_a_layout_read", async () => {
+  const { live, terminal, write } = open();
+  const screen = document.createElement("div");
+
+  screen.className = "xterm-screen";
+  const host = document.createElement("div");
+
+  host.append(screen);
+  vi.spyOn(terminal, "element", "get").mockReturnValue(host);
+
+  const reads = vi.spyOn(screen, "clientWidth", "get");
+  const created = vi.spyOn(document, "createElement");
+
+  await write(text("\x1b[?1049h"));
+  await write(bytes(cutFixture));
+  created.mockClear();
+  live().forEach(entry => entry.paint(document.createElement("div")));
+
+  const made = created.mock.results.flatMap(result => result.value instanceof HTMLImageElement ? [result.value] : []);
+
+  expect(made).toHaveLength(5);
+  expect(reads).toHaveBeenCalledTimes(1);
+});
+
+const [tauriConf = "{}"] = Object.values(import.meta.glob<string>("../../../../crates/desktop/tauri.conf.json", { query: "?raw", import: "default", eager: true }));
+
+it("u5984q_the_picture_url_is_one_the_csp_allows", () => {
+  const conf = v.parse(v.object({ app: v.object({ security: v.object({ csp: v.optional(v.nullable(v.string())) }) }) }), JSON.parse(tauriConf));
+  const url = new URL(pictureUrl(PATH));
+  const imgSrc = /(?:^|;)\s*img-src\s+([^;]*)/.exec(conf.app.security.csp ?? "img-src asset: http://asset.localhost")?.[1]?.split(/\s+/);
+
+  expect(imgSrc).toContain(url.protocol);
+  expect(imgSrc).toContain("http://asset.localhost");
 });
