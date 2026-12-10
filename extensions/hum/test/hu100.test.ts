@@ -201,7 +201,7 @@ describe("HU106", () => {
 		return async () => {
 			if (failing) {
 				failing = false;
-				throw new Error("rupd is restarting");
+				throw new Error("the daemon is restarting");
 			}
 		};
 	};
