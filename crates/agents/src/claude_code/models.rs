@@ -71,6 +71,8 @@ pub struct LaunchFacts {
     pub lean: Option<Lean>,
     /// ST1, ST2: what the starter sent with `agent.spawn`, merged into the `--settings` file.
     pub start_settings: Option<serde_json::Value>,
+    /// SD1, SD2: the folders the starter named, each a further `--add-dir`.
+    pub extra_dirs: Vec<String>,
 }
 
 /// What distinguishes a lean child within its Role, kept in the Project's data folder beside its

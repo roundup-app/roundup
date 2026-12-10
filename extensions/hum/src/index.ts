@@ -3,13 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRuns, type Host, type Library, type ReadyChange, type Report, type Saved, type StepSpawn, type TodoText, type CiStart } from "./run.ts";
 import type { Panel } from "../../../contracts/generated/extension/Panel";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 import { runCheck } from "./checks.ts";
 import { readChange } from "./change.ts";
 import { z } from "zod";
 import { LandArgs, landOnRunner } from "./ci-land.ts";
-import { Kind } from "./schema.ts";
+import { HumConfig, Kind } from "./schema.ts";
 import { loadLibrary } from "./library.ts";
+import { createIntake, pollEvery, type Gh, type Intake } from "./intake.ts";
 import { createSetup, RECORD } from "./setup.ts";
 import shipped from "../defaults/hum.json" with { type: "json" };
 
@@ -22,6 +24,7 @@ type Dollar = {
 		list(): Promise<readonly { id: number; done: boolean; owner: { id: string } | null }[]>;
 		comments(p: { id: number }): Promise<readonly { author: { id: string }; body: string }[]>;
 		ask(p: { id: number; text: string; choices: readonly string[] }): Promise<object>;
+		answer(p: { id: number; text: string }): Promise<object>;
 		complete(p: { id: number }): Promise<object>;
 		comment(p: { id: number; body: string }): Promise<object>;
 		assign(p: { id: number; owner: { kind: "user" | "ext"; id: string; parent: null } }): Promise<object>;
@@ -36,9 +39,9 @@ type Dollar = {
 		spawn(p: Partial<StepSpawn> & { prompt: string; cwd: string; visibility?: "shown" }): Promise<{ id: string }>;
 		land(p: { id: string }): Promise<object>;
 	};
-	readonly store: { get(p: { key: string }): Promise<Saved | true | null>; set(p: { key: string; value: Saved | true | null }): Promise<object> };
+	readonly store: { get(p: { key: string }): Promise<Saved | Intake | true | null>; set(p: { key: string; value: Saved | Intake | true | null }): Promise<object> };
 	readonly rail: { tree(): Promise<readonly { id: string; kind: string; name: string }[]> };
-	readonly settings: { get(): Promise<{ todosAtOnce: number; runCap: number; runsOn?: string }>; set(p: { name: "runsOn" | "defaultKind"; value: string }): Promise<object> };
+	readonly settings: { get(): Promise<{ todosAtOnce: number; runCap: number; runsOn?: string; githubIntake?: boolean }>; set(p: { name: "runsOn" | "defaultKind"; value: string }): Promise<object> };
 	readonly ci: { start(p: CiStart): Promise<object> };
 	readonly github: {
 		prCreate(p: { head: string; base: string; title: string; body: string }): Promise<{ number: number }>;
@@ -122,16 +125,30 @@ const runAt = async (command: string, cwd: string, commit: string) => {
 	}
 };
 
+/** HU100: where hum keeps the issues it made Todos from, and what it mirrored of each. */
+const INTAKE = "intake";
+
+const run = promisify(execFile);
+
+/** `gh` in the Project folder, the user's own sign-in. */
+const ghIn = (cwd: string): Gh => async (args) => (await run("gh", [...args], { cwd })).stdout;
+
+/** HU100: how often hum reads the ready issues and the questions' replies. */
+const POLL_MS = 60_000;
+
 /** HU70: where hum keeps the run of Todo `id` in `$.store`. */
 const runKey = (id: number): string => `run:${id}`;
 
-export const hostOf = (on: On, $: Dollar): Host => {
+/** HU102, HU101: what hum tells GitHub of a Todo made from an issue. */
+export type Mirror = { readonly asked: (id: number, text: string, choices: readonly string[]) => Promise<void>; readonly closes: (id: number) => Promise<string | undefined> };
+
+export const hostOf = (on: On, $: Dollar, mirror?: Mirror): Host => {
 	const project = async (): Promise<string> => (await $.daemon.ping()).project;
 
 	const load = async (id: number): Promise<Saved | undefined> => {
 		const kept = await $.store.get({ key: runKey(id) });
 
-		return kept === true || kept === null ? undefined : kept;
+		return kept === true || kept === null || "links" in kept ? undefined : kept;
 	};
 
 	return {
@@ -177,6 +194,7 @@ export const hostOf = (on: On, $: Dollar): Host => {
 	},
 	ask: async (params) => {
 		await $.todos.ask(params);
+		await mirror?.asked(params.id, params.text, params.choices);
 	},
 	comment: async (id, body) => {
 		await $.todos.comment({ id, body });
@@ -194,7 +212,9 @@ export const hostOf = (on: On, $: Dollar): Host => {
 		},
 	},
 	openPr: async (change) => {
-		return $.github.prCreate({ head: change.branch, base: change.base, title: change.title, body: change.body });
+		const closes = change.todo === undefined ? undefined : await mirror?.closes(change.todo);
+
+		return $.github.prCreate({ head: change.branch, base: change.base, title: change.title, body: closes === undefined ? change.body : `${change.body}\n\n${closes}` });
 	},
 	armAutoMerge: async (number) => {
 		await $.github.prAutoMerge({ number });
@@ -244,7 +264,41 @@ export const hostOf = (on: On, $: Dollar): Host => {
 
 export function register(on: On, _hello: Hello | null, $: Dollar): void {
 	// HU96: an invalid repo file fails the start, and every frame or action then fails with its error.
-	const started = (async () => createRuns(hostOf(on, $), loadLibrary((await $.daemon.ping()).project)))();
+	let intake: ReturnType<typeof createIntake> | undefined;
+
+	const mirror = {
+		asked: async (id: number, text: string, choices: readonly string[]) => void (await intake?.asked(id, text, choices)),
+		closes: async (id: number) => intake?.closes(id),
+	};
+
+	const started = (async () => {
+		const project = (await $.daemon.ping()).project;
+		const library = loadLibrary(project);
+		const config = library.config ?? HumConfig.parse(shipped);
+
+		intake = createIntake({
+			gh: ghIn(project),
+			enabled: async () => (await $.settings.get()).githubIntake === true,
+			readyLabel: config.readyLabel,
+			ownerLogins: config.ownerLogins,
+			load: async () => {
+				const kept = await $.store.get({ key: INTAKE });
+
+				return kept !== null && kept !== true && "links" in kept ? kept : undefined;
+			},
+			save: async (kept) => void (await $.store.set({ key: INTAKE, value: kept })),
+			file: async ({ title, body }) => {
+				const { id } = await $.todos.create({ title, body, blockers: [] });
+
+				await $.todos.assign({ id, owner: { kind: "ext", id: SELF, parent: null } });
+
+				return id;
+			},
+			answer: async (id, text) => void (await $.todos.answer({ id, text })),
+		});
+
+		return createRuns(hostOf(on, $, mirror), library);
+	})();
 
 	started.catch((error: Error) => console.error("hum start:", error));
 
@@ -286,11 +340,23 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 		return (await restored).reported(args);
 	});
 
+	// The CI runner is no Project: its Todos are the Project's, and the Project's hum reads the issues.
+	if (process.env.GITHUB_RUN_ID === undefined) {
+		pollEvery(POLL_MS, async () => {
+			await restored;
+			await intake?.poll();
+			await intake?.read();
+		});
+	}
+
 	on("todo", async (_dollar, frame) => {
 		if (frame.event === "owned") await (await restored).owned(frame.id);
 		else if (frame.event === "unblocked") await (await restored).unblocked(frame.id);
 		else if (frame.event === "ready" && frame.ready !== undefined) await (await restored).ready(frame.ready);
-		else if (frame.event === "answered" && frame.answer != null) await (await restored).answered(frame.id, { text: frame.answer });
+		else if (frame.event === "answered" && frame.answer != null) {
+			await (await restored).answered(frame.id, { text: frame.answer });
+			await intake?.answered(frame.id, frame.answer);
+		}
 		else if (frame.event === "taken" || frame.event === "lapsed") await (await restored).dropped(frame.id);
 	});
 

@@ -26,6 +26,8 @@ pub(crate) enum Entry {
 pub(crate) enum Gate {
     None,
     UserOnly,
+    /// HU102: the user, or the Extension that asked the Todo's open question.
+    UserOrAsker,
     /// EP1: only a connection that sent the start's secret to `app.attest`.
     Attested,
     RefTarget,
@@ -338,7 +340,7 @@ static TABLE: &[(&str, Policy)] = &[
     ("terminal.spawn", PLAIN),
     ("terminal.write", Policy { actor: Actor::TerminalWriter, gate: Gate::TerminalWrite, ..PLAIN }),
     ("todo.addRef", Policy { gate: Gate::RefTarget, observes: true, serial: Serial::Yes, ..PLAIN }),
-    ("todo.answer", Policy { after: After::TodoNotice, observes: true, serial: Serial::Yes, ..PLAIN }),
+    ("todo.answer", Policy { gate: Gate::UserOrAsker, after: After::TodoNotice, observes: true, serial: Serial::Yes, ..PLAIN }),
     ("todo.ask", Policy { observes: true, serial: Serial::Yes, ..PLAIN }),
     ("todo.assign", Policy { gate: Gate::Owner, after: After::TodoNotice, observes: true, serial: Serial::Yes, inputs: Inputs::Owner, ..PLAIN }),
     ("todo.checkPr", Policy { observes: true, ..PLAIN }),

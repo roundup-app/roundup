@@ -5,6 +5,7 @@ use claude_code::Permission;
 use handoff::Takes;
 use rail::NewAgent;
 
+mod dirs;
 mod start;
 
 /// Where a launch's conversation comes from.
@@ -55,6 +56,8 @@ pub(super) struct SpawnRequest {
     lean: Option<claude_code::Lean>,
     /// ST1: the settings the starter sent, kept with the Agent.
     start_settings: Option<serde_json::Value>,
+    /// SD1: the extra folders the starter named, kept with the Agent.
+    extra_dirs: Vec<String>,
     start_attribution: Option<contracts::agent::StartAttribution>,
     by_user_named: bool,
     settle_name: bool,
@@ -204,6 +207,8 @@ impl Agents {
         if mode {
             self.mode_of(ctx, &params)?;
         }
+        let home = self.dirs_home(ctx, &params.cwd);
+        dirs::check(&params.launch.extra_dirs, params.engine.as_deref(), &home)?;
         let engine = params.engine.take();
         let pair = self.choose_child(&mut params.launch, lean.as_ref(), engine)?;
         let (mode_prompt, (order, spawn_prompt)) = if mode {
@@ -252,6 +257,7 @@ impl Agents {
             pair,
             lean,
             start_settings: params.launch.settings,
+            extra_dirs: params.launch.extra_dirs,
             start_attribution: params.start_attribution,
             size,
             cwd: params.cwd,
@@ -373,6 +379,15 @@ impl Agents {
         Ok(size)
     }
 
+    /// SD1: the caller's own worktree, else the folder the child starts in.
+    fn dirs_home(&self, ctx: &Ctx, cwd: &str) -> PathBuf {
+        let worktree = (ctx.actor.kind == ActorKind::Agent)
+            .then(|| self.shared.node(&ctx.actor.id).ok())
+            .flatten()
+            .and_then(|node| node.worktree());
+        PathBuf::from(worktree.map_or_else(|| cwd.to_owned(), |worktree| worktree.path))
+    }
+
     /// LC4, LC7: only an Agent's own start is lean, so only it names a scout or extras.
     fn lean_of(
         &self,
@@ -441,6 +456,9 @@ impl Agents {
         }
         if let Some(settings) = &request.start_settings {
             Launcher::save_start_settings(&self.dir, &node.id, settings)?;
+        }
+        if !request.extra_dirs.is_empty() {
+            Launcher::save_extra_dirs(&self.dir, &node.id, &request.extra_dirs)?;
         }
         if let Some(before) = &request.before {
             rail.take_place(
