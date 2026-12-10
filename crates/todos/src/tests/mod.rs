@@ -13,6 +13,7 @@ mod deletion;
 // T4902 retires T29; its duration-only tests are removed.
 mod history;
 mod home;
+mod kill_date;
 mod lease;
 mod list_rows;
 mod ordering;

@@ -192,6 +192,8 @@ fn t5642a_batched_list_matches_individual_reads() {
                 None,
                 None,
                 None,
+                None,
+                None,
                 0,
             )
             .unwrap();
@@ -268,6 +270,8 @@ fn t5642a_list_preserves_the_callers_transaction() {
                 "body",
                 &[],
                 &Actor::user(),
+                None,
+                None,
                 None,
                 None,
                 None,

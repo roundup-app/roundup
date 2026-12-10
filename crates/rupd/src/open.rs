@@ -238,6 +238,8 @@ impl Daemon {
             gate: Arc::clone(&self.wake_gate),
             notify: Arc::clone(&self.wake_notify),
             clock_file: self.observers.messages_clock.clone(),
+            todos: Arc::clone(&self.todos),
+            ctx: Arc::new(self.ctx(Actor::daemon())),
         })
     }
 

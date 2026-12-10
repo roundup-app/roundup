@@ -13,6 +13,10 @@ export type Values = {
 	owner: Actor.Actor | null,
 	/**  U4698c: unset is no priority. */
 	priority: todo$Priority.Priority | null,
+	/**  T9432a. */
+	metric?: string,
+	/**  T9432a. */
+	kill_on?: string,
 	/**  T9430a: a change recorded before handling reads `None`. */
 	handling?: todo$Handling.Handling | null,
 };

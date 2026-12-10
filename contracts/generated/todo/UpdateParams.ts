@@ -14,6 +14,10 @@ export type UpdateParams = {
 	priority?: todo$Priority.Priority | null,
 	/**  T7708a: omitted preserves the link; null clears it; a number of at least 1 sets it. */
 	pr?: number | null,
+	/**  T9432a: omitted preserves the metric; null clears it; a line of at most 200 characters sets it. */
+	metric?: string | null,
+	/**  T9432a: omitted preserves the date; null clears it; `YYYY-MM-DD` sets it. */
+	kill_on?: string | null,
 	/**  T9430a: omitted preserves handling; null clears it; otherwise unattended, prototype, sandbox or user. */
 	handling?: todo$Handling.Handling | null,
 	expected_change?: number,

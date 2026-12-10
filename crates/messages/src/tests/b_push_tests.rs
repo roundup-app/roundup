@@ -641,6 +641,8 @@ async fn b21_two_stopped_changes_release_one_newest_entry_of_weight_two() {
             priority: None,
             handling: None,
             pr: None,
+            metric: None,
+            kill_on: None,
         });
         let changes = seen.changed(&digest::Sources {
             completed: std::collections::HashMap::new(),

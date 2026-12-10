@@ -185,6 +185,8 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Updated at (`updated_at`) | a Todo's last-change time | — |
 | PR link (`Todo.pr`) | Pull request | — |
 | PR check (`PrCheck`, `todo.checkPr`, `todo.checkPrs`, `todo.prChecked`) | same | — |
+| Metric (`Todo.metric`) | Metric | — |
+| Kill date (`Todo.kill_on`, `Kill`) | Kill date | — |
 | Delegate Board | same | — |
 | Busy until | "free now", "busy until <HH:MM>" | — |
 | Comment (`todo.comment`, `todo_comment`) | same | — |

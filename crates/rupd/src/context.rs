@@ -307,6 +307,8 @@ mod tests {
             priority: None,
             handling: None,
             pr: None,
+            metric: None,
+            kill_on: None,
         }
     }
 
