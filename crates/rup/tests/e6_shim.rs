@@ -207,7 +207,7 @@ os.execv(os.environ["E6_RUP_BIN"], [os.environ["E6_RUP_BIN"], *sys.argv[1:]])
         .unwrap();
     let id = agent["id"].as_str().unwrap();
     assert_eq!(agent["channel"], "pending");
-    let mut initial = None;
+    let mut last = None;
     let mut working = false;
     let mut stopped = false;
     let mut missing = false;
@@ -225,7 +225,7 @@ os.execv(os.environ["E6_RUP_BIN"], [os.environ["E6_RUP_BIN"], *sys.argv[1:]])
             .await;
         match event {
             EventData::AgentStatus(status) => {
-                initial.get_or_insert(status.status.kind);
+                last = Some(status.status.kind);
                 working |= status.status.kind == Kind::Working;
                 stopped |= working && status.status.kind == Kind::Idle;
             }
@@ -243,7 +243,7 @@ os.execv(os.environ["E6_RUP_BIN"], [os.environ["E6_RUP_BIN"], *sys.argv[1:]])
         .find(|node| node.id == id)
         .unwrap();
     assert_eq!(node.channel(), Some(Channel::Missing));
-    assert_eq!(node.status().unwrap().kind, initial.unwrap());
+    assert_eq!(node.status().unwrap().kind, last.unwrap());
     let hooks: Vec<Value> = std::fs::read_to_string(log)
         .unwrap()
         .lines()

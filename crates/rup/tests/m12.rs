@@ -195,12 +195,24 @@ async fn touches_of(client: &Client, agent: &str) -> Vec<Touch> {
 }
 
 async fn spawn_with(shim: &Shim, run: &Run, model: Option<&str>) -> CallToolResult {
+    spawn_on(shim, run, model, None).await
+}
+
+async fn spawn_on(
+    shim: &Shim,
+    run: &Run,
+    model: Option<&str>,
+    effort: Option<&str>,
+) -> CallToolResult {
     let mut arguments = json!({
         "cwd": run.cwd(),
         "role": "job", "order": {"kind": "work", "ask": "fix the build", "limits": []},
     });
     if let Some(model) = model {
         arguments["model"] = json!(model);
+    }
+    if let Some(effort) = effort {
+        arguments["effort"] = json!(effort);
     }
     shim.call("agent_spawn", arguments).await
 }
@@ -264,6 +276,66 @@ async fn m12_an_unlisted_model_is_refused_and_starts_nothing() {
     let message = text(&refused);
     assert!(
         message.contains("-32602") && message.contains("no-such-model"),
+        "{message}"
+    );
+
+    assert_eq!(rail_tree(&user).await.len(), tree);
+    assert_eq!(run.launches().len(), launches);
+    assert_eq!(touches_of(&user, &caller.id).await.len(), touches);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn m18_a_listed_effort_starts_the_child_on_it() {
+    let run = Run::start();
+    let user = run.project.client().await;
+    let (caller, shim) = run.caller(&user).await;
+
+    let spawned = spawn_on(&shim, &run, Some("opus"), Some("high")).await;
+    assert_eq!(spawned.is_error, Some(false), "{spawned:?}");
+
+    let children = children_of(&user, &caller.id).await;
+    assert_eq!(children[0].effort().as_deref(), Some("high"));
+    let launch = run.launch_number(2);
+    assert!(argv_has(&launch, "--model", "opus") && argv_has(&launch, "--effort", "high"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn m18_no_effort_takes_the_projects() {
+    let run = Run::start();
+    let user = run.project.client().await;
+    set_models(
+        &user,
+        json!([{"role": "subagent", "model": "opus", "effort": "low"}]),
+    )
+    .await;
+    let (caller, shim) = run.caller(&user).await;
+
+    let spawned = spawn_with(&shim, &run, None).await;
+    assert_eq!(spawned.is_error, Some(false), "{spawned:?}");
+
+    let children = children_of(&user, &caller.id).await;
+    assert_eq!(children[0].effort().as_deref(), Some("low"));
+    assert!(argv_has(&run.launch_number(2), "--effort", "low"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn m18_an_unlisted_effort_is_refused_and_starts_nothing() {
+    let run = Run::start();
+    let user = run.project.client().await;
+    let (caller, shim) = run.caller(&user).await;
+    let (tree, launches, touches) = (
+        rail_tree(&user).await.len(),
+        run.launches().len(),
+        touches_of(&user, &caller.id).await.len(),
+    );
+
+    let refused = spawn_on(&shim, &run, None, Some("no-such-effort")).await;
+    assert_eq!(refused.is_error, Some(true));
+    let message = text(&refused);
+    assert!(
+        message.contains("-32602")
+            && message.contains("no-such-effort")
+            && message.contains("high"),
         "{message}"
     );
 

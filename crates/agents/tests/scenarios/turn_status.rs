@@ -230,3 +230,31 @@ fn ts11_an_acknowledged_interrupt_makes_the_agent_idle_so_a_prompt_is_delivered(
         assert_eq!(turn.woke(), 1);
     }
 }
+
+#[test]
+fn ts12_a_running_first_turn_is_not_done_for_digest_or_prompt() {
+    let mut turn = Turn::new();
+    turn.event(0, "SessionStart");
+    turn.event(10, "UserPromptSubmit");
+    let woke = turn.woke();
+    turn.title(20, "◐ Incubating");
+    assert_eq!(turn.kind, Some(Kind::Working));
+
+    // The vendor's SessionEnd carries no user action; the program still runs.
+    turn.signal(
+        30,
+        json!({ "hook_event_name": "SessionEnd", "reason": "other" }),
+    );
+    turn.title(50, "◑ Incubating");
+
+    assert_eq!(turn.kind, Some(Kind::Working));
+    assert!(
+        !turn.announced.contains(&Kind::Done),
+        "{:?}",
+        turn.announced
+    );
+    assert_eq!(turn.woke(), woke);
+
+    assert_eq!(turn.event(70, "Stop"), Kind::Idle);
+    assert_eq!(turn.event(80, "SessionEnd"), Kind::Done);
+}
