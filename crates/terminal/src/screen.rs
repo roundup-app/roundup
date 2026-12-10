@@ -15,6 +15,8 @@ pub(super) struct ScreenState {
     pub(super) scheme_notices: bool,
     /// PS1–PS6: the records the program's reports made.
     pub(super) status: status::Mirror,
+    /// U5984m: picture files written and not yet in the log.
+    pub(super) unpublished: pictures::Unpublished,
 }
 
 pub(super) enum ScreenParser {
@@ -41,6 +43,7 @@ impl ScreenState {
             scrollback_rows,
             cols,
             rows,
+            unpublished: Arc::default(),
             scheme_notices: false,
             status: Default::default(),
         }

@@ -344,8 +344,6 @@ input.todo-tick {
 :is(.shelf-row, .rail-row)[data-selected="true"] .row-secondary { opacity: 1; }
 
 /* Parent-row failures reserve their owned-items control while exposing recovery. */
-.row-control-slot { display: inline-flex; }
-.row-control-slot[inert] { opacity: 0; pointer-events: none; }
 
 /* U4335a: glyph and name share the tree depth; notices keep their row target. */
 .shelf-row.todo-row {

@@ -16,10 +16,10 @@ Claude's `plugin list --json` reports, for both Door and child:
 
 | id | version | scope | enabled |
 |---|---|---|---|
-| hope@inline | 14.4.0 | session | true |
-| hunch@inline | 0.40.0 | session | true |
+| hope@inline | 14.6.0 | session | true |
+| hunch@inline | 0.42.0 | session | true |
 | hold@inline | 3.3.0 | session | true |
-| sound@inline | 0.11.0 | session | true |
+| sound@inline | 0.12.0 | session | true |
 
 Each installPath points to that plugin under the same roundup-owned
 `q11-plugins-…` directory. The directories remain readable across initial,

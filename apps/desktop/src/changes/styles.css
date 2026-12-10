@@ -71,8 +71,6 @@
 .note-recovery .note-recovered-batch { display: flex; flex-direction: column; gap: var(--space-2); }
 .note-recovery pre { font: inherit; margin: 0; }
 .note-recovery .diff-actions { flex-wrap: wrap; position: static; background: var(--transparent); }
-
-.note-recovery-positioner { pointer-events: none; }
 .note-recovery { pointer-events: auto; }
 
 /* U7186c, U7186d: the centre's Changes view over the Pane; tokens only. */
