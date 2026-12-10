@@ -396,8 +396,11 @@ impl Terminals {
                 Arc::clone(&screen),
             )
         });
+        let files = relink
+            .is_some()
+            .then(|| pictures::fetch_on(Arc::clone(&link)));
         tokio::spawn(async move {
-            let closed = host::feed(&shared, number, stream, relink, &screen, &output).await;
+            let closed = host::feed(&shared, number, stream, relink, files, &screen, &output).await;
             let code = match closed {
                 Ok(Some(code)) => Some(code),
                 Ok(None) => {
