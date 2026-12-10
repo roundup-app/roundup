@@ -82,20 +82,26 @@ impl Daemon {
         });
         let base_at = begun.elapsed();
         let order_pause = observers.order_pause;
-        let agents = Arc::new(
-            configure(agents::Agents::open(
-                project,
-                dir,
-                bus.clone(),
-                Arc::clone(&terminals),
-                Arc::clone(&wiring) as Arc<dyn agents::Wiring>,
-            )?)
-            .with_wiring(wiring)
-            .with_order_pause(order_pause.unwrap_or(agents::ORDER_PAUSE))
-            .with_steer_effect(steer_effect_observer(&observers))
-            .with_resume_effect(resume_effect_observer(&observers))
-            .with_overview_hold(overview_read_observer(&observers)),
-        );
+        let agents = configure(agents::Agents::open(
+            project,
+            dir,
+            bus.clone(),
+            Arc::clone(&terminals),
+            Arc::clone(&wiring) as Arc<dyn agents::Wiring>,
+        )?)
+        .with_wiring(wiring)
+        .with_order_pause(order_pause.unwrap_or(agents::ORDER_PAUSE))
+        .with_steer_effect(steer_effect_observer(&observers))
+        .with_resume_effect(resume_effect_observer(&observers))
+        .with_overview_hold(overview_read_observer(&observers));
+        let agents = match observers.agents_clock.clone() {
+            Some(path) => {
+                let clock = observers::file_clock(path);
+                agents.with_clock(move || clock())
+            }
+            None => agents,
+        };
+        let agents = Arc::new(agents);
         let agents_at = begun.elapsed();
         let agents_module: Arc<dyn Module> = agents.clone();
         let pads = Arc::new(pads::Pads::open(dir, bus.clone())?);
@@ -129,6 +135,7 @@ impl Daemon {
             program_statuses: Default::default(),
             terminals: Arc::clone(&terminals),
             wake_gate: Default::default(),
+            wake_notify: Default::default(),
             restarting: Default::default(),
             me: Default::default(),
             attest_secret: Default::default(),
@@ -229,6 +236,8 @@ impl Daemon {
             digests: Arc::clone(&self.digests),
             bus: self.bus.clone(),
             gate: Arc::clone(&self.wake_gate),
+            notify: Arc::clone(&self.wake_notify),
+            clock_file: self.observers.messages_clock.clone(),
         })
     }
 
@@ -241,6 +250,7 @@ impl Daemon {
             self.project_key.clone(),
         )
         .with_agents(Arc::clone(&self.agents))
+        .with_pads(Arc::clone(&self.pads))
     }
 
     pub(crate) fn register(&mut self, module: Arc<dyn Module>) {

@@ -192,15 +192,4 @@ impl<'a> Projection<'a> {
     pub(super) fn pad_name(&self, pad: usize) -> &'a str {
         self.pad_names.get(pad).copied().unwrap_or_default()
     }
-
-    /// U7946b: why `child`'s first prompt was not delivered, when it was not.
-    pub(super) fn undelivered_of(&self, child: &RailNode) -> Option<&'a str> {
-        self.undelivered.get(child.id.as_str()).copied()
-    }
-
-    /// The turn `child` last completed, from the Adapter.
-    pub(super) fn completed_of(&self, child: &RailNode) -> Option<&'a (String, i64, i64, String)> {
-        let &index = self.ids.get(child.id.as_str())?;
-        self.completed.get(index).copied().flatten()
-    }
 }
