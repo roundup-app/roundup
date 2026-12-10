@@ -937,5 +937,7 @@ async fn t21_the_cli_comment_is_the_same_call() {
 #[path = "cli/tool_catalogue.rs"]
 mod tool_catalogue;
 
+#[path = "cli/kill_fields.rs"]
+mod kill_fields;
 #[path = "cli/pads.rs"]
 mod pads;

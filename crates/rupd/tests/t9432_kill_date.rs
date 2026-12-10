@@ -29,26 +29,30 @@ struct Scene {
     owner: String,
 }
 
+fn launch(dir: &Path, data: &Path, clock: &Path) -> rupd_harness::Rupd {
+    let rupd = PathBuf::from(env!("CARGO_BIN_EXE_rupd"));
+    let rup = rupd.with_file_name("rup");
+    assert!(rup.is_file(), "cargo build -p rup first");
+    let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rup/tests/e2e/fake_claude.py");
+    rupd_harness::start(&rupd, dir, true, |command| {
+        command
+            .current_dir(dir)
+            .env("CLAUDE_CONFIG_DIR", dir.join("claude-config"))
+            .env("ROUNDUP_RUP_BIN", &rup)
+            .env("ROUNDUP_CLAUDE_BIN", &fake)
+            .env("ROUNDUP_DATA_DIR", data)
+            .env("RUPD_MESSAGES_CLOCK", clock)
+            .env("RUPD_AGENTS_CLOCK", clock);
+    })
+}
+
 impl Scene {
     async fn start() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
         let clock = dir.path().join("clock");
         std::fs::write(&clock, "0").unwrap();
-        let rupd = PathBuf::from(env!("CARGO_BIN_EXE_rupd"));
-        let rup = rupd.with_file_name("rup");
-        assert!(rup.is_file(), "cargo build -p rup first");
-        let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rup/tests/e2e/fake_claude.py");
-        let daemon = rupd_harness::start(&rupd, dir.path(), true, |command| {
-            command
-                .current_dir(dir.path())
-                .env("CLAUDE_CONFIG_DIR", dir.path().join("claude-config"))
-                .env("ROUNDUP_RUP_BIN", &rup)
-                .env("ROUNDUP_CLAUDE_BIN", &fake)
-                .env("ROUNDUP_DATA_DIR", data.path())
-                .env("RUPD_MESSAGES_CLOCK", &clock)
-                .env("RUPD_AGENTS_CLOCK", &clock);
-        });
+        let daemon = launch(dir.path(), data.path(), &clock);
         let user = Client::connect(&daemon.socket).await.unwrap();
         let node = user
             .request(
@@ -66,6 +70,36 @@ impl Scene {
             user,
             owner,
         }
+    }
+
+    /// Stops the Daemon, sets the clock to `ms` while it is down, and opens the Project again.
+    async fn reopen_at(&mut self, ms: i64) {
+        self.daemon.child.kill().unwrap();
+        self.daemon.child.wait().unwrap();
+        self.set_clock(ms);
+        self.daemon = launch(self._dir.path(), self._data.path(), &self.clock);
+        self.user = Client::connect(&self.daemon.socket).await.unwrap();
+    }
+
+    async fn get(&self, id: u64) -> Value {
+        self.user
+            .request("todo.get", json!({"id": id}))
+            .await
+            .unwrap()
+    }
+
+    async fn history(&self, id: u64) -> usize {
+        self.user
+            .request("todo.getHistory", json!({"id": id}))
+            .await
+            .unwrap()["changes"]
+            .as_array()
+            .unwrap()
+            .len()
+    }
+
+    async fn quiet(&self) {
+        tokio::time::sleep(Duration::from_millis(500)).await;
     }
 
     async fn todo(&self, params: Value) -> u64 {
@@ -93,7 +127,7 @@ impl Scene {
             .collect()
     }
 
-    /// The entries Needs you lists for the Todo `id`: its unread comments.
+    /// The entries Needs you lists for the Todo `id`: its unread comments (T23, `todo.unread`, which the Inbox reads).
     async fn unread(&self, id: u64) -> usize {
         let got = self.user.request("todo.unread", Value::Null).await.unwrap();
         got.as_array()
@@ -183,4 +217,98 @@ async fn t9432c_a_date_ahead_stays_unfired_until_the_clock_reaches_it() {
     assert_eq!(s.unread(1).await, 0, "a date still ahead stays unfired");
     s.set_clock(11 * DAY_MS);
     s.wait(|| async { s.unread(1).await == 1 }).await;
+}
+
+#[tokio::test]
+async fn t9432b_a_firing_is_not_repeated_after_restart() {
+    let mut s = Scene::start().await;
+    let id = s
+        .todo(json!({"title": "mine", "kill_on": "1970-01-03"}))
+        .await;
+    s.set_clock(AFTER);
+    s.wait(|| async { s.unread(id).await == 1 }).await;
+    s.reopen_at(AFTER).await;
+    s.quiet().await;
+    assert_eq!(s.unread(id).await, 1);
+    s.reopen_at(AFTER + DAY_MS).await;
+    s.quiet().await;
+    assert_eq!(s.unread(id).await, 1);
+}
+
+#[tokio::test]
+async fn t9432b_a_new_date_fires_again() {
+    let s = Scene::start().await;
+    let id = s
+        .todo(json!({"title": "mine", "kill_on": "1970-01-03"}))
+        .await;
+    s.set_clock(AFTER);
+    s.wait(|| async { s.unread(id).await == 1 }).await;
+    s.user
+        .request("todo.update", json!({"id": id, "kill_on": "1970-01-04"}))
+        .await
+        .unwrap();
+    s.wait(|| async { s.unread(id).await == 2 }).await;
+    s.quiet().await;
+    assert_eq!(s.unread(id).await, 2);
+}
+
+#[tokio::test]
+async fn t9432b_an_overdue_date_fires_once_at_open() {
+    let mut s = Scene::start().await;
+    let id = s
+        .todo(json!({"title": "late", "kill_on": "1970-01-03"}))
+        .await;
+    s.reopen_at(30 * DAY_MS).await;
+    s.wait(|| async { s.unread(id).await >= 1 }).await;
+    s.quiet().await;
+    assert_eq!(s.unread(id).await, 1, "once, not once per missed day");
+}
+
+#[tokio::test]
+async fn t9432b_a_done_deleted_or_dateless_todo_fires_nothing() {
+    let s = Scene::start().await;
+    let done = s
+        .todo(json!({"title": "done", "kill_on": "1970-01-03"}))
+        .await;
+    let gone = s
+        .todo(json!({"title": "gone", "kill_on": "1970-01-03"}))
+        .await;
+    let plain = s.todo(json!({"title": "plain"})).await;
+    let live = s
+        .todo(json!({"title": "live", "kill_on": "1970-01-03"}))
+        .await;
+    s.user
+        .request("todo.complete", json!({"id": done}))
+        .await
+        .unwrap();
+    s.user
+        .request("todo.delete", json!({"operation": "t9432b", "ids": [gone]}))
+        .await
+        .unwrap();
+    s.set_clock(AFTER);
+    s.wait(|| async { s.unread(live).await == 1 }).await;
+    s.quiet().await;
+    for id in [done, gone, plain] {
+        assert_eq!(s.unread(id).await, 0, "todo {id}");
+    }
+    assert!(s.notes().await.is_empty());
+}
+
+#[tokio::test]
+async fn t9432b_the_firing_changes_no_todo_field_and_closes_nothing() {
+    let s = Scene::start().await;
+    let id = s
+        .todo(
+            json!({"title": "bet", "owner": {"kind": "agent", "id": s.owner, "parent": null},
+                   "metric": "10 signups", "kill_on": "1970-01-03"}),
+        )
+        .await;
+    let before = s.get(id).await;
+    let changes = s.history(id).await;
+    s.set_clock(AFTER);
+    s.wait(|| async { !s.notes().await.is_empty() }).await;
+    s.quiet().await;
+    assert_eq!(s.get(id).await, before);
+    assert_eq!(s.history(id).await, changes);
+    assert_eq!(before["done"], false);
 }
