@@ -54,6 +54,7 @@ impl Scene {
                 .env("ROUNDUP_CLAUDE_BIN", &fake)
                 .env("ROUNDUP_DATA_DIR", data.path())
                 .env("RUPD_MESSAGES_CLOCK", &clock)
+                .env("RUPD_AGENTS_CLOCK", &clock)
                 .env("FAKE_CLAUDE_PROMPT_LOG", &prompts);
         });
         let user = Client::connect(&daemon.socket).await.unwrap();

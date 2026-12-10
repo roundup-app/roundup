@@ -716,6 +716,7 @@ async fn b56c_a_due_time_survives_a_kill_unchanged() {
     let env = [
         (super::daemon::CORE_PERSIST, ""),
         ("RUPD_MESSAGES_CLOCK", clock_path.as_str()),
+        ("RUPD_AGENTS_CLOCK", clock_path.as_str()),
     ];
     let mut s = scene(&env).await;
     let reply = ask_within(&s.as_w, &[&s.a], 5).await.unwrap();
@@ -748,6 +749,7 @@ async fn b56c_an_overdue_request_fires_its_deadline_once_after_the_restart() {
     let env = [
         (super::daemon::CORE_PERSIST, ""),
         ("RUPD_MESSAGES_CLOCK", clock_path.as_str()),
+        ("RUPD_AGENTS_CLOCK", clock_path.as_str()),
     ];
     let mut s = scene(&env).await;
     let reply = ask_within(&s.as_w, &[&s.a], 5).await.unwrap();
@@ -776,6 +778,7 @@ async fn b56c_a_fired_deadline_does_not_fire_again_after_a_kill() {
     let env = [
         (super::daemon::CORE_PERSIST, ""),
         ("RUPD_MESSAGES_CLOCK", clock_path.as_str()),
+        ("RUPD_AGENTS_CLOCK", clock_path.as_str()),
     ];
     let mut s = scene(&env).await;
     ask_within(&s.as_w, &[&s.a], 5).await.unwrap();
@@ -795,6 +798,7 @@ async fn b56c_a_finish_during_the_downtime_fires_as_b42_not_as_a_deadline() {
     let env = [
         (super::daemon::CORE_PERSIST, ""),
         ("RUPD_MESSAGES_CLOCK", clock_path.as_str()),
+        ("RUPD_AGENTS_CLOCK", clock_path.as_str()),
     ];
     let mut s = scene(&env).await;
     ask_within(&s.as_w, &[&s.a], 5).await.unwrap();

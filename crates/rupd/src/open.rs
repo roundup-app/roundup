@@ -94,8 +94,11 @@ impl Daemon {
         .with_steer_effect(steer_effect_observer(&observers))
         .with_resume_effect(resume_effect_observer(&observers))
         .with_overview_hold(overview_read_observer(&observers));
-        let agents = match observers::file_clock(&observers) {
-            Some(clock) => agents.with_clock(move || clock()),
+        let agents = match observers.agents_clock.clone() {
+            Some(path) => {
+                let clock = observers::file_clock(path);
+                agents.with_clock(move || clock())
+            }
             None => agents,
         };
         let agents = Arc::new(agents);
