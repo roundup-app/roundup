@@ -162,6 +162,23 @@ const fields = (parts: string[]): Map<string, string> => new Map(parts.flatMap((
   return at > 0 ? [[part.slice(0, at), part.slice(at + 1)] as const] : [];
 }));
 
+const extent = (terminal: Terminal, known: Map<string, Known>, id: string): { cols: number; rows: number } | null => {
+  const entry = known.get(id);
+
+  if (!entry) return null;
+
+  if (entry.cols === undefined || entry.rows === undefined) {
+    const all = runsIn(terminal, 0, terminal.buffer.active.length).filter(run => run.id === id);
+
+    if (all.length === 0) return null;
+
+    entry.cols = Math.max(...all.map(run => run.col + run.width));
+    entry.rows = Math.max(...all.map(run => run.row + 1));
+  }
+
+  return { cols: entry.cols, rows: entry.rows };
+};
+
 /**
  * U5984b–e: draws the pictures the Daemon's `OSC 7503` names over the cells the program reserved: each run of U+10EEEE placeholder cells, and a direct placement's `c`×`r` cells at the cursor.
  * An element exists only for a picture in a visible row; a picture whose file fails to load leaves the cells as the program drew them.
@@ -174,23 +191,6 @@ export const attachPictures = (terminal: Terminal) => {
   const elements = new Map<string, HTMLImageElement>();
   const shown = new Map<string, { decoration: IDecoration; marker: IMarker; cover: IDecoration | undefined }>();
 
-  const extent = (id: string): { cols: number; rows: number } | null => {
-    const entry = known.get(id);
-
-    if (!entry) return null;
-
-    if (entry.cols === undefined || entry.rows === undefined) {
-      const all = runsIn(terminal, 0, terminal.buffer.active.length).filter(run => run.id === id);
-
-      if (all.length === 0) return null;
-
-      entry.cols = Math.max(...all.map(run => run.col + run.width));
-      entry.rows = Math.max(...all.map(run => run.row + 1));
-    }
-
-    return { cols: entry.cols, rows: entry.rows };
-  };
-
   const wanted = (): Slice[] => {
     const buffer = terminal.buffer.active;
     const top = buffer.viewportY;
@@ -199,7 +199,7 @@ export const attachPictures = (terminal: Terminal) => {
     if (known.size > 0) {
       for (const run of runsIn(terminal, top, top + terminal.rows)) {
         const entry = known.get(run.id);
-        const whole = entry && extent(run.id);
+        const whole = entry && extent(terminal, known, run.id);
 
         if (entry && whole) {
           const spill = spillCells(terminal, run);
