@@ -135,6 +135,14 @@ async fn ise8838f_a_reported_job_leaves_no_process_and_resumes_the_same_conversa
             {"hook_event_name":"SessionStart","session_id":CONVERSATION,"source":"startup"}}),
     )
     .await;
+    for event in ["UserPromptSubmit", "Stop"] {
+        call(
+            &daemon,
+            "agent.signal",
+            json!({"id":job,"attempt":attempt.trim_matches('"'),"payload":{"hook_event_name":event}}),
+        )
+        .await;
+    }
     daemon
         .sender
         .get()
