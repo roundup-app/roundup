@@ -740,7 +740,7 @@ async fn b5635c_completion_changes_are_reported_once() {
     let id = running_agent(&shared, None);
     let clock = Arc::clone(&now);
     if let Some(Slot::Running(run)) = shared.runs().slot_mut(&id) {
-        run.replace_fold(crate::claude_code::starting(move || {
+        run.replace_fold(crate::claude_code::starting::starting(move || {
             clock.load(Ordering::SeqCst)
         }));
     }

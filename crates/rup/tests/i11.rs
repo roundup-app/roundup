@@ -149,3 +149,19 @@ async fn hd8493c_api_list_lists_daemon_busy_and_rup_busy_reads_it() {
     assert!(busy.windows(2).all(|pair| pair[0] >= pair[1]));
     assert!(rows.iter().any(|row| row["name"] == "api.list"));
 }
+
+#[tokio::test]
+async fn ow2_api_describe_todo_assign_shows_an_extension_owner() {
+    let daemon = Daemon::start();
+    let (code, out, _) = daemon.run(&["api", "describe", "todo.assign"]).await;
+    assert_eq!(code, 0);
+    assert!(out.contains(r#"{"kind":"ext","id":"ext:<dir>"}"#), "{out}");
+}
+
+#[tokio::test]
+async fn ow2_todo_assign_help_shows_an_extension_owner() {
+    let daemon = Daemon::start();
+    let (code, out, _) = daemon.run(&["todo", "assign", "--help"]).await;
+    assert_eq!(code, 0);
+    assert!(out.contains(r#"{"kind":"ext","id":"ext:<dir>"}"#), "{out}");
+}
