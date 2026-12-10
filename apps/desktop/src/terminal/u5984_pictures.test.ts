@@ -262,6 +262,17 @@ it("u5984p_a_replay_draws_each_slice_without_a_layout_read", async () => {
   expect(reads).toHaveBeenCalledTimes(1);
 });
 
+it("u5984p_a_stream_of_writes_draws_its_pictures_once_it_settles", async () => {
+  const { live, write } = open();
+
+  for (let n = 0; n < 5; n += 1) await write(text("x\r\n"));
+
+  await write(bytes(cutFixture));
+  expect(live()).toHaveLength(0);
+  await new Promise(resolve => setTimeout(resolve, 250));
+  expect(live()).toHaveLength(5);
+});
+
 const [tauriConf = "{}"] = Object.values(import.meta.glob<string>("../../../../crates/desktop/tauri.conf.json", { query: "?raw", import: "default", eager: true }));
 
 it("u5984q_the_picture_url_is_one_the_csp_allows", () => {
