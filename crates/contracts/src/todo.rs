@@ -61,7 +61,7 @@ pub struct Todo {
     #[serde(default)]
     pub pr: Option<u32>,
     /// T9430a: unset is the Todo as before this field.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = Option<Handling>)]
     pub handling: Option<Handling>,
 }
@@ -97,7 +97,7 @@ pub struct TodoRow {
     #[serde(default)]
     pub pr: Option<u32>,
     /// T9430a: unset is the Todo as before this field.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = Option<Handling>)]
     pub handling: Option<Handling>,
 }
@@ -166,7 +166,7 @@ pub struct CreateParams {
     #[specta(optional, type = Option<u32>)]
     pub pr: Option<u32>,
     /// T9430a: who settles the Todo: unattended, prototype, sandbox or user; omitted or `null` is unset.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = Option<Handling>)]
     pub handling: Option<Handling>,
 }
@@ -273,7 +273,7 @@ pub struct Values {
     #[serde(default)]
     pub priority: Option<Priority>,
     /// T9430a: a change recorded before handling reads `None`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional, type = Option<Handling>)]
     pub handling: Option<Handling>,
 }
