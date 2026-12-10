@@ -251,7 +251,7 @@ mod tests {
     }
 
     #[test]
-    fn u5984c_the_apps_asset_scope_covers_every_picture_the_daemon_writes() {
+    fn u5984q_a_picture_path_the_daemon_wrote_is_inside_the_asset_scope() {
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../../desktop/tauri.conf.json")).unwrap();
         let scopes = config["app"]["security"]["assetProtocol"]["scope"]
@@ -259,20 +259,30 @@ mod tests {
             .unwrap();
         let tmp = tempfile::tempdir().unwrap();
         fs::create_dir_all(tmp.path().join("work")).unwrap();
-        let data = Path::new("/app-data");
-        let picture = project_data(data, &tmp.path().join("work"))
+        fs::create_dir_all(tmp.path().join("real/data")).unwrap();
+        std::os::unix::fs::symlink(tmp.path().join("real"), tmp.path().join("link")).unwrap();
+        let data = tmp.path().join("link/data");
+        let picture = project_data(&data, &tmp.path().join("work"))
             .unwrap()
             .join("pictures/1/a.png");
+        fs::create_dir_all(picture.parent().unwrap()).unwrap();
+        fs::write(&picture, b"png").unwrap();
+        let written = picture.canonicalize().unwrap();
+        let app_data = data.canonicalize().unwrap();
         let options = glob::MatchOptions {
             require_literal_separator: true,
             ..Default::default()
         };
         let covered = scopes.iter().any(|scope| {
-            glob::Pattern::new(&scope.as_str().unwrap().replace("$APPDATA", "/app-data"))
+            let scope = scope
+                .as_str()
                 .unwrap()
-                .matches_path_with(&picture, options)
+                .replace("$APPDATA", &app_data.to_string_lossy());
+            glob::Pattern::new(&scope)
+                .unwrap()
+                .matches_path_with(&written, options)
         });
-        assert!(covered, "{} is outside {scopes:?}", picture.display());
+        assert!(covered, "{} is outside {scopes:?}", written.display());
     }
 
     #[test]
