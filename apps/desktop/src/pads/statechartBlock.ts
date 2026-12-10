@@ -219,22 +219,372 @@ export type Controls = (control: Control, label: string, run: () => void) => HTM
 
 const wordControls: Controls = (_, label, run) => button(label, run);
 
+type StateBlock = Statechart["states"][number];
+
+type RuleBlock = Statechart["rules"][number];
+
 type Replay = { way: Move[]; rule: string | undefined; step: number; playing: boolean };
+
+/** The nodes the viewer repaints from the machine's state and the replay. */
+type View = {
+  stateOf: Map<string, StateBlock>;
+  lines: Line[];
+  stopped: string;
+  labelOf: (id: string) => string;
+  breaksOf: (id: string) => string[];
+  canvas: HTMLElement;
+  bar: HTMLElement;
+  stepText: HTMLElement;
+  caption: HTMLElement;
+  run: HTMLElement;
+  back: HTMLElement;
+  forward: HTMLElement;
+  toggle: HTMLElement;
+  details: HTMLElement;
+  states: Map<string, HTMLButtonElement>;
+  lineNodes: Map<string, SVGPathElement>;
+  labelNodes: Map<string, HTMLElement>;
+  rows: Map<string, { row: HTMLElement; number: HTMLElement }>;
+  cards: Map<string, HTMLElement>;
+};
+
+const paintChart = (view: View, at: string, replay: Replay | undefined) => {
+  const way = replay?.way ?? [];
+  const onStates = new Set(way.flatMap((move) => [move.from, move.to]));
+  const onMoves = new Set(way.map((move) => move.key));
+  const breaking = new Set(view.stateOf.get(at)?.breaks ?? []);
+
+  view.canvas.classList.toggle("is-replaying", replay !== undefined);
+
+  for (const [id, node] of view.states) {
+    node.classList.toggle("is-lit", id === at);
+    node.classList.toggle("is-on", onStates.has(id));
+    node.toggleAttribute("aria-current", id === at);
+  }
+
+  for (const line of view.lines) {
+    const on = line.moves.some((move) => onMoves.has(move.key));
+
+    view.lineNodes.get(line.key)?.classList.toggle("is-on", on);
+    view.lineNodes.get(line.key)?.setAttribute("marker-end", `url(#statechart-head${on ? "-on" : ""})`);
+    view.labelNodes.get(line.key)?.classList.toggle("is-on", on);
+  }
+
+  for (const [key, { row, number }] of view.rows) {
+    const index = way.findIndex((move) => move.key === key);
+
+    row.classList.toggle("is-on", index >= 0);
+    number.textContent = index >= 0 ? String(index + 1) : "";
+  }
+
+  for (const [id, card] of view.cards) card.classList.toggle("is-outlined", replay !== undefined && breaking.has(id));
+};
+
+const paintSteps = (view: View, at: string, replay: Replay | undefined) => {
+  const way = replay?.way ?? [];
+  const breaking = (view.stateOf.get(at)?.breaks.length ?? 0) > 0;
+
+  view.stepText.textContent = replay ? copy.statechartStep(replay.step, way.length, way[replay.step - 1]?.label ?? copy.statechartAtStart, view.labelOf(at)) : "";
+  view.caption.textContent = replay && breaking ? copy.statechartBreaks(view.breaksOf(at).join(", ")) : "";
+};
+
+const paintBar = (view: View, at: string, replay: Replay | undefined) => {
+  const playing = replay?.playing === true;
+
+  view.bar.hidden = replay === undefined;
+  paintSteps(view, at, replay);
+  view.run.textContent = playing ? "⏸" : "▶";
+  view.run.setAttribute("aria-label", playing ? copy.statechartPause : copy.statechartPlay);
+  setDisabled(view.back, (replay?.step ?? 0) <= 0);
+  setDisabled(view.forward, (replay?.step ?? 0) >= (replay?.way.length ?? 0));
+};
+
+const paintDetails = (view: View, at: string, opened: boolean) => {
+  view.toggle.setAttribute("aria-expanded", String(opened));
+
+  if (!opened) return view.details.replaceChildren();
+  const values = element("dl", "statechart-values");
+  const here = view.stateOf.get(at);
+
+  for (const [name, value] of Object.entries(here?.values ?? {})) values.append(element("dt", undefined, name), element("dd", undefined, value));
+  view.details.replaceChildren(element("p", "statechart-state-label", here?.label ?? ""), values, element("p", "statechart-stopped", view.stopped));
+};
+
+/** A rule's card; a broken rule gets the button that replays a way to a state that breaks it, disabled with its reason when none is reachable. */
+const ruleCard = (rule: RuleBlock, reachable: boolean, play: () => void) => {
+  const card = element("div", `statechart-rule is-${rule.verdict}`);
+
+  card.dataset.rule = rule.id;
+  card.append(element("span", "statechart-verdict", rule.verdict === "broken" ? copy.statechartBreak : copy.statechartHold), element("span", "statechart-name", rule.name));
+
+  if (rule.verdict === "broken") {
+    const replayBreak = button(copy.statechartReplay, play);
+    const reason = element("span", "statechart-reason");
+
+    replayBreak.dataset.button = "primary";
+    setDisabled(replayBreak, !reachable, copy.statechartNoBreakReachable);
+    reason.textContent = reachable ? "" : copy.statechartNoBreakReachable;
+    card.append(replayBreak, reason);
+  }
+
+  return card;
+};
+
+const stateButton = (state: StateBlock, broken: string[], play: () => void) => {
+  const node = button("", play);
+
+  node.className = "statechart-state";
+  node.dataset.state = state.id;
+  node.removeAttribute("data-button");
+
+  if (state.breaks.length > 0) {
+    node.classList.add("is-red");
+    node.setAttribute("aria-label", copy.statechartStateBreaks(state.label, broken.join(", ")));
+    node.append(element("span", "statechart-mark", "!"), element("span", undefined, state.label));
+    node.children[0]?.setAttribute("aria-hidden", "true");
+  } else node.textContent = state.label;
+
+  return node;
+};
+
+/** A line label's row for one step, with the badge that carries its number in a replay. */
+const rowOf = (move: Move) => {
+  const number = element("b", "statechart-number");
+  const row = element("span", "statechart-row");
+
+  row.append(number, element("span", undefined, move.label));
+
+  return { row, number };
+};
+
+/** Each state's and each line label's size, read from the DOM where the styles apply, before the layout places them. */
+const measure = (host: HTMLElement, chart: Statechart, lines: Line[]) => {
+  const probe = element("div", "statechart-probe");
+  const nodes = chart.states.map((state) => [state.id, element("div", "statechart-state", state.label)] as const);
+
+  const tags = lines.map((line) => {
+    const label = element("div", "statechart-label");
+
+    label.append(...line.moves.map((move) => rowOf(move).row));
+
+    return [line.key, label] as const;
+  });
+
+  probe.setAttribute("aria-hidden", "true");
+  probe.append(...nodes.map(([, node]) => node), ...tags.map(([, node]) => node));
+  host.append(probe);
+
+  const read = (node: HTMLElement, min: Size): Size => ({ width: Math.max(min.width, Math.ceil(node.offsetWidth)), height: Math.max(min.height, Math.ceil(node.offsetHeight)) });
+  const measured = { states: new Map(nodes.map(([id, node]) => [id, read(node, MIN.state)])), labels: new Map(tags.map(([key, node]) => [key, read(node, MIN.label)])) };
+
+  probe.remove();
+
+  return measured;
+};
+
+const startPanZoom = (api: StatechartApi, pane: HTMLElement, fit: Viewport, place: (transform: [number, number, number]) => void) => {
+  const panZoom = api.XYPanZoom({
+    domNode: pane,
+    minZoom: ZOOM.min,
+    maxZoom: ZOOM.max,
+    viewport: fit,
+    translateExtent: [[-Infinity, -Infinity], [Infinity, Infinity]],
+    onDraggingChange: () => {},
+  });
+
+  panZoom.update({
+    noWheelClassName: "nowheel",
+    noPanClassName: "nopan",
+    preventScrolling: false,
+    panOnScroll: false,
+    panOnDrag: true,
+    panOnScrollMode: api.panOnScrollMode,
+    panOnScrollSpeed: 0.5,
+    userSelectionActive: false,
+    zoomOnPinch: true,
+    zoomOnScroll: false,
+    zoomOnDoubleClick: false,
+    zoomActivationKeyPressed: false,
+    lib: "roundup",
+    onTransformChange: place,
+    connectionInProgress: false,
+    paneDragThreshold: 1,
+  });
+  place([fit.x, fit.y, fit.zoom]);
+
+  return panZoom;
+};
+
+type Camera = { panZoom: PanZoomInstance; rects: Map<string, Rect>; fit: Viewport; size: Size };
+
+/** What laying the chart out needs of the mounted block. */
+type Stage = {
+  api: StatechartApi;
+  host: HTMLElement;
+  chart: Statechart;
+  lines: Line[];
+  view: View;
+  frame: HTMLElement;
+  paint: () => void;
+  alive: () => boolean;
+  setCamera: (camera: Camera) => void;
+};
+
+const machineOf = (chart: Statechart, moves: Move[]): MachineConfig => ({
+  id: "statechart",
+  initial: chart.start,
+  states: Object.fromEntries(chart.states.map((state) => [state.id, { on: Object.fromEntries(moves.flatMap((move) => (move.from === state.id ? [[move.key, move.to]] : []))) }])),
+});
+
+/** The question SC12 puts in the Ask bar: why the replayed way ends where it does. */
+const askOf = (chart: Statechart, view: View, ruleName: Map<string, string>, replay: Replay | undefined) => {
+  const way = replay?.way ?? [];
+  const end = way.at(-1)?.to ?? chart.start;
+  const path = [view.labelOf(chart.start), ...way.map((move) => `(${move.label}) ${view.labelOf(move.to)}`)].join(" → ");
+  const rule = replay?.rule ?? view.stateOf.get(end)?.breaks[0];
+
+  return `${rule ? copy.statechartWhyBreaks(view.labelOf(end), ruleName.get(rule) ?? rule) : copy.statechartWhyReach(view.labelOf(end))} ${copy.statechartPath(path)}`;
+};
+
+const showUnreadable = (host: HTMLElement, text: string, cause: string) => {
+  const source = element("pre", undefined, text);
+  const line = element("p", "visual-error", copy.statechart(cause));
+
+  line.setAttribute("role", "alert");
+  host.replaceChildren(source, line);
+
+  return () => {};
+};
+
+const onReplayKeys = (frame: HTMLElement, replayOf: () => Replay | undefined, stepTo: (step: number) => void, clear: () => void) => {
+  // listener-owner: the frame belongs to this block's host, which the Pad drops with it.
+  frame.addEventListener("keydown", (event) => {
+    const replay = replayOf();
+
+    if (!replay || event.defaultPrevented) return;
+    const { step } = replay;
+    const key = { ArrowLeft: () => stepTo(step - 1), ArrowRight: () => stepTo(step + 1), Escape: clear }[event.key];
+
+    if (key) {
+      event.preventDefault();
+      key();
+    }
+  });
+};
+
+const showFailure = ({ frame, view, paint }: Stage, failure: LayoutFailure) => {
+  const cause = firstCauseLine(failure);
+  const line = element("p", "visual-error", cause ? copy.statechartLayout(cause) : copy.statechartLayoutUnknown);
+  const list = element("div", "statechart-state-list");
+
+  line.setAttribute("role", "alert");
+  list.append(...view.states.values());
+  frame.replaceChildren(line);
+  frame.removeAttribute("tabindex");
+  frame.style.height = "";
+  frame.after(list, view.bar);
+  paint();
+};
+
+const drawChart = ({ api, chart, lines, view, frame, paint, setCamera }: Stage, layout: Layout, sizes: Map<string, Size>, labels: Map<string, Size>, size: Size) => {
+  const { canvas, states, rows, lineNodes, labelNodes, bar } = view;
+  const svg = svgNode("svg", { width: String(layout.width), height: String(layout.height), "aria-hidden": "true", role: "graphics-document" });
+  const defs = svgNode("defs", {});
+
+  defs.append(arrowhead("statechart-head", "statechart-head"), arrowhead("statechart-head-on", "statechart-head-on"));
+  svg.append(defs);
+  canvas.style.width = `${layout.width}px`;
+  canvas.style.height = `${layout.height}px`;
+  canvas.append(svg);
+
+  const rects = new Map<string, Rect>();
+
+  for (const state of chart.states) {
+    const at = layout.boxes[state.id] ?? { x: 0, y: 0 };
+    const box = sizes.get(state.id) ?? MIN.state;
+    const node = states.get(state.id);
+
+    rects.set(state.id, { ...at, ...box });
+
+    if (node) {
+      node.style.cssText = `left:${at.x}px;top:${at.y}px;width:${box.width}px;height:${box.height}px`;
+      canvas.append(node);
+    }
+  }
+
+  for (const line of lines) {
+    const route = layout.routes[line.key] ?? [];
+    const mid = layout.labels[line.key] ?? route[0] ?? { x: 0, y: 0 };
+    const box = labels.get(line.key) ?? MIN.label;
+    const path = svgNode("path", { d: pathOf(route), class: "statechart-line", "marker-end": "url(#statechart-head)" });
+    const label = element("div", "statechart-label");
+
+    for (const move of line.moves) {
+      const made = rowOf(move);
+
+      label.append(made.row);
+      rows.set(move.key, made);
+    }
+
+    label.style.cssText = `left:${mid.x - box.width / 2}px;top:${mid.y - box.height / 2}px;width:${box.width}px;height:${box.height}px`;
+    lineNodes.set(line.key, path);
+    labelNodes.set(line.key, label);
+    svg.append(path);
+    canvas.append(label);
+  }
+
+  const pane = element("div", "statechart-pane");
+  const zoom = element("div", "statechart-zoom");
+
+  pane.append(canvas);
+  frame.replaceChildren(pane, zoom, bar);
+
+  const fit = api.getViewportForBounds(union([...rects.values()]), size.width, size.height, ZOOM.min, ZOOM.aim, PAD);
+
+  const place = ([x, y, k]: [number, number, number]) => {
+    canvas.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
+  };
+
+  const panZoom = startPanZoom(api, pane, fit, place);
+
+  setCamera({ panZoom, rects, fit, size });
+  zoom.append(
+    glyph("+", copy.statechartZoomIn, () => void panZoom.scaleBy(ZOOM.button, { duration: 200 })),
+    glyph("−", copy.statechartZoomOut, () => void panZoom.scaleBy(1 / ZOOM.button, { duration: 200 })),
+    glyph("⤢", copy.statechartFit, () => void panZoom.setViewport(fit, { duration: CAMERA_MS })),
+  );
+  void panZoom.setViewport(fit, { duration: 0 });
+  paint();
+};
+
+const layOutChart = async (stage: Stage) => {
+  const { api, host, chart, lines, frame, alive } = stage;
+  const { states: sizes, labels } = measure(host, chart, lines);
+  const asked = chart.states.map((state): [string, Size] => [state.id, sizes.get(state.id) ?? MIN.state]);
+  const edges = lines.map((line): [string, string, string, Size] => [line.key, line.from, line.to, labels.get(line.key) ?? MIN.label]);
+  const width = frame.clientWidth || MIN.view.width;
+  const fitted = (layout: Layout) => api.getViewportForBounds({ x: 0, y: 0, width: layout.width, height: layout.height }, width, MIN.view.tallest, ZOOM.min, ZOOM.aim, PAD).zoom;
+  const [down, right] = await Promise.all([api.layout(asked, edges, "DOWN"), api.layout(asked, edges, "RIGHT")]);
+  const layout = fitted(right) > fitted(down) ? right : down;
+  const height = Math.min(MIN.view.tallest, Math.max(MIN.view.height, Math.round(layout.height * fitted(layout) + 2 * PAD)));
+
+  if (!alive()) return;
+  frame.style.height = `${height}px`;
+  drawChart(stage, layout, sizes, labels, { width, height });
+};
+
+const layOut = (stage: Stage) => {
+  void layOutChart(stage).catch((failure: LayoutFailure) => {
+    if (stage.alive()) showFailure(stage, failure);
+  });
+};
 
 /** SC1 to SC5, SC12: the block as a chart in a viewport, its states buttons that replay the way to them, run by an XState machine. */
 export const mountStatechart = (api: StatechartApi, draw: Controls = wordControls, ask?: AskFill): VisualMount => (host, { text }) => {
   host.classList.add("visual-statechart");
   const read = readStatechart(text);
 
-  if ("cause" in read) {
-    const source = element("pre", undefined, text);
-    const line = element("p", "visual-error", copy.statechart(read.cause));
-
-    line.setAttribute("role", "alert");
-    host.replaceChildren(source, line);
-
-    return () => {};
-  }
+  if ("cause" in read) return showUnreadable(host, text, read.cause);
 
   const { chart } = read;
   const moves = movesOf(chart);
@@ -244,18 +594,14 @@ export const mountStatechart = (api: StatechartApi, draw: Controls = wordControl
   const labelOf = (id: string) => stateOf.get(id)?.label ?? id;
   const breaksOf = (id: string) => (stateOf.get(id)?.breaks ?? []).map((rule) => ruleName.get(rule) ?? rule);
 
-  const spawn = api.createMachine({
-    id: "statechart",
-    initial: chart.start,
-    states: Object.fromEntries(chart.states.map((state) => [state.id, { on: Object.fromEntries(moves.filter((move) => move.from === state.id).map((move) => [move.key, move.to])) }])),
-  });
+  const spawn = api.createMachine(machineOf(chart, moves));
 
   let actor = spawn();
   let replay: Replay | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let live = true;
   let opened = false;
-  let camera: { panZoom: PanZoomInstance; rects: Map<string, Rect>; fit: Viewport; size: Size } | undefined;
+  let camera: Camera | undefined;
 
   actor.start();
   const lit = () => String(actor.getSnapshot().value);
@@ -370,61 +716,20 @@ export const mountStatechart = (api: StatechartApi, draw: Controls = wordControl
 
   const breakTarget = (rule: string) => chart.states.flatMap((state) => (state.breaks.includes(rule) ? [{ id: state.id, way: wayToState(state.id) }] : [])).find((target) => target.way !== undefined);
 
-  const question = () => {
-    const way = replay?.way ?? [];
-    const end = way.at(-1)?.to ?? chart.start;
-    const path = [labelOf(chart.start), ...way.map((move) => `(${move.label}) ${labelOf(move.to)}`)].join(" → ");
-    const rule = replay?.rule ?? stateOf.get(end)?.breaks[0];
+  const question = () => askOf(chart, view, ruleName, replay);
 
-    return `${rule ? copy.statechartWhyBreaks(labelOf(end), ruleName.get(rule) ?? rule) : copy.statechartWhyReach(labelOf(end))} ${copy.statechartPath(path)}`;
+  const playTo = (way: Move[] | undefined, rule: string | undefined) => {
+    if (way) play(way, rule);
   };
 
   for (const rule of chart.rules) {
-    const card = element("div", `statechart-rule is-${rule.verdict}`);
-
-    card.dataset.rule = rule.id;
-    card.append(element("span", "statechart-verdict", rule.verdict === "broken" ? copy.statechartBreak : copy.statechartHold), element("span", "statechart-name", rule.name));
-
-    if (rule.verdict === "broken") {
-      const replayBreak = button(copy.statechartReplay, () => {
-        const target = breakTarget(rule.id);
-
-        if (target?.way) play(target.way, rule.id);
-      });
-
-      const reason = element("span", "statechart-reason");
-      const none = breakTarget(rule.id) === undefined;
-
-      replayBreak.dataset.button = "primary";
-      setDisabled(replayBreak, none, copy.statechartNoBreakReachable);
-      reason.textContent = none ? copy.statechartNoBreakReachable : "";
-      card.append(replayBreak, reason);
-    }
+    const card = ruleCard(rule, breakTarget(rule.id) !== undefined, () => playTo(breakTarget(rule.id)?.way, rule.id));
 
     cards.set(rule.id, card);
     rules.append(card);
   }
 
-  for (const state of chart.states) {
-    const node = button("", () => {
-      const way = wayToState(state.id);
-
-      if (way) play(way, state.breaks[0]);
-    });
-
-    node.className = "statechart-state";
-    node.dataset.state = state.id;
-    node.removeAttribute("data-button");
-
-    if (state.breaks.length > 0) {
-      node.classList.add("is-red");
-      node.setAttribute("aria-label", copy.statechartStateBreaks(state.label, breaksOf(state.id).join(", ")));
-      node.append(element("span", "statechart-mark", "!"), element("span", undefined, state.label));
-      node.children[0]?.setAttribute("aria-hidden", "true");
-    } else node.textContent = state.label;
-
-    states.set(state.id, node);
-  }
+  for (const state of chart.states) states.set(state.id, stateButton(state, breaksOf(state.id), () => playTo(wayToState(state.id), state.breaks[0])));
 
   const back = glyph("←", copy.walkBack, () => stepTo((replay?.step ?? 0) - 1));
   const run = glyph("⏸", copy.statechartPause, toggleRun);
@@ -443,235 +748,24 @@ export const mountStatechart = (api: StatechartApi, draw: Controls = wordControl
   frame.setAttribute("aria-label", copy.statechartViewport);
   toggle.setAttribute("aria-expanded", "false");
 
-  // listener-owner: the frame belongs to this block's host, which the Pad drops with it.
-  frame.addEventListener("keydown", (event) => {
-    if (!replay || event.defaultPrevented) return;
-    const { step } = replay;
-    const key = { ArrowLeft: () => stepTo(step - 1), ArrowRight: () => stepTo(step + 1), Escape: clear }[event.key];
+  onReplayKeys(frame, () => replay, stepTo, clear);
 
-    if (key) {
-      event.preventDefault();
-      key();
-    }
-  });
+  const view: View = { stateOf, lines, stopped: chart.stopped, labelOf, breaksOf, canvas, bar, stepText, caption, run, back, forward, toggle, details, states, lineNodes, labelNodes, rows, cards };
+
+  const stage: Stage = { api, host, chart, lines, view, frame, paint: () => paint(), alive: () => live, setCamera: (next) => { camera = next; } };
 
   const paint = () => {
     const at = lit();
-    const way = replay?.way ?? [];
-    const onStates = new Set(way.flatMap((move) => [move.from, move.to]));
-    const onMoves = new Set(way.map((move) => move.key));
-    const breaking = new Set(stateOf.get(at)?.breaks ?? []);
 
-    canvas.classList.toggle("is-replaying", replay !== undefined);
-
-    for (const [id, node] of states) {
-      node.classList.toggle("is-lit", id === at);
-      node.classList.toggle("is-on", onStates.has(id));
-      node.toggleAttribute("aria-current", id === at);
-    }
-
-    for (const line of lines) {
-      const on = line.moves.some((move) => onMoves.has(move.key));
-
-      lineNodes.get(line.key)?.classList.toggle("is-on", on);
-      lineNodes.get(line.key)?.setAttribute("marker-end", `url(#statechart-head${on ? "-on" : ""})`);
-      labelNodes.get(line.key)?.classList.toggle("is-on", on);
-    }
-
-    for (const [key, { row, number }] of rows) {
-      const index = way.findIndex((move) => move.key === key);
-
-      row.classList.toggle("is-on", index >= 0);
-      number.textContent = index >= 0 ? String(index + 1) : "";
-    }
-
-    for (const [id, card] of cards) card.classList.toggle("is-outlined", replay !== undefined && breaking.has(id));
-
-    const step = replay ? way[replay.step - 1] : undefined;
-
-    bar.hidden = replay === undefined;
-    stepText.textContent = replay ? copy.statechartStep(replay.step, way.length, step?.label ?? copy.statechartAtStart, labelOf(at)) : "";
-    caption.textContent = replay && breaking.size > 0 ? copy.statechartBreaks(breaksOf(at).join(", ")) : "";
-    run.textContent = replay?.playing ? "⏸" : "▶";
-    run.setAttribute("aria-label", replay?.playing ? copy.statechartPause : copy.statechartPlay);
-    setDisabled(back, (replay?.step ?? 0) <= 0);
-    setDisabled(forward, (replay?.step ?? 0) >= way.length);
-    toggle.setAttribute("aria-expanded", String(opened));
-
-    if (!opened) return details.replaceChildren();
-    const values = element("dl", "statechart-values");
-    const here = stateOf.get(at);
-
-    for (const [name, value] of Object.entries(here?.values ?? {})) values.append(element("dt", undefined, name), element("dd", undefined, value));
-    details.replaceChildren(element("p", "statechart-state-label", here?.label ?? ""), values, element("p", "statechart-stopped", chart.stopped));
-  };
-
-  /** A line label's row for one step, with the badge that carries its number in a replay. */
-  const rowOf = (move: Move) => {
-    const number = element("b", "statechart-number");
-    const row = element("span", "statechart-row");
-
-    row.append(number, element("span", undefined, move.label));
-
-    return { row, number };
-  };
-
-  /** Each state's and each line label's size, read from the DOM where the styles apply, before the layout places them. */
-  const measure = () => {
-    const probe = element("div", "statechart-probe");
-    const nodes = chart.states.map((state) => [state.id, element("div", "statechart-state", state.label)] as const);
-
-    const tags = lines.map((line) => {
-      const label = element("div", "statechart-label");
-
-      label.append(...line.moves.map((move) => rowOf(move).row));
-
-      return [line.key, label] as const;
-    });
-
-    probe.setAttribute("aria-hidden", "true");
-    probe.append(...nodes.map(([, node]) => node), ...tags.map(([, node]) => node));
-    host.append(probe);
-
-    const read = (node: HTMLElement, min: Size): Size => ({ width: Math.max(min.width, Math.ceil(node.offsetWidth)), height: Math.max(min.height, Math.ceil(node.offsetHeight)) });
-    const measured = { states: new Map(nodes.map(([id, node]) => [id, read(node, MIN.state)])), labels: new Map(tags.map(([key, node]) => [key, read(node, MIN.label)])) };
-
-    probe.remove();
-
-    return measured;
-  };
-
-  const showFailure = (failure: LayoutFailure) => {
-    const cause = firstCauseLine(failure);
-    const line = element("p", "visual-error", cause ? copy.statechartLayout(cause) : copy.statechartLayoutUnknown);
-    const list = element("div", "statechart-state-list");
-
-    line.setAttribute("role", "alert");
-    list.append(...states.values());
-    frame.replaceChildren(line);
-    frame.removeAttribute("tabindex");
-    frame.style.height = "";
-    frame.after(list, bar);
-    paint();
-  };
-
-  const drawChart = (layout: Layout, sizes: Map<string, Size>, labels: Map<string, Size>, size: Size) => {
-    const svg = svgNode("svg", { width: String(layout.width), height: String(layout.height), "aria-hidden": "true", role: "graphics-document" });
-    const defs = svgNode("defs", {});
-
-    defs.append(arrowhead("statechart-head", "statechart-head"), arrowhead("statechart-head-on", "statechart-head-on"));
-    svg.append(defs);
-    canvas.style.width = `${layout.width}px`;
-    canvas.style.height = `${layout.height}px`;
-    canvas.append(svg);
-
-    const rects = new Map<string, Rect>();
-
-    for (const state of chart.states) {
-      const at = layout.boxes[state.id] ?? { x: 0, y: 0 };
-      const box = sizes.get(state.id) ?? MIN.state;
-      const node = states.get(state.id);
-
-      rects.set(state.id, { ...at, ...box });
-
-      if (node) {
-        node.style.cssText = `left:${at.x}px;top:${at.y}px;width:${box.width}px;height:${box.height}px`;
-        canvas.append(node);
-      }
-    }
-
-    for (const line of lines) {
-      const route = layout.routes[line.key] ?? [];
-      const mid = layout.labels[line.key] ?? route[0] ?? { x: 0, y: 0 };
-      const box = labels.get(line.key) ?? MIN.label;
-      const path = svgNode("path", { d: pathOf(route), class: "statechart-line", "marker-end": "url(#statechart-head)" });
-      const label = element("div", "statechart-label");
-
-      for (const move of line.moves) {
-        const made = rowOf(move);
-
-        label.append(made.row);
-        rows.set(move.key, made);
-      }
-
-      label.style.cssText = `left:${mid.x - box.width / 2}px;top:${mid.y - box.height / 2}px;width:${box.width}px;height:${box.height}px`;
-      lineNodes.set(line.key, path);
-      labelNodes.set(line.key, label);
-      svg.append(path);
-      canvas.append(label);
-    }
-
-    const pane = element("div", "statechart-pane");
-    const zoom = element("div", "statechart-zoom");
-
-    pane.append(canvas);
-    frame.replaceChildren(pane, zoom, bar);
-
-    const fit = api.getViewportForBounds(union([...rects.values()]), size.width, size.height, ZOOM.min, ZOOM.aim, PAD);
-
-    const panZoom = api.XYPanZoom({
-      domNode: pane,
-      minZoom: ZOOM.min,
-      maxZoom: ZOOM.max,
-      viewport: fit,
-      translateExtent: [[-Infinity, -Infinity], [Infinity, Infinity]],
-      onDraggingChange: () => {},
-    });
-
-    const place = ([x, y, k]: [number, number, number]) => {
-      canvas.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
-    };
-
-    panZoom.update({
-      noWheelClassName: "nowheel",
-      noPanClassName: "nopan",
-      preventScrolling: false,
-      panOnScroll: false,
-      panOnDrag: true,
-      panOnScrollMode: api.panOnScrollMode,
-      panOnScrollSpeed: 0.5,
-      userSelectionActive: false,
-      zoomOnPinch: true,
-      zoomOnScroll: false,
-      zoomOnDoubleClick: false,
-      zoomActivationKeyPressed: false,
-      lib: "roundup",
-      onTransformChange: place,
-      connectionInProgress: false,
-      paneDragThreshold: 1,
-    });
-    place([fit.x, fit.y, fit.zoom]);
-    camera = { panZoom, rects, fit, size };
-    zoom.append(
-      glyph("+", copy.statechartZoomIn, () => void panZoom.scaleBy(ZOOM.button, { duration: 200 })),
-      glyph("−", copy.statechartZoomOut, () => void panZoom.scaleBy(1 / ZOOM.button, { duration: 200 })),
-      glyph("⤢", copy.statechartFit, () => fitAll()),
-    );
-    void panZoom.setViewport(fit, { duration: 0 });
-    paint();
+    paintChart(view, at, replay);
+    paintBar(view, at, replay);
+    paintDetails(view, at, opened);
   };
 
   host.replaceChildren(summary, credit, rules, frame, toggle, details);
   paint();
 
-  const place = async () => {
-    const { states: sizes, labels } = measure();
-    const asked = chart.states.map((state): [string, Size] => [state.id, sizes.get(state.id) ?? MIN.state]);
-    const edges = lines.map((line): [string, string, string, Size] => [line.key, line.from, line.to, labels.get(line.key) ?? MIN.label]);
-    const width = frame.clientWidth || MIN.view.width;
-    const fitted = (layout: Layout) => api.getViewportForBounds({ x: 0, y: 0, width: layout.width, height: layout.height }, width, MIN.view.tallest, ZOOM.min, ZOOM.aim, PAD).zoom;
-    const [down, right] = await Promise.all([api.layout(asked, edges, "DOWN"), api.layout(asked, edges, "RIGHT")]);
-    const layout = fitted(right) > fitted(down) ? right : down;
-    const height = Math.min(MIN.view.tallest, Math.max(MIN.view.height, Math.round(layout.height * fitted(layout) + 2 * PAD)));
-
-    if (!live) return;
-    frame.style.height = `${height}px`;
-    drawChart(layout, sizes, labels, { width, height });
-  };
-
-  void place().catch((failure: LayoutFailure) => {
-    if (live) showFailure(failure);
-  });
+  layOut(stage);
 
   return () => {
     live = false;

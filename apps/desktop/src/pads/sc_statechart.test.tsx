@@ -434,6 +434,7 @@ describe("sc statechart block", () => {
       const node = document.createElement("button");
 
       node.setAttribute("aria-label", label);
+      // listener-owner: the button is dropped with the test's host.
       node.addEventListener("click", run);
 
       return node;

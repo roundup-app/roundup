@@ -143,6 +143,7 @@ it("sc13_the_changes_readback_offers_ask_why_only_with_an_ask_bar", () => {
     const node = document.createElement("button");
 
     node.textContent = label;
+    // listener-owner: the button is dropped with the test's host.
     node.addEventListener("click", run);
 
     return node;
