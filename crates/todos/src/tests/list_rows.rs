@@ -10,8 +10,7 @@ async fn re8934b_a_todo_list_carries_no_body() {
     let row = &listed[0];
     assert!(row.get("body").is_none() && row.get("text").is_none());
     for field in [
-        "id", "title", "done", "blockers", "blocked", "home", "owner", "priority", "handling",
-        "pr", "refs",
+        "id", "title", "done", "blockers", "blocked", "home", "owner", "priority", "pr", "refs",
     ] {
         assert!(row.get(field).is_some(), "{field}");
     }

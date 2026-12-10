@@ -157,7 +157,7 @@ async fn a9430_the_door_message_names_handling_for_the_other_three() {
             .into_iter()
             .find(|h| body.contains(&format!("handling: {h}")))
             .unwrap_or_else(|| panic!("{body}"));
-        assert!(body.contains(&format!("todo #")), "{body}");
+        assert!(body.contains("todo #"), "{body}");
         assert!(body.contains(&format!(": {handling}\n")), "{body}");
         assert!(
             !body.contains("confirm") && !body.contains("approve"),

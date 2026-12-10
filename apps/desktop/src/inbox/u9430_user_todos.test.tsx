@@ -30,7 +30,7 @@ it("u9430_user_todos_follow_the_agents_in_needs_you", async () => {
   const region = screen.getByRole("region", { name: "Needs you" });
   await waitFor(() => expect(within(region).getByRole("button", { name: /Pick the logo/ })).toBeTruthy());
   const order = [/alpha/, /Pick the logo/, /Name the app/].map(name => within(region).getByRole("button", { name }));
-  const follows = (before: HTMLElement, after: HTMLElement) => Boolean(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const follows = (before: HTMLElement | undefined, after: HTMLElement | undefined) => Boolean(before && after && before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING);
 
   expect(follows(order[0], order[1])).toBe(true);
   expect(follows(order[1], order[2])).toBe(true);
