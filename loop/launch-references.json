@@ -995,5 +995,6 @@
     "cleanup": "No separate built-Daemon launch site.",
     "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
     "kind": "reference"
-  }
+  },
+  "crates/rupd/tests/hm8660b_hot_reads.rs": {"cleanup": "No separate built-Daemon launch site.", "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.", "kind": "reference"}
 }

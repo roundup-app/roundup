@@ -73,9 +73,7 @@ async fn answers_while_the_database_is_write_locked(method: &str) {
     let _ = todo_write.await;
     writer.join().unwrap();
     server.abort();
-    answered
-        .unwrap_or_else(|_| panic!("{method} waited on the held write"))
-        .ok();
+    assert!(answered.is_ok(), "{method} waited on the held write");
 }
 
 macro_rules! cases {
