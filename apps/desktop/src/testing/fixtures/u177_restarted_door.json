@@ -73,6 +73,14 @@
     },
     {
       "match": {
+        "userMessage": "(no content)"
+      },
+      "response": {
+        "content": "Status noted."
+      }
+    },
+    {
+      "match": {
         "userMessage": "from-name=\"rupd\" from-mode=\"default\">",
         "hasToolResult": false
       },
