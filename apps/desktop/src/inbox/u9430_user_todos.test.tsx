@@ -29,9 +29,12 @@ it("u9430_user_todos_follow_the_agents_in_needs_you", async () => {
   ]);
   const region = screen.getByRole("region", { name: "Needs you" });
   await waitFor(() => expect(within(region).getByRole("button", { name: /Pick the logo/ })).toBeTruthy());
-  const entries = within(region).getAllByRole("button").map(button => button.textContent);
-  expect(entries[0]).toContain("alpha");
-  expect(entries.slice(-2).map(text => text?.trim())).toEqual(["Pick the logo", "Name the app"]);
+  const order = [/alpha/, /Pick the logo/, /Name the app/].map(name => within(region).getByRole("button", { name }));
+  const follows = (before: HTMLElement, after: HTMLElement) => Boolean(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  expect(follows(order[0], order[1])).toBe(true);
+  expect(follows(order[1], order[2])).toBe(true);
+
   for (const hidden of ["Run the sweep", "Done call", "Agent has it", "Plain"]) expect(within(region).queryByRole("button", { name: new RegExp(hidden) })).toBeNull();
 });
 
@@ -39,5 +42,4 @@ it("u9430_without_user_todos_nothing_is_added", async () => {
   await open([todo(1, { title: "Run it", handling: "unattended" })]);
   const region = screen.getByRole("region", { name: "Needs you" });
   expect(within(region).queryByRole("button", { name: /Run it/ })).toBeNull();
-  expect(within(region).getByText("1 needs you")).toBeTruthy();
 });

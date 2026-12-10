@@ -47,6 +47,7 @@ export const createInbox = () => {
 
   onCleanup(events.subscribe(event => {
     if (STALE.has(event.name)) refresh();
+
     if (event.name.startsWith("todo.")) listed.refetch();
   }));
 
