@@ -49,8 +49,7 @@ const controlOf = (name: string, value: string, spec: string): Control | { error
   return { name, unit: "", value, slider: null, choices };
 };
 
-/** TY1: the block's text as a toy, or the first failure in words. */
-export const readToy = (text: string): Toy | { error: string } => {
+const readLines = (text: string): { lines: Map<string, string>; order: string[] } | { error: string } => {
   const lines = new Map<string, string>();
   const order: string[] = [];
 
@@ -58,19 +57,15 @@ export const readToy = (text: string): Toy | { error: string } => {
     if (line.trim() === "") continue;
     const split = /^([a-z][a-z0-9_]*):\s*(.*?)\s*$/.exec(line);
 
-    if (!split || split[1] === undefined) return { error: copy.toyBadLine(line) };
-
-    if (lines.has(split[1])) return { error: copy.toyBadLine(line) };
+    if (!split || split[1] === undefined || lines.has(split[1])) return { error: copy.toyBadLine(line) };
     lines.set(split[1], split[2] ?? "");
     order.push(split[1]);
   }
 
-  const model = lines.get("model");
+  return { lines, order };
+};
 
-  const kind = MODELS.find((each) => each === model);
-
-  if (!kind) return { error: copy.toyBadModel(model ?? "") };
-  const controls: Control[] = [];
+const readControls = (lines: Map<string, string>, order: string[]): Map<string, Control> | { error: string } => {
   const named = new Map<string, Control>();
 
   for (const name of order) {
@@ -89,20 +84,44 @@ export const readToy = (text: string): Toy | { error: string } => {
     const control = controlOf(name, value.trim(), spec);
 
     if ("error" in control) return control;
-    controls.push(control);
     named.set(name, control);
   }
 
-  for (const need of NEEDS[kind]) if (!named.has(need)) return { error: copy.toyMissing(need) };
+  return named;
+};
 
+const modelError = (kind: (typeof MODELS)[number], lines: Map<string, string>, named: Map<string, Control>, samples: number[]): string | null => {
+  const missing = NEEDS[kind].find((need) => !named.has(need));
+
+  if (missing) return copy.toyMissing(missing);
   const word = (name: string) => String(named.get(name)?.value ?? "");
 
-  if (kind === "motion" && !Object.keys(CURVES).includes(word("easing"))) return { error: copy.toyNotInList("easing", word("easing")) };
+  if (kind === "motion" && !Object.keys(CURVES).includes(word("easing"))) return copy.toyNotInList("easing", word("easing"));
 
-  if (kind === "retry" && named.has("backoff") && !["fixed", "double"].includes(word("backoff"))) return { error: copy.toyNotInList("backoff", word("backoff")) };
+  if (kind === "retry" && named.has("backoff") && !["fixed", "double"].includes(word("backoff"))) return copy.toyNotInList("backoff", word("backoff"));
+
+  if (kind === "limit" && (samples.length === 0 || samples.some((sample) => !Number.isFinite(sample)) || !lines.get("of"))) return copy.toyBadSamples;
+
+  return null;
+};
+
+/** TY1: the block's text as a toy, or the first failure in words. */
+export const readToy = (text: string): Toy | { error: string } => {
+  const read = readLines(text);
+
+  if ("error" in read) return read;
+  const { lines, order } = read;
+  const model = lines.get("model");
+  const kind = MODELS.find((each) => each === model);
+
+  if (!kind) return { error: copy.toyBadModel(model ?? "") };
+  const named = readControls(lines, order);
+
+  if ("error" in named) return named;
   const samples = (lines.get("samples") ?? "").split(",").map((sample) => sample.trim()).filter((sample) => sample !== "").map(Number);
+  const error = modelError(kind, lines, named, samples);
 
-  if (kind === "limit" && (samples.length === 0 || samples.some((sample) => !Number.isFinite(sample)) || !lines.get("of"))) return { error: copy.toyBadSamples };
+  if (error) return { error };
 
   return { agent: lines.get("agent") || null, model: kind, title: lines.get("title") ?? "", then: lines.get("then") || null, of: lines.get("of") ?? "", samples, controls: [...named.values()] };
 };
