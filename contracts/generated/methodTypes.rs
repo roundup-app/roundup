@@ -44,7 +44,7 @@
     Method { name: "agent.printedCommands", params: "agent_NodeId", result: "agent_PrintedCommands" },
     Method { name: "agent.runPrinted", params: "agent_RunPrintedParams", result: "terminal_Opened" },
     Method { name: "agent.run", params: "agent_RunParams", result: "terminal_Opened" },
-    Method { name: "project.setWorktrees", params: "project_Worktrees", result: "null" },
+    Method { name: "project.setWorktrees", params: "project_SetWorktrees", result: "null" },
     Method { name: "project.setMachine", params: "project_SetMachine", result: "null" },
     Method { name: "project.setMcp", params: "project_Mcp", result: "null" },
     Method { name: "project.setPrepared", params: "project_Prepared", result: "null" },

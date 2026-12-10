@@ -172,3 +172,18 @@ pub(super) fn fields_of(schema: &JsonObject) -> Vec<Field> {
     });
     fields
 }
+
+/// I12: `--on` is true and `--on=false` is false, so an optional boolean can be turned off.
+pub(super) fn bool_arg(arg: clap::Arg, flag: String) -> clap::Arg {
+    arg.long(flag)
+        .action(clap::ArgAction::Set)
+        .num_args(0..=1)
+        .require_equals(true)
+        .default_missing_value("true")
+        .value_parser(clap::value_parser!(bool))
+        .required(false)
+}
+
+pub(super) fn bool_flag(matches: &clap::ArgMatches, name: &str) -> bool {
+    matches.get_one::<bool>(name).copied().unwrap_or(false)
+}

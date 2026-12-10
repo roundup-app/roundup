@@ -8,28 +8,27 @@
 
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::process::Command;
 use tokio::task::JoinHandle;
 
+#[path = "common/served.rs"]
+#[allow(dead_code)]
+mod common;
+
 struct Daemon {
     socket: PathBuf,
-    task: JoinHandle<()>,
+    task: JoinHandle<std::io::Result<()>>,
     _dir: tempfile::TempDir,
 }
 
 impl Daemon {
     fn start() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let socket = dir.path().join("rupd.sock");
-        let (daemon, watchers) = rupd::Daemon::open(&dir.path().join(".roundup")).unwrap();
-        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
-        let task = tokio::spawn(async move {
-            let _ = rupd::serve(listener, Arc::new(daemon), watchers).await;
-        });
+        let socket = dir.path().join("i12.sock");
+        let task = common::serve(dir.path(), &socket);
         Self {
             socket,
             task,
@@ -124,5 +123,8 @@ async fn i12_the_method_leaves_on_unchanged_when_omitted() {
     daemon
         .request("project.setWorktrees", json!({"check": "true"}))
         .await;
-    assert_eq!(daemon.worktrees().await, json!({"on": true, "check": "true"}));
+    assert_eq!(
+        daemon.worktrees().await,
+        json!({"on": true, "check": "true"})
+    );
 }
