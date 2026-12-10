@@ -1,5 +1,5 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
 import type { IBufferCell, IDecoration, IMarker, Terminal } from "@xterm/xterm";
+import { pictureUrl } from "../app/tauri";
 import { DIACRITICS } from "./pictureDiacritics";
 
 const PLACEHOLDER = String.fromCodePoint(0x10eeee);
@@ -46,7 +46,7 @@ const pictureElement = (slice: Slice): HTMLImageElement => {
   image.addEventListener("load", () => { image.style.visibility = ""; });
   // listener-owner: the image lives only inside its decoration's element and goes with it.
   image.addEventListener("error", () => image.remove());
-  image.src = convertFileSrc(slice.path);
+  image.src = pictureUrl(slice.path);
 
   return image;
 };
