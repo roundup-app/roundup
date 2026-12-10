@@ -200,8 +200,11 @@ pub(crate) async fn settle_doors(
                 continue;
             }
         }
+        // The Door's own last turn counts too: a note answers a Door that has had the quiet
+        // period to take what it was just given, such as a started Door's replayed backlog.
         let last = children
             .iter()
+            .chain(std::iter::once(&door))
             .filter_map(|c| c.status.as_ref().map(|s| s.since))
             .max()
             .unwrap_or(0);
