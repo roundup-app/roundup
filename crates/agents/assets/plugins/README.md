@@ -1,8 +1,8 @@
 # Pinned moo.md plugins (Q11, AY6)
 
-Source: https://github.com/saadshahd/moo.md/tree/4a65f6b07852ac2ecf0986e115eca660e24ab93d
+Source: https://github.com/saadshahd/moo.md/tree/71ffc6055ba0972f93300fdf69e5257374d09e27
 
-hope 14.4.0, hunch 0.40.0, hold 3.3.0, sound 0.11.0. `moo.json.gz` contains every tracked file
+hope 14.6.0, hunch 0.42.0, hold 3.3.0, sound 0.12.0. `moo.json.gz` contains every tracked file
 under those four directories (545), plus the upstream MIT LICENSE. Tests are
 retained too. Every entry preserves its source UTF-8 bytes and Git executable
 mode, and records its Git blob and SHA-256. `inventory.tsv` exposes those records
