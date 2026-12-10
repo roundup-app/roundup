@@ -1,5 +1,5 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
 import type { IBufferCell, IDecoration, IMarker, Terminal } from "@xterm/xterm";
+import { pictureUrl } from "../app/tauri";
 import { DIACRITICS } from "./pictureDiacritics";
 
 const PLACEHOLDER = String.fromCodePoint(0x10eeee);
@@ -7,7 +7,7 @@ const PLACEHOLDER = String.fromCodePoint(0x10eeee);
 type Known = { path: string; cols?: number; rows?: number };
 
 /** A picture's rectangle of cells on one buffer line, and which part of the whole picture it shows. */
-type Slice = { key: string; line: number; x: number; width: number; height: number; path: string; spill?: boolean; part: { col: number; row: number; cols: number; rows: number } };
+type Slice = { key: string; line: number; x: number; width: number; height: number; path: string; spill?: number; part: { col: number; row: number; cols: number; rows: number } };
 
 type Direct = { seq: number; id: string; place: string; marker: IMarker; x: number; width: number; height: number; path: string };
 
@@ -46,18 +46,42 @@ const pictureElement = (slice: Slice): HTMLImageElement => {
   image.addEventListener("load", () => { image.style.visibility = ""; });
   // listener-owner: the image lives only inside its decoration's element and goes with it.
   image.addEventListener("error", () => image.remove());
-  image.src = convertFileSrc(slice.path);
+  image.src = pictureUrl(slice.path);
 
   return image;
 };
 
+/**
+ * xterm hides a decoration while the alternate buffer is active and stops placing it, and a fullscreen program such as Claude Code draws there.
+ * `showInAlternate` shows the cells in the alternate buffer's viewport at the size xterm would give them; the normal buffer stays xterm's.
+ */
+const showInAlternate = (terminal: Terminal, element: HTMLElement, marker: IMarker, cells: { x: number; width: number; height: number }) => {
+  const buffer = terminal.buffer.active;
+  const line = marker.line - buffer.viewportY;
+
+  if (buffer.type !== "alternate" || marker.isDisposed || line < 0 || line >= terminal.rows) return;
+
+  const screen = terminal.element?.querySelector<HTMLElement>(".xterm-screen");
+  const cellWidth = (screen?.clientWidth ?? 0) / terminal.cols;
+  const cellHeight = (screen?.clientHeight ?? 0) / terminal.rows;
+
+  element.style.display = "block";
+  element.style.left = `${cells.x * cellWidth}px`;
+  element.style.top = `${line * cellHeight}px`;
+  element.style.width = `${Math.round(cells.width * cellWidth)}px`;
+  element.style.height = `${cells.height * cellHeight}px`;
+};
+
 type Mark = { id: string; row: number | undefined; col: number | undefined };
 
-/** The glyph of a placeholder paints one cell right of its own; a blank cell there is covered with the picture's decoration. */
-const spills = (terminal: Terminal, run: Run): boolean => {
-  const next = terminal.buffer.active.getLine(run.line)?.getCell(run.x + run.width);
+/** The glyph of a placeholder paints up to two cells right of its own: how many of the two cells after a run are blank, and so covered with the picture's decoration (program text there stays). */
+const spillCells = (terminal: Terminal, run: Run): number => {
+  const text = terminal.buffer.active.getLine(run.line);
+  let blank = 0;
 
-  return run.x + run.width < terminal.cols && (next?.getChars() ?? "") === "";
+  while (blank < 2 && run.x + run.width + blank < terminal.cols && (text?.getCell(run.x + run.width + blank)?.getChars() ?? "") === "") blank += 1;
+
+  return blank;
 };
 
 const markOf = (cell: IBufferCell, chars: string): Mark => {
@@ -159,7 +183,7 @@ export const attachPictures = (terminal: Terminal) => {
         const whole = entry && extent(run.id);
 
         if (entry && whole) {
-          const spill = spills(terminal, run);
+          const spill = spillCells(terminal, run);
 
           slices.push({ key: `${run.line}:${run.x}:${run.width}:${run.id}:${run.row}:${run.col}:${spill}`, line: run.line, x: run.x, width: run.width, height: 1, path: entry.path, spill, part: { col: run.col, row: run.row, ...whole } });
         }
@@ -192,15 +216,20 @@ export const attachPictures = (terminal: Terminal) => {
     }
 
     decoration.onRender((element) => {
+      showInAlternate(terminal, element, marker, slice);
+
       if (element.firstChild) return;
 
       element.classList.add("terminal-picture-cells");
       element.append(pictureElement(slice));
     });
 
-    const cover = slice.spill ? terminal.registerDecoration({ marker, x: slice.x + slice.width, width: 1, height: slice.height, layer: "top" }) : undefined;
+    const cover = slice.spill ? terminal.registerDecoration({ marker, x: slice.x + slice.width, width: slice.spill, height: slice.height, layer: "top" }) : undefined;
 
-    cover?.onRender((element) => { element.classList.add("terminal-picture-spill"); });
+    cover?.onRender((element) => {
+      element.classList.add("terminal-picture-spill");
+      showInAlternate(terminal, element, marker, { x: slice.x + slice.width, width: slice.spill ?? 0, height: slice.height });
+    });
     shown.set(slice.key, { decoration, marker, cover });
   };
 
