@@ -45,7 +45,7 @@ export const TodoDrawer = (props: DrawerProps) => <Show when={props.id} keyed>{i
 
 /** U3787h, U8889c: a delete refused while a restore runs is a polite mark in an element the drawer mounts, repeated on each refused press. */
 const RestorePending = (props: { refusal: string | null; uncertain: boolean; press: number }) =>
-  <div class="todo-delete-feedback"><StateMark live="polite" press={props.press} text={!props.uncertain && props.refusal ? props.refusal : null} /></div>;
+  <div class="todo-delete-feedback"><AfterFirstFrame><StateMark live="polite" press={props.press} text={!props.uncertain && props.refusal ? props.refusal : null} /></AfterFirstFrame></div>;
 
 type Connected = ReturnType<typeof useConnectedProject>;
 
