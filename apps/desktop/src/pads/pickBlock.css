@@ -17,7 +17,7 @@
   background: var(--ground);
   cursor: pointer;
   transform-origin: 50% 0;
-  transition: transform var(--duration-reduced) var(--easing-out);
+  transition: transform var(--duration-reduced) var(--easing-out), scale var(--duration-press) var(--easing-out);
 }
 
 .pick-caption {
