@@ -770,15 +770,6 @@ fn deferred_digests_in(
 }
 
 impl Messages {
-    /// DTC2: the pending digests that wait for a Message to ride with, so that Message may be
-    /// sent without waiting for them.
-    pub async fn deferred_digests(&self) -> Result<HashSet<u32>, Error> {
-        let store = lock(&self.inner.store);
-        let pending = store.pending_all()?;
-        let payloads = store.payloads(&pending)?;
-        deferred_digests_in(&store, &pending, &payloads)
-    }
-
     /// B21, B22: accepts one change of the Subagent's entry. `subagent` is its stable Rail id,
     /// not its mutable display name. Waiting changes compact to the newest entry per id while
     /// retaining their weight. A stopped Door waits until a successful start; a removed Door's
@@ -794,22 +785,78 @@ impl Messages {
         pushes::push(&self.inner, meta, subagent, entry, waking).await
     }
 
-    /// B21: pushes every change `seen` finds between its told book and `from`. One comparison runs
-    /// at a time and returns only once its pushes are stored, so a caller that compares after
-    /// another's `changed` has taken a change waits for that change to be stored (DTC3: the digest
-    /// of the Job's last turn is stored before the Wake request that report fires is written).
-    pub async fn push_changes(
+    /// B21, RC8901h: pushes every change `seen` finds between its told book and `state` (startup,
+    /// lag recovery and Wake fire). One comparison runs at a time and returns only once its pushes
+    /// are stored (DTC3).
+    pub async fn push_changes_state(
         &self,
         seen: &crate::digest::Seen,
-        from: &crate::digest::Sources<'_>,
+        state: &crate::digest::DigestState,
     ) {
         let _one = self.inner.comparing.lock().await;
-        for push in seen.changed(from) {
-            // Messages owns waiting and retry weights; releasing Seen here would count a refusal
-            // again as a new change when the next comparison runs.
+        for push in seen.changed_state(state) {
             self.push_digest(&push.meta, push.subagent(), &push.entry, push.waking)
                 .await;
         }
+    }
+
+    /// RC8901h: push only changes for `children` and farewells for `removed`, in O(1) per event.
+    pub async fn push_changes_for(
+        &self,
+        seen: &crate::digest::Seen,
+        state: &crate::digest::DigestState,
+        children: &[&str],
+        removed: &[(String, String)],
+    ) {
+        if children.is_empty() && removed.is_empty() {
+            return;
+        }
+        let _one = self.inner.comparing.lock().await;
+        for push in seen.changed_for(state, children, removed) {
+            self.push_digest(&push.meta, push.subagent(), &push.entry, push.waking)
+                .await;
+        }
+    }
+
+    /// RC8901h: one Door's unquiet waiting count, without scanning other Doors.
+    pub async fn waiting_count_unquiet(&self, door: &str) -> Result<u32, Error> {
+        let ledger = self.inner.pushes.lock().await;
+        let store = lock(&self.inner.store);
+        let mut count = store.door_waiting_one(door, false)?;
+        if let Some(slot) = ledger.metas.get(door)
+            && !slot.all_quiet
+            && !slot.waiting.is_empty()
+        {
+            let digested: Vec<DigestEntry> = store
+                .open_digests(door)?
+                .into_iter()
+                .flat_map(|(_, payload)| payload.entries().to_vec())
+                .collect();
+            for (_, entry, weight) in &slot.waiting {
+                if !digested.contains(entry) {
+                    count += weight;
+                }
+            }
+        }
+        Ok(count)
+    }
+
+    /// RC8901h: whether any recipient in `ids` has a pending Message that is not a deferred digest,
+    /// reading only those recipients' pending rows.
+    pub async fn has_non_deferred_pending(&self, ids: &[&str]) -> Result<bool, Error> {
+        let store = lock(&self.inner.store);
+        for &id in ids {
+            let pending = store.list_pending_to(id)?;
+            if pending.is_empty() {
+                continue;
+            }
+            let payloads = store.payloads(&pending)?;
+            let deferred = deferred_digests_in(&store, &pending, &payloads)?;
+            if pending.iter().any(|m| !deferred.contains(&m.id)) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// DCL10: per Door, how many changes it has not received, read from the stored backlog.
@@ -819,165 +866,12 @@ impl Messages {
 
     /// DTC2: `waiting_counts` without the quiet notes, which wait for a Message the Door takes
     /// and so cannot be waited on by the Message that settles a Workstream.
-    pub async fn waiting_counts_unquiet(&self) -> Result<HashMap<String, u32>, Error> {
+    #[cfg(test)]
+    pub(crate) async fn waiting_counts_unquiet(&self) -> Result<HashMap<String, u32>, Error> {
         waiting_counts(&self.inner, false).await
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::inbox::tests::{live, setup};
-    use std::sync::atomic::Ordering;
-
-    fn entry() -> DigestEntry {
-        DigestEntry {
-            name: "child".into(),
-            kind: contracts::Kind::Working,
-            last: "change".into(),
-            todos: 2,
-            link: None,
-            pads: vec![],
-        }
-    }
-
-    fn full(now: i64, waiting: bool) -> Slot {
-        Slot {
-            sent: std::iter::repeat_n(now, PUSHES).collect(),
-            waiting: if waiting {
-                vec![("child-id".into(), entry(), 7)]
-            } else {
-                vec![]
-            },
-            all_quiet: false,
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn b5640d_flush_reads_once_for_waiting_slots_and_never_for_sent_only() {
-        let dir = tempfile::tempdir().unwrap();
-        let (messages, rail, _) = setup(dir.path());
-        let now = (messages.inner.clock)();
-        {
-            let mut ledger = messages.inner.pushes.lock().await;
-            for i in 0..16 {
-                ledger.metas.insert(format!("m{i}"), full(now, false));
-            }
-        }
-        flush(&messages.inner).await;
-        assert_eq!(rail.reads.load(Ordering::SeqCst), 0);
-        {
-            let mut ledger = messages.inner.pushes.lock().await;
-            assert!(ledger.metas.values().all(|s| s.sent.len() == PUSHES));
-            for (id, slot) in &mut ledger.metas {
-                slot.waiting.push(("child-id".into(), entry(), 7));
-                lock(&rail.nodes).push(live(id));
-            }
-        }
-        flush(&messages.inner).await;
-        assert_eq!(rail.reads.load(Ordering::SeqCst), 1);
-        {
-            let mut ledger = messages.inner.pushes.lock().await;
-            assert!(
-                ledger
-                    .metas
-                    .values()
-                    .all(|s| s.sent.len() == PUSHES && s.waiting[0].2 == 7)
-            );
-            for slot in ledger.metas.values_mut() {
-                slot.waiting.clear();
-                slot.sent = std::iter::repeat_n(now - WINDOW_MS, PUSHES).collect();
-            }
-        }
-        flush(&messages.inner).await;
-        assert_eq!(rail.reads.load(Ordering::SeqCst), 1);
-        assert!(messages.inner.pushes.lock().await.metas.is_empty());
-    }
-
-    /// DCL8: changes kept back for a stopped Door and the window's sends survive a reopen.
-    #[tokio::test(start_paused = true)]
-    async fn dcl8_kept_back_changes_survive_a_reopen() {
-        let dir = tempfile::tempdir().unwrap();
-        let (messages, rail, _) = setup(dir.path());
-        let mut stopped = live("stopped");
-        if let Some(door) = stopped.door_mut() {
-            door.terminal_id = None;
-        }
-        lock(&rail.nodes).push(stopped);
-        push(&messages.inner, "stopped", "child-id", &entry(), true).await;
-        push(&messages.inner, "stopped", "child-id", &entry(), true).await;
-        drop(messages);
-        let (messages, _, _) = setup(dir.path());
-        let ledger = messages.inner.pushes.lock().await;
-        assert_eq!(ledger.metas["stopped"].waiting.len(), 1);
-        assert_eq!(ledger.metas["stopped"].waiting[0].2, 2);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn b5640d_flush_preserves_lifecycle_and_retries() {
-        let dir = tempfile::tempdir().unwrap();
-        let (messages, rail, _) = setup(dir.path());
-        let now = (messages.inner.clock)();
-        let mut stopped = live("stopped");
-        if let Some(door) = stopped.door_mut() {
-            door.terminal_id = None;
-        }
-        lock(&rail.nodes).push(stopped);
-        {
-            let mut ledger = messages.inner.pushes.lock().await;
-            for id in ["m", "stopped", "removed"] {
-                ledger.metas.insert(id.into(), full(now, true));
-            }
-        }
-        rail.fail.store(true, Ordering::SeqCst);
-        flush(&messages.inner).await;
-        {
-            let ledger = messages.inner.pushes.lock().await;
-            assert!(
-                ledger
-                    .metas
-                    .values()
-                    .all(|s| s.waiting[0].2 == 7 && s.sent.len() == PUSHES)
-            );
-        }
-        rail.fail.store(false, Ordering::SeqCst);
-        flush(&messages.inner).await;
-        {
-            let mut ledger = messages.inner.pushes.lock().await;
-            assert!(ledger.metas["removed"].waiting.is_empty());
-            assert_eq!(ledger.metas["stopped"].waiting[0].2, 7);
-            for slot in ledger.metas.values_mut() {
-                slot.sent.clear();
-            }
-        }
-        // A receiver validation failure after the shared read must keep the work.
-        lock(&messages.inner.store)
-            .reserve_retirement("m", "retire")
-            .unwrap();
-        flush(&messages.inner).await;
-        {
-            let ledger = messages.inner.pushes.lock().await;
-            assert_eq!(ledger.metas["m"].waiting[0].2, 7);
-            assert!(ledger.metas["m"].sent.is_empty());
-            assert_eq!(ledger.metas["stopped"].waiting[0].2, 7);
-        }
-        lock(&messages.inner.store)
-            .db
-            .execute("DELETE FROM message_retirements WHERE agent='m'", [])
-            .unwrap();
-        flush(&messages.inner).await;
-        let ledger = messages.inner.pushes.lock().await;
-        assert!(ledger.metas["m"].waiting.is_empty());
-        assert_eq!(ledger.metas["m"].sent.len(), 1);
-        assert_eq!(ledger.metas["stopped"].waiting[0].2, 7);
-        let delivered = lock(&messages.inner.store).list().unwrap();
-        assert_eq!(delivered.len(), 1);
-        assert_eq!(
-            lock(&messages.inner.store)
-                .payload(delivered[0].id)
-                .unwrap()
-                .weight(),
-            7
-        );
-    }
-}
+#[path = "pushes_tests.rs"]
+mod tests;
