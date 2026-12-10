@@ -359,6 +359,11 @@ fn ty5_the_toy_rule_reaches_each_writer() {
             "current value and real samples, never a demo value",
             "`agent:` with your own name",
             "`@<name> set …` Message",
+            "longer than any fence inside it",
+            "`attempts: 3 | 1..8`",
+            "`motion` takes `duration` and `easing`",
+            "never a formula or code",
+            "by changing the setting, or by redrawing the block with new values",
         ] {
             assert!(text.contains(part), "{role:?}: {part}");
         }

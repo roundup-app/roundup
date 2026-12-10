@@ -110,7 +110,7 @@ export const copy = {
   /** @prose */
   toyLimit: (past: number, count: number, of: string, then: string | null) => (past === 0 ? `all ${count} ${of} fit under it` : `${past} of ${count} ${of} go past it${then ? `: ${then}` : ""}`),
   /** @prose */
-  toyMotion: (ninety: number, done: number, overshoot: number) => `reaches 90% by ${ninety} ms, done at ${done} ms${overshoot > 0 ? ` · overshoots ${overshoot}%` : ""}`,
+  toyMotion: (ninety: number, done: number, overshoot: number) => `90% there by ${ninety} ms, done at ${done} ms${overshoot > 0 ? ` · overshoots ${overshoot}%` : ""}`,
   toyUse: "Use these",
   /** @prose */
   toyFill: (title: string, parts: string, consequence: string) => `set ${title}: ${parts} (${consequence}): `,

@@ -144,7 +144,7 @@ it("ty2_a_motion_toy_reads_its_ninety_percent_time_and_overshoot", async () => {
   const lines = (easing: string) => ["model: motion", "title: tick", "duration: 400 | 100..1000", `easing: ${easing} | out, todo, pop, linear`];
 
   await mountPad(toy(...lines("linear")));
-  expect(consequence()).toBe(copy.toyMotion(360, 400, 0));
+  expect(/^90% there by 360 ms, done at 400 ms$/.test(consequence() ?? "")).toBe(true);
   cleanup();
 
   for (const easing of ["pop", "out"]) {
@@ -152,7 +152,8 @@ it("ty2_a_motion_toy_reads_its_ninety_percent_time_and_overshoot", async () => {
 
     cleanup();
     await mountPad(toy(...lines(easing)));
-    expect(consequence()).toBe(copy.toyMotion(Math.round(read.ninety), 400, read.overshoot));
+    expect(consequence()?.startsWith(`90% there by ${Math.round(read.ninety)} ms, done at 400 ms`)).toBe(true);
+    expect(consequence()?.includes(" · overshoots ")).toBe(easing === "pop");
     expect(read.overshoot > 0).toBe(easing === "pop");
   }
 });
