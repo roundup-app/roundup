@@ -81,8 +81,8 @@ describe("HU105", () => {
 
 		const [track] = tracks(panels.at(-1));
 
-		expect(track?.actions[0]?.open?.agent).toBe("agent-1");
-		expect(track?.actions[2]?.open?.agent).toBe("agent-2");
+		expect(track?.actions?.[0]?.open?.agent).toBe("agent-1");
+		expect(track?.actions?.[2]?.open?.agent).toBe("agent-2");
 	});
 
 	it("hu105_an_unreached_state_has_no_action", async () => {
@@ -92,7 +92,7 @@ describe("HU105", () => {
 
 		const [track] = tracks(panels.at(-1));
 
-		expect(track?.actions.slice(1).every((action) => action === null)).toBe(true);
+		expect(track?.actions?.slice(1).every((action) => action === null)).toBe(true);
 	});
 
 	it("hu105_a_state_without_an_agent_has_no_action", async () => {
@@ -103,6 +103,6 @@ describe("HU105", () => {
 
 		const [track] = tracks(panels.at(-1));
 
-		expect(track?.actions[1]).toBeNull();
+		expect(track?.actions?.[1]).toBeNull();
 	});
 });
