@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use contracts::agent::{NodeKind, Ordinal, RailNode, StatusEvent};
+use contracts::agent::{CardAsk, NodeKind, Ordinal, RailNode, StatusEvent};
 use contracts::message::{Message, MessageKind, MessageStatus};
 use contracts::pad::PadRow;
 use contracts::todo::{Todo, TodoRow};
@@ -25,6 +25,9 @@ pub struct DigestNode {
     pub attempt: Option<Ordinal>,
     pub status_revision: Option<Ordinal>,
     pub terminal_id: Option<String>,
+    /// A8666a: the Card asks the settled note names; not part of what the observer records.
+    #[serde(skip)]
+    pub card_asks: Vec<CardAsk>,
 }
 
 impl From<&RailNode> for DigestNode {
@@ -38,6 +41,7 @@ impl From<&RailNode> for DigestNode {
             attempt: node.attempt(),
             status_revision: node.status_revision(),
             terminal_id: node.terminal_id(),
+            card_asks: node.card_asks().unwrap_or_default(),
         }
     }
 }

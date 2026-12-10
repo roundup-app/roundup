@@ -61,6 +61,10 @@ impl RailNode {
         self.door()?.terminal_id.clone()
     }
 
+    pub fn card_asks(&self) -> Option<Vec<CardAsk>> {
+        self.agent()?.card_asks.clone()
+    }
+
     pub fn worktree(&self) -> Option<Worktree> {
         self.door()?.worktree.clone()
     }

@@ -109,7 +109,7 @@ enum DueKind {
     /// Open Jobs with no report of their current Attempt block settlement until the Door decides.
     Stop(Vec<String>),
     /// Every child is settled; `sent` is true when a crashed pass already sent the note.
-    Settled { sent: bool },
+    Settled { sent: bool, asks: Vec<String> },
 }
 
 /// A Door whose children changed and now rest: the marker to answer and which note to send.
@@ -266,8 +266,21 @@ pub(crate) async fn settle_doors(
         if settled.as_deref() == Some(&marker) {
             continue;
         }
+        let order: Vec<&str> = state
+            .nodes_in_order()
+            .into_iter()
+            .map(|node| node.id.as_str())
+            .collect();
+        let mut asked: Vec<&DigestNode> = children.clone();
+        asked.sort_by_key(|child| order.iter().position(|id| *id == child.id));
+        let asks = asked
+            .iter()
+            .flat_map(|child| &child.card_asks)
+            .map(|ask| ask.ask.clone())
+            .collect();
         found.push(Due {
             kind: DueKind::Settled {
+                asks,
                 sent: publishing.as_deref() == Some(&marker)
                     && state.has_settled_note(&door.id, &marker),
             },
@@ -298,7 +311,7 @@ pub(crate) async fn settle_doors(
                     log::warn!("stop note for {door} not sent: {err}");
                 }
             }
-            DueKind::Settled { sent } => {
+            DueKind::Settled { sent, asks } => {
                 if !sent {
                     // Written before the note, so a crash after sending finds the note by its token.
                     let settled = match store.row(&door) {
@@ -312,13 +325,7 @@ pub(crate) async fn settle_doors(
                         log::warn!("settlement of {door} not stored: {err}");
                         continue;
                     }
-                    let body = format!(
-                        "[settled] Every Agent in this Workstream is at rest ({TOKEN}{marker}). Read the \
-                         authoritative Todos and Pads, reconcile them with what the Agents reported, then \
-                         clear the finished children in one `workstream_clear_finished` call, and \
-                         summarize for the user what is done and what remains, with the call's counts \
-                         and restore link."
-                    );
+                    let body = settled_body(&marker, &asks);
                     let reply = reader
                         .call::<Message>(
                             "message",
@@ -342,6 +349,36 @@ pub(crate) async fn settle_doors(
         wait: std::time::Duration::from_millis(ms.unsigned_abs() + 50),
         doors: quiet_doors,
     })
+}
+
+/// DCL6, DCL6b: the settled note; with Card asks it lays the summary out by them.
+fn settled_body(marker: &str, asks: &[String]) -> String {
+    let head = format!(
+        "[settled] Every Agent in this Workstream is at rest ({TOKEN}{marker}). Read the \
+         authoritative Todos and Pads, reconcile them with what the Agents reported, then \
+         clear the finished children in one `workstream_clear_finished` call, and "
+    );
+    if asks.is_empty() {
+        return format!(
+            "{head}summarize for the user what is done and what remains, with the call's counts \
+             and restore link."
+        );
+    }
+    let list: String = asks
+        .iter()
+        .enumerate()
+        .map(|(n, ask)| format!("\n{}. {ask}", n + 1))
+        .collect();
+    format!(
+        "{head}summarize for the user what is done and what remains, with the call's counts \
+         and restore link. Lay the summary out by the user's asks, which the Agents' cards list \
+         as still open or newly proven, in this order:{list}\nWrite one chapter per ask, titled \
+         with the ask. Under each chapter write 2 to 5 outcomes, each titled by what exists now \
+         (a merged PR, a Pad, a passing check) with its link. Merge chapters that repeat work on \
+         one thing into one, and leave chores out. The summary stays on this machine: publish \
+         nothing, send nothing off it, call no Deliverable or GitHub write, and ask for no \
+         approval."
+    )
 }
 
 #[cfg(test)]
