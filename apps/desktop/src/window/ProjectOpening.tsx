@@ -4,11 +4,9 @@ import { createEffect, createSignal, Show, untrack } from "solid-js";
 import { Dialog } from "../ui/Dialog";
 import { queueFocus } from "../keys/focus";
 import type { ProjectsState } from "../state/projects";
-import { outcomeOf, RpcError, type ActionRequest, type ActionReply, type AppSeam } from "../app/seam";
+import { outcomeOf, RpcError, type ProjectRequest, type ActionReply, type AppSeam } from "../app/seam";
 import { withAppSettings } from "../settings/preferences";
 import { copy } from "./copy";
-
-type ProjectRequest = Extract<ActionRequest, { method: "project.open" | "project.start" }>;
 
 type Confirmation =
   | { kind: "confirmation"; request: ProjectRequest; sourceName: string; choose: (open: boolean) => void }
@@ -139,6 +137,22 @@ export const createProjectOpening = (projects: ProjectsState, forProject: (path:
         if (signal.aborted) return lost();
 
         return { jsonrpc: "2.0", id, result: { path: opened.path, kind, id: node.id } };
+      }
+
+      if (request.method === "project.todoUpdate" || request.method === "project.todoAssign") {
+        const target = await projects.opened(opened.path);
+
+        if (!target || signal.aborted) return lost();
+        const calls = withAppSettings(forProject(target.path), () => false);
+
+        const { id: todo } = request.params;
+        const changed = request.method === "project.todoUpdate"
+          ? await calls.rpc("todo.update", { id: todo, title: request.params.title, body: request.params.body })
+          : await calls.rpc("todo.assign", { id: todo, owner: request.params.owner });
+
+        if (signal.aborted) return lost();
+
+        return { jsonrpc: "2.0", id, result: changed };
       }
 
       return { jsonrpc: "2.0", id, result: { path: opened.path } };

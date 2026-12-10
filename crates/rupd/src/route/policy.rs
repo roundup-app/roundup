@@ -303,6 +303,8 @@ static TABLE: &[(&str, Policy)] = &[
     ("project.setWorkstreamCap", PLAIN),
     ("project.setWorktrees", PLAIN),
     ("project.start", Policy { actor: Actor::Caller, ..PLAIN }),
+    ("project.todoAssign", Policy { actor: Actor::Caller, ..PLAIN }),
+    ("project.todoUpdate", Policy { actor: Actor::Caller, ..PLAIN }),
     ("provenance.history", PLAIN),
     ("provenance.touched", Policy { inputs: Inputs::Provenance, ..PLAIN }),
     ("rail.createWorkstream", PLAIN),

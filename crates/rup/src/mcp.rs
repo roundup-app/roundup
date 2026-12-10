@@ -187,7 +187,7 @@ fn offer(
         ),
         input,
         audience: Audience::Agent,
-        delivery: if matches!(method, "project.open" | "project.start") {
+        delivery: if method.starts_with("project.") && method != "project.rename" {
             Delivery::WaitsForUser
         } else {
             Delivery::Answer

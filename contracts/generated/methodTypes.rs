@@ -182,6 +182,8 @@
     Method { name: "feedback.check", params: "null", result: "feedback_Check" },
     Method { name: "project.open", params: "project_OpenParams", result: "project_Opened" },
     Method { name: "project.start", params: "project_StartParams", result: "project_StartedRow" },
+    Method { name: "project.todoUpdate", params: "project_TodoUpdateParams", result: "todo_Todo" },
+    Method { name: "project.todoAssign", params: "project_TodoAssignParams", result: "todo_Todo" },
     Method { name: "action.serve", params: "null", result: "null" },
     Method { name: "action.list", params: "null", result: "action_ActionRow[]" },
     Method { name: "action.userList", params: "null", result: "action_ActionRow[]" },
