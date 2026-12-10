@@ -480,6 +480,14 @@
 .extension-number .field-frame {
   inline-size: calc(var(--space-6) * 2);
 }
+.extension-text {
+  display: grid;
+  gap: var(--space-1);
+  color: var(--text);
+}
+.extension-text .field-frame {
+  inline-size: 100%;
+}
 .extension-row[data-invalid] :is(.app-select-trigger, .field-frame) {
   border-color: var(--red);
 }

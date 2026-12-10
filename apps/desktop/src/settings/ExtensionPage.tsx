@@ -118,7 +118,7 @@ export const ExtensionPage = (props: { connection: ConnectedProject; dir: string
 
     if (setting.type === "choice") return <Select label={setting.label} choices={(setting.choices ?? []).map(value => ({ value, label: value }))} value={String(setting.value)} onValueChange={value => void write(setting.name, value)} />;
 
-    if (setting.type === "text") return <label class="extension-number"><span>{setting.label}</span>
+    if (setting.type === "text") return <label class="extension-text"><span>{setting.label}</span>
       <input class="field-frame" type="text" aria-label={setting.label} value={String(setting.value)} onBlur={event => { if (event.currentTarget.value.trim() !== setting.value) void write(setting.name, event.currentTarget.value.trim()); }}
         onKeyDown={event => { if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); event.currentTarget.blur(); } }} />
     </label>;
