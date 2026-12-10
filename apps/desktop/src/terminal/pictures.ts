@@ -7,7 +7,7 @@ const PLACEHOLDER = String.fromCodePoint(0x10eeee);
 type Known = { path: string; cols?: number; rows?: number };
 
 /** A picture's rectangle of cells on one buffer line, and which part of the whole picture it shows. */
-type Slice = { key: string; line: number; x: number; width: number; height: number; path: string; spill?: number; part: { col: number; row: number; cols: number; rows: number } };
+type Slice = { key: string; element: string; line: number; x: number; width: number; height: number; path: string; spill?: number; part: { col: number; row: number; cols: number; rows: number } };
 
 type Direct = { seq: number; id: string; place: string; marker: IMarker; x: number; width: number; height: number; path: string };
 
@@ -29,18 +29,36 @@ const advance = (terminal: Terminal, cols: number, rows: number) => {
   core._bufferService.buffer.x = Math.min(core._bufferService.buffer.x + cols, terminal.cols - 1);
 };
 
-/** The element for one slice: the whole picture, offset so the slice's cells show their part. */
-const pictureElement = (slice: Slice): HTMLImageElement => {
-  const image = document.createElement("img");
+const ELEMENT_CAP = 512;
+
+const sizeElement = (image: HTMLImageElement, slice: Slice) => {
   const { part } = slice;
 
-  image.alt = "";
-  image.draggable = false;
-  image.className = "terminal-picture";
   image.style.left = `${-part.col / slice.width * 100}%`;
   image.style.width = `${part.cols / slice.width * 100}%`;
   image.style.top = `${-part.row / slice.height * 100}%`;
   image.style.height = `${part.rows / slice.height * 100}%`;
+};
+
+/** The element for one slice: the whole picture, offset so the slice's cells show their part. */
+const pictureElement = (slice: Slice, cache: Map<string, HTMLImageElement>): HTMLImageElement => {
+  const cached = cache.get(slice.element);
+  const image = cached && !cached.parentElement?.isConnected ? cached : document.createElement("img");
+
+  if (image === cached) {
+    sizeElement(image, slice);
+
+    return image;
+  }
+
+  if (!cached) cache.set(slice.element, image);
+
+  if (cache.size > ELEMENT_CAP) cache.delete(cache.keys().next().value ?? "");
+
+  image.alt = "";
+  image.draggable = false;
+  image.className = "terminal-picture";
+  sizeElement(image, slice);
   image.style.visibility = "hidden";
   // listener-owner: the image lives only inside its decoration's element and goes with it.
   image.addEventListener("load", () => { image.style.visibility = ""; });
@@ -144,6 +162,23 @@ const fields = (parts: string[]): Map<string, string> => new Map(parts.flatMap((
   return at > 0 ? [[part.slice(0, at), part.slice(at + 1)] as const] : [];
 }));
 
+const extent = (terminal: Terminal, known: Map<string, Known>, id: string): { cols: number; rows: number } | null => {
+  const entry = known.get(id);
+
+  if (!entry) return null;
+
+  if (entry.cols === undefined || entry.rows === undefined) {
+    const all = runsIn(terminal, 0, terminal.buffer.active.length).filter(run => run.id === id);
+
+    if (all.length === 0) return null;
+
+    entry.cols = Math.max(...all.map(run => run.col + run.width));
+    entry.rows = Math.max(...all.map(run => run.row + 1));
+  }
+
+  return { cols: entry.cols, rows: entry.rows };
+};
+
 /**
  * U5984b–e: draws the pictures the Daemon's `OSC 7503` names over the cells the program reserved: each run of U+10EEEE placeholder cells, and a direct placement's `c`×`r` cells at the cursor.
  * An element exists only for a picture in a visible row; a picture whose file fails to load leaves the cells as the program drew them.
@@ -153,24 +188,8 @@ export const attachPictures = (terminal: Terminal) => {
   let directs: Direct[] = [];
   let sequence = 0;
   let frame: number | null = null;
+  const elements = new Map<string, HTMLImageElement>();
   const shown = new Map<string, { decoration: IDecoration; marker: IMarker; cover: IDecoration | undefined }>();
-
-  const extent = (id: string): { cols: number; rows: number } | null => {
-    const entry = known.get(id);
-
-    if (!entry) return null;
-
-    if (entry.cols === undefined || entry.rows === undefined) {
-      const all = runsIn(terminal, 0, terminal.buffer.active.length).filter(run => run.id === id);
-
-      if (all.length === 0) return null;
-
-      entry.cols = Math.max(...all.map(run => run.col + run.width));
-      entry.rows = Math.max(...all.map(run => run.row + 1));
-    }
-
-    return { cols: entry.cols, rows: entry.rows };
-  };
 
   const wanted = (): Slice[] => {
     const buffer = terminal.buffer.active;
@@ -180,12 +199,12 @@ export const attachPictures = (terminal: Terminal) => {
     if (known.size > 0) {
       for (const run of runsIn(terminal, top, top + terminal.rows)) {
         const entry = known.get(run.id);
-        const whole = entry && extent(run.id);
+        const whole = entry && extent(terminal, known, run.id);
 
         if (entry && whole) {
           const spill = spillCells(terminal, run);
 
-          slices.push({ key: `${run.line}:${run.x}:${run.width}:${run.id}:${run.row}:${run.col}:${spill}`, line: run.line, x: run.x, width: run.width, height: 1, path: entry.path, spill, part: { col: run.col, row: run.row, ...whole } });
+          slices.push({ element: `${run.id}:${run.row}:${run.col}:${run.width}:${entry.path}`, key: `${run.line}:${run.x}:${run.width}:${run.id}:${run.row}:${run.col}:${spill}`, line: run.line, x: run.x, width: run.width, height: 1, path: entry.path, spill, part: { col: run.col, row: run.row, ...whole } });
         }
       }
     }
@@ -194,7 +213,7 @@ export const attachPictures = (terminal: Terminal) => {
 
     for (const direct of directs) {
       if (direct.marker.line + direct.height > top && direct.marker.line < top + terminal.rows) {
-        slices.push({ key: `direct:${direct.seq}`, line: direct.marker.line, x: direct.x, width: direct.width, height: direct.height, path: direct.path, part: { col: 0, row: 0, cols: direct.width, rows: direct.height } });
+        slices.push({ element: `direct:${direct.seq}`, key: `direct:${direct.seq}`, line: direct.marker.line, x: direct.x, width: direct.width, height: direct.height, path: direct.path, part: { col: 0, row: 0, cols: direct.width, rows: direct.height } });
       }
     }
 
@@ -221,7 +240,7 @@ export const attachPictures = (terminal: Terminal) => {
       if (element.firstChild) return;
 
       element.classList.add("terminal-picture-cells");
-      element.append(pictureElement(slice));
+      element.append(pictureElement(slice, elements));
     });
 
     const cover = slice.spill ? terminal.registerDecoration({ marker, x: slice.x + slice.width, width: slice.spill, height: slice.height, layer: "top" }) : undefined;
@@ -246,6 +265,13 @@ export const attachPictures = (terminal: Terminal) => {
     frame = null;
 
     const slices = new Map(wanted().map(slice => [slice.key, slice]));
+
+    for (const element of [...elements.keys()]) {
+      const [head, seq] = element.split(":");
+      const live = head === "direct" ? directs.some(direct => String(direct.seq) === seq) : known.has(head ?? "");
+
+      if (!live) elements.delete(element);
+    }
 
     for (const key of [...shown.keys()]) if (!slices.has(key)) release(key);
 

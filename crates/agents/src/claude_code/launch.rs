@@ -447,6 +447,7 @@ impl Launcher {
             brief_path(dir, id),
             lean_path(dir, id),
             start_settings_path(dir, id),
+            extra_dirs_path(dir, id),
         ] {
             match std::fs::remove_file(file) {
                 Err(err) if err.kind() != ErrorKind::NotFound => return Err(err),
@@ -480,4 +481,4 @@ mod write;
 use self::paths::Paths;
 pub use paths::settings_marker;
 use paths::*;
-pub(in crate::claude_code) use paths::{lean_path, start_settings_path};
+pub(in crate::claude_code) use paths::{extra_dirs_path, lean_path, start_settings_path};

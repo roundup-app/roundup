@@ -30,7 +30,7 @@ export type Host = {
 	readonly todo: (id: number) => Promise<TodoText>;
 	readonly pad: (ref: string) => Promise<string>;
 	readonly comments: (id: number) => Promise<readonly { readonly author: string; readonly body: string }[]>;
-	readonly settings: () => Promise<{ readonly todosAtOnce: number; readonly runCap: number; readonly runsOn?: string; readonly defaultKind?: string }>;
+	readonly settings: () => Promise<{ readonly todosAtOnce: number; readonly runCap: number; readonly runsOn?: string; readonly defaultKind?: string; readonly githubIntake?: boolean }>;
 	readonly spawn: (params: StepSpawn) => Promise<{ readonly id: string }>;
 	readonly ask: (params: { readonly id: number; readonly text: string; readonly choices: readonly string[] }) => Promise<void>;
 	/** HU63: `todo.complete`, where a Todo's kind reached `done` on this Mac. */
@@ -114,7 +114,7 @@ const ProofJson = z.object({ check: z.string(), commit: z.string(), files: z.rec
 export type CiStart = { readonly todo: number; readonly step: string; readonly branch: string; readonly answer?: string };
 
 /** A pushed branch and its summary, which a CI step is ready to land (HU27). */
-export type ReadyChange = { readonly branch: string; readonly base: string; readonly title: string; readonly body: string };
+export type ReadyChange = { readonly branch: string; readonly base: string; readonly title: string; readonly body: string; /** HU101: the Todo the change is for, where hum opens the pull request itself. */ readonly todo?: number };
 
 /** What the user answered a question with (HU4): a written text, or the label of a choice. */
 export type Answer = { readonly text?: string; readonly choice?: string };
@@ -369,7 +369,7 @@ export const createRuns = (host: Host, library: Library) => {
 
 			await host.push(branch);
 
-			const { number, missingLabels = [] } = await host.openPr({ branch, base, title: todo.title, body: todo.body });
+			const { number, missingLabels = [] } = await host.openPr({ branch, base, title: todo.title, body: todo.body, todo: id });
 
 			await host.armAutoMerge(number);
 			await host.linkPr(id, number);

@@ -31,6 +31,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Code term | User label | Avoid |
 |---|---|---|
 | Project | same | — |
+| Extra directories (`extraDirs`, `agent.spawn`, `rup agent spawn --dir`: folders a parent names at spawn, each a vendor `--add-dir`) | Extra folders | — |
 | Project start (`StartParams`, `StartKind`, `StartedRow`, `project.start`, `StartFailed`) | same | — |
 | Opened Project (`Opened`, `project.open`, `openRequested`) | same | — |
 | Project opening (`createProjectOpening`, `ProjectOpening`, `ProjectRequest`, `Confirmation`) | Open Project | — |
@@ -180,6 +181,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Reopen (`todo.reopen`, `todo_reopen`) | same | — |
 | Owner (`owner`, Todos only; Pads use Home) | same | assignee |
 | Priority (`Priority`, `priority`) | Priority | — |
+| Handling (`Handling`, `handling`: `unattended`, `prototype`, `sandbox`, `user`) | none | — |
 | Updated at (`updated_at`) | a Todo's last-change time | — |
 | PR link (`Todo.pr`) | Pull request | — |
 | PR check (`PrCheck`, `todo.checkPr`, `todo.checkPrs`, `todo.prChecked`) | same | — |

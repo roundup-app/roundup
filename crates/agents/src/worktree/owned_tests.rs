@@ -130,3 +130,34 @@ fn cwl1b_nothing_left_lists_nothing() {
         .collect();
     assert_eq!(files, ["open.txt"]);
 }
+
+#[test]
+fn u9463a_a_shared_checkout_lists_the_files_its_commits_changed() {
+    let (_tmp, root) = root();
+    let (remote, project) = (root.join("remote.git"), root.join("project"));
+    std::fs::create_dir_all(&remote).unwrap();
+    git(&remote, &["init", "-q", "--bare", "-b", "main"]);
+    init(&project);
+    git(
+        &project,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    git(&project, &["push", "-q", "-u", "origin", "main"]);
+    git(&project, &["remote", "set-head", "origin", "main"]);
+    let git_ = Git::from_env();
+    let start = git(&project, &["rev-parse", "HEAD"]);
+    git(&project, &["checkout", "-q", "-b", "feature"]);
+    let edited = write(&project, "edited.txt", "e\n");
+    write(&project, "committed.txt", "c\n");
+    git(&project, &["add", "."]);
+    git(&project, &["commit", "-qm", "work"]);
+    let starts = vec![(std::fs::canonicalize(&project).unwrap(), start)];
+
+    let groups = git_.owned_groups_since(&project, &[edited], &starts);
+
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].branch, "feature");
+    let mut files: Vec<_> = groups[0].files.iter().map(|f| f.path.as_str()).collect();
+    files.sort_unstable();
+    assert_eq!(files, ["committed.txt", "edited.txt"]);
+}

@@ -5,6 +5,7 @@
 //! The OSC is `ESC ] 7503 ; picture ; i=<id> ; p=<placement> ; path=<path> ; <keys> ESC \`, and a
 //! delete is `ESC ] 7503 ; delete ; <keys> ESC \`. The keys kept are those that place a picture.
 
+use crate::error::Locked as _;
 use base64::Engine as _;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -66,13 +67,31 @@ pub(crate) struct Cutter {
     paths: HashMap<String, PathBuf>,
     /// A Machine's `t=f` and `t=t` paths name files there, which only this reads; none: files of this Mac.
     remote: Option<Fetch>,
+    /// U5984m: files written whose OSC the log may not carry yet; the snapshot's sweep keeps them.
+    unwritten: Unpublished,
 }
 
+/// Picture files a cutter has written and `publish` may not have logged yet.
+pub(crate) type Unpublished = std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>;
+
 impl Cutter {
-    pub(crate) fn new(dir: PathBuf, remote: Option<Fetch>) -> Self {
+    /// The cutter of Terminal `number`, sharing its screen's list of unlogged files.
+    pub(crate) fn open(
+        shared: &crate::Shared,
+        number: u64,
+        remote: Option<Fetch>,
+        screen: &std::sync::Mutex<crate::screen::ScreenState>,
+    ) -> Result<Self, crate::Error> {
+        let unwritten = Arc::clone(&screen.locked("terminal screen lock")?.unpublished);
+        let dir = shared.pictures.join(number.to_string());
+        Ok(Self::new(dir, remote, unwritten))
+    }
+
+    fn new(dir: PathBuf, remote: Option<Fetch>, unwritten: Unpublished) -> Self {
         Self {
             dir,
             remote,
+            unwritten,
             pending: Vec::new(),
             assembling: None,
             paths: HashMap::new(),
@@ -80,7 +99,11 @@ impl Cutter {
     }
 
     /// `bytes` with each complete picture APC replaced; the tail of a split one waits for the next call.
+    /// The caller has published the last feed's output before it calls again, so its files are logged.
     pub(crate) async fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
+        if let Ok(mut pending) = self.unwritten.lock() {
+            pending.clear();
+        }
         let mut out = Vec::with_capacity(bytes.len());
         // Where the pending APC's terminator may begin: its last byte could be the terminator's ESC.
         let resume = self.pending.len().saturating_sub(1);
@@ -211,6 +234,9 @@ impl Cutter {
             .map(|byte| format!("{byte:02x}"))
             .collect();
         let path = self.dir.join(format!("{digest}.png"));
+        if let Ok(mut pending) = self.unwritten.lock() {
+            pending.push(path.clone());
+        }
         if let Err(err) = store(&path, &png) {
             log::warn!("terminal picture: {err}");
             return Vec::new();
@@ -419,7 +445,7 @@ mod tests {
     }
 
     async fn cut_in(dir: &tempfile::TempDir, chunk: usize) -> Vec<u8> {
-        let mut cutter = Cutter::new(dir.path().to_path_buf(), None);
+        let mut cutter = Cutter::new(dir.path().to_path_buf(), None, Default::default());
         let mut out = Vec::new();
         // An APC's three opening bytes arrive together; everything after them may be cut anywhere.
         let fixture = fixture();
@@ -478,7 +504,7 @@ mod tests {
         let src = tempfile::tempdir().unwrap();
         let png = src.path().join("a.png");
         std::fs::write(&png, b"\x89PNG\r\n\x1a\nbody").unwrap();
-        let mut cutter = Cutter::new(store.path().to_path_buf(), None);
+        let mut cutter = Cutter::new(store.path().to_path_buf(), None, Default::default());
 
         let kept = transmit(&mut cutter, 'f', &png).await;
         assert!(
@@ -557,7 +583,7 @@ mod tests {
             ("/srv/text.png", b"not a png".to_vec()),
             ("/srv/big.png", vec![0; MAX_FILE as usize + 1]),
         ]);
-        let mut cutter = Cutter::new(store.path().to_path_buf(), files);
+        let mut cutter = Cutter::new(store.path().to_path_buf(), files, Default::default());
         let local = store.path().join("here.png");
         std::fs::write(&local, &png).unwrap();
 
@@ -605,7 +631,7 @@ mod tests {
     #[tokio::test]
     async fn u5984j_a_delete_names_the_picture_it_removes() {
         let dir = tempfile::tempdir().unwrap();
-        let mut cutter = Cutter::new(dir.path().to_path_buf(), None);
+        let mut cutter = Cutter::new(dir.path().to_path_buf(), None, Default::default());
         for (apc, osc) in [
             ("a=d,d=I,i=5", "a=d;d=I;i=5"),
             ("a=d,d=i,i=5,p=2", "a=d;d=i;i=5;p=2"),
@@ -635,5 +661,24 @@ mod tests {
         assert_eq!(live.get("2"), Some(&new));
         sweep(dir.path(), std::slice::from_ref(&new));
         assert!(!old.exists() && new.exists());
+    }
+
+    #[tokio::test]
+    async fn u5984m_a_snapshot_keeps_a_picture_the_stream_is_about_to_reference() {
+        let dir = tempfile::tempdir().unwrap();
+        let unwritten = Unpublished::default();
+        let mut cutter = Cutter::new(dir.path().to_path_buf(), None, unwritten.clone());
+        let out = cutter.feed(&fixture()).await;
+        let path = referenced(&out).into_values().next().unwrap();
+        let pending = unwritten.lock().unwrap().clone();
+        assert_eq!(pending, vec![path.clone()]);
+        sweep(dir.path(), &pending);
+        assert!(path.exists(), "written, not yet logged");
+        sweep(dir.path(), std::slice::from_ref(&path));
+        assert!(path.exists(), "logged");
+        cutter.feed(b"x").await;
+        assert!(unwritten.lock().unwrap().is_empty());
+        sweep(dir.path(), &[]);
+        assert!(!path.exists(), "never published goes");
     }
 }

@@ -8,7 +8,7 @@ export type Dollar = Parameters<typeof register>[2];
  * changes this one fake, never each test that builds its own.
  */
 export const fakeDollar = (over: Partial<Dollar> = {}): Dollar => ({
-	todos: { list: async () => [], get: async ({ id }) => ({ id, title: "", body: "", refs: [] }), comments: async () => [], ask: async () => ({}), complete: async () => ({}), comment: async () => ({}), assign: async () => ({}), create: async () => ({ id: 0 }), update: async () => ({}) },
+	todos: { list: async () => [], get: async ({ id }) => ({ id, title: "", body: "", refs: [] }), comments: async () => [], ask: async () => ({}), answer: async () => ({}), complete: async () => ({}), comment: async () => ({}), assign: async () => ({}), create: async () => ({ id: 0 }), update: async () => ({}) },
 	daemon: { ping: async () => ({ project: "/project" }) },
 	project: { get: async () => ({ worktrees: { on: true, check: null } }) },
 	messages: { send: async () => ({}) },

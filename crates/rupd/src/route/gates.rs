@@ -261,6 +261,24 @@ impl Daemon {
         }
     }
 
+    /// HU5, HU102: only the user, or the Extension that asked the Todo's open question, answers it.
+    pub(crate) fn require_user_or_asker(
+        &self,
+        actor: &Actor,
+        params: &Value,
+    ) -> Result<(), RpcError> {
+        if actor.kind == ActorKind::User {
+            return Ok(());
+        }
+        let id = rpc::params::<contracts::todo::AnswerParams>(params.clone())?.id;
+        if actor.kind == ActorKind::Ext && self.todos.asked_by(id, &actor.id) {
+            return Ok(());
+        }
+        Err(RpcError::forbidden(
+            "only the user, or the Extension that asked, may answer",
+        ))
+    }
+
     /// T16, T17: an `owner` is the user or an Agent the Rail holds, or an Extension granted `todos.own` (HU3).
     pub(crate) async fn require_owner(&self, params: &Value) -> Result<(), RpcError> {
         let Some(owner) = rpc::params::<OwnerOnly>(params.clone())?.owner else {

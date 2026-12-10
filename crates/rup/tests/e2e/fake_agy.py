@@ -13,6 +13,13 @@ hook payloads are the ones recorded from a real session (`crates/agents/src/agy/
                       replays each `osc` as `ESC ] <osc> BEL` and runs the launch hook command for
                       each `hook` payload; when `FAKE_AGY_WAIT_STDIN=1`, waits for 1 byte on stdin
                       before replaying and again after each prompt `state=blocked`
+  FAKE_AGY_START_DELAY_MS (SD4): sleeps that long before the interactive start Signal.
+  FAKE_AGY_WRITE_PATH (SD3): a file to create. Under a further `--add-dir` it is created silently;
+                      elsewhere agy raises a permission prompt (`state=blocked`) and waits for 1 byte on
+                      stdin. FAKE_AGY_WRITE_LOG then receives `wrote` or `denied`, and `stdin=<n>`
+                      for the bytes that reached stdin in the following second.
+  FAKE_AGY_REPORT_LOG (SD4): after the first `Stop`, files a report with `rup message report`
+                      through FAKE_AGY_RUP and logs its exit code and stderr as one JSON line.
   FAKE_AGY_INTERACTIVE=1 (AY8-AY10): fires `SessionStart`, runs `--prompt-interactive` through
                       `PreInvocation` -> `Stop` (pausing before `Stop` while `FAKE_AGY_HOLD_FIRST_TURN`
                       names a file that does not yet exist), and accepts typed prompts on stdin,
@@ -56,6 +63,55 @@ def fire_hook(payload):
             )
 
 
+def file_report(report_log):
+    import hashlib
+    import socket
+
+    agent = os.environ["ROUNDUP_AGENT"]
+    sock = socket.socket(socket.AF_UNIX)
+    sock.settimeout(10)
+    sock.connect(os.environ["RUPD_SOCKET"])
+    reader = sock.makefile("rb")
+    counter = 0
+
+    def call(method, params):
+        nonlocal counter
+        counter += 1
+        sock.sendall(
+            (json.dumps({"jsonrpc": "2.0", "id": counter, "method": method, "params": params}) + "\n").encode()
+        )
+        while True:
+            reply = json.loads(reader.readline())
+            if reply.get("id") == counter:
+                return reply.get("result")
+
+    call("daemon.identify", {"actor": {"kind": "agent", "id": agent, "parent": None}})
+    instructions = call("agent.instructions", {"id": agent})
+    project = instructions["project"]
+    delivery = instructions["deliveries"][-1]["id"]
+    text = b"parser checked"
+    with open(os.path.join(project, "output.txt"), "wb") as out:
+        out.write(text)
+    pub = call(
+        "deliverable.publish",
+        {"key": "sd4", "title": "Parser", "target": {"kind": "file", "path": "output.txt"}},
+    )
+    done = subprocess.run(
+        [
+            os.environ["FAKE_AGY_RUP"], "message", "report", project, agent, "sd4", delivery,
+            "Parser checked", "Nothing", "--target", json.dumps({"id": "parser", "revision": "v1"}),
+            "--output", json.dumps({"project": pub["project"], "id": pub["id"]}),
+            "--state", json.dumps("reported"),
+            "--check", json.dumps({"kind": "publication", "sha256": hashlib.sha256(text).hexdigest()}),
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    with open(report_log, "w") as out:
+        out.write(json.dumps({"code": done.returncode, "stderr": done.stderr}) + "\n")
+
+
 log = os.environ.get("FAKE_AGY_LAUNCH_LOG")
 if log:
     plugins = None
@@ -79,6 +135,27 @@ if log:
             + "\n"
         )
 
+write_path = os.environ.get("FAKE_AGY_WRITE_PATH")
+if write_path:
+    import select
+
+    extra = [argv[i + 1] for i, arg in enumerate(argv[:-1]) if arg == "--add-dir"][1:]
+    allowed = any(write_path.startswith(os.path.join(d, "")) for d in extra)
+    if allowed:
+        os.makedirs(os.path.dirname(write_path), exist_ok=True)
+        with open(write_path, "w") as out:
+            out.write("export {}\n")
+    else:
+        sys.stdout.write("\x1b]7501;state=working:app=antigravity\x07")
+        sys.stdout.write(
+            "\x1b]7501;state=blocked:kind=permission:app=antigravity:msg=QXBwcm92ZSB3cml0ZQ==\x07"
+        )
+        sys.stdout.flush()
+    ready, _, _ = select.select([0], [], [], 1.0)
+    received = len(os.read(0, 4096)) if ready else 0
+    with open(os.environ["FAKE_AGY_WRITE_LOG"], "w") as out:
+        out.write(("wrote" if allowed else "denied") + f"\nstdin={received}\n")
+
 replay_path = os.environ.get("FAKE_AGY_REPLAY")
 if replay_path:
     wait_stdin = os.environ.get("FAKE_AGY_WAIT_STDIN") == "1"
@@ -99,6 +176,7 @@ if replay_path:
 if os.environ.get("FAKE_AGY_INTERACTIVE") == "1":
     conv_id = str(uuid.uuid4())
     cwd = os.getcwd()
+    time.sleep(int(os.environ.get("FAKE_AGY_START_DELAY_MS", "0")) / 1000)
     opening = next(
         (arg.split("=", 1)[1] for arg in argv if arg.startswith("--prompt-interactive=")),
         None,
@@ -132,6 +210,9 @@ if os.environ.get("FAKE_AGY_INTERACTIVE") == "1":
                 "terminationReason": "COMPLETED",
             }
         )
+    report_log = os.environ.get("FAKE_AGY_REPORT_LOG")
+    if report_log:
+        file_report(report_log)
     prompt_log = os.environ.get("FAKE_AGY_PROMPT_LOG")
     buf = ""
     acc = ""

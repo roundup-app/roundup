@@ -131,6 +131,84 @@ async fn a3308_auto_on_sends_each_unassigned_todo_to_the_door_once() {
     daemon.stop_terminals().await.unwrap();
 }
 
+async fn handled(daemon: &Daemon, home: &str, title: &str, handling: Value) -> Value {
+    let todo = call(
+        daemon,
+        "todo.create",
+        json!({"title":title,"handling":handling}),
+    )
+    .await;
+    call(daemon, "todo.move", json!({"id":todo["id"],"home":home})).await
+}
+
+#[tokio::test]
+async fn a9430_the_door_message_names_handling_for_the_other_three() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = running_daemon(dir.path());
+    let home = door(&daemon).await;
+    for handling in ["unattended", "prototype", "sandbox"] {
+        handled(&daemon, &home, handling, json!(handling)).await;
+    }
+    let sent = notices(&daemon, &home).await;
+    assert_eq!(sent.len(), 3);
+    for message in &sent {
+        let body = message["body"].as_str().unwrap().to_lowercase();
+        let handling = ["unattended", "prototype", "sandbox"]
+            .into_iter()
+            .find(|h| body.contains(&format!("handling: {h}")))
+            .unwrap_or_else(|| panic!("{body}"));
+        assert!(body.contains("todo #"), "{body}");
+        assert!(body.contains(&format!(": {handling}\n")), "{body}");
+        assert!(
+            !body.contains("confirm") && !body.contains("approve"),
+            "{body}"
+        );
+    }
+    daemon.stop_terminals().await.unwrap();
+}
+
+#[tokio::test]
+async fn a9430_a_user_todo_is_never_sent_to_the_door() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = running_daemon(dir.path());
+    let home = door(&daemon).await;
+    call(
+        &daemon,
+        "workstream.setAuto",
+        json!({"id":home,"auto":false}),
+    )
+    .await;
+    let user = handled(&daemon, &home, "Taste call", json!("user")).await;
+    call(
+        &daemon,
+        "workstream.setAuto",
+        json!({"id":home,"auto":true}),
+    )
+    .await;
+    handled(&daemon, &home, "Other", json!("unattended")).await;
+    let sent = notices(&daemon, &home).await;
+    assert_eq!(sent.len(), 1);
+    assert!(!sent[0]["body"].as_str().unwrap().contains("Taste call"));
+    let after = call(&daemon, "todo.get", json!({"id":user["id"]})).await;
+    assert_eq!(after["owner"], Value::Null);
+    daemon.stop_terminals().await.unwrap();
+}
+
+#[tokio::test]
+async fn a9430_an_unset_todo_reaches_the_door_as_before() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = running_daemon(dir.path());
+    let home = door(&daemon).await;
+    let first = todo(&daemon, &home, "Plain", Value::Null).await;
+    let sent = notices(&daemon, &home).await;
+    assert_eq!(sent.len(), 1);
+    let body = sent[0]["body"].as_str().unwrap();
+    assert!(body.ends_with("obey the Workstream cap."), "{body}");
+    assert!(!body.contains("Handling"), "{body}");
+    assert!(body.contains(&format!("Todo #{}", first["id"])), "{body}");
+    daemon.stop_terminals().await.unwrap();
+}
+
 #[tokio::test]
 async fn a3308_setting_the_same_value_emits_nothing() {
     let dir = tempfile::tempdir().unwrap();
@@ -510,7 +588,7 @@ fn auto_fixture(
     changes: Vec<Value>,
 ) -> (Arc<AutoFixture>, digest::Reader) {
     let fixture = Arc::new(AutoFixture {
-        todos: (1..=count).map(|id| json!({"id":id,"title":format!("Task {id}"),"body":"","done":false,"blocked":false,"blockers":[],"created_at":0,"updated_at":0,"creator":Actor::user(),"home":"door","owner":null,"refs":[],"priority":null})).collect(),
+        todos: (1..=count).map(|id| json!({"id":id,"title":format!("Task {id}"),"body":"","done":false,"blocked":false,"blockers":[],"created_at":0,"updated_at":0,"creator":Actor::user(),"home":"door","owner":null,"refs":[],"priority":null,"handling":null})).collect(),
         history: parking_lot::Mutex::new(history), sent: Default::default(), changes: json!({"changes":changes,"unread":null}), fail: None,
     });
     let modules = ["rail", "todo", "message"]
@@ -605,7 +683,7 @@ async fn ec5637d_auto_identity_preserves_actor_and_history_predicates() {
         (different_id, format!("{key}\nold"), false),
         (different_parent, format!("{key}\nold"), false),
     ] {
-        let values = |owner: Value| json!({"title":"Task 1","body":"","done":false,"blockers":[],"home":"door","owner":owner,"refs":[],"priority":null});
+        let values = |owner: Value| json!({"title":"Task 1","body":"","done":false,"blockers":[],"home":"door","owner":owner,"refs":[],"priority":null,"handling":null});
         let change = |seq, before, after| json!({"seq":seq,"before":before,"after":after});
         let changes = vec![
             change(1, Value::Null, values(Value::Null)),

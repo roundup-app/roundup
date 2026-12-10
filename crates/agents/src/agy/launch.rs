@@ -55,6 +55,8 @@ pub(crate) struct Request<'a> {
     /// AY11: the permission mode this launch runs in.
     pub permission: Permission,
     pub role: Role,
+    /// SD2: the folders the starter named, each a further `--add-dir` and a trusted workspace.
+    pub extra_dirs: &'a [String],
 }
 
 /// `ROUNDUP_AGY_BIN`, else `agy`; a variable set to nothing counts as unset.
@@ -145,7 +147,9 @@ pub(super) fn launch_with(
         .filter(|home| !home.is_empty())
         .map(PathBuf::from);
     write_launch_files(&dir, request, id, home.as_deref())?;
-    let mut settings = json!({"trustedWorkspaces": [cwd, dir]});
+    let mut trusted = vec![cwd.clone(), dir.clone()];
+    trusted.extend(request.extra_dirs.iter().map(PathBuf::from));
+    let mut settings = json!({ "trustedWorkspaces": trusted });
     if request.permission == Permission::Selected(PermissionMode::Default)
         && let Some(settings) = settings.as_object_mut()
     {
@@ -155,9 +159,11 @@ pub(super) fn launch_with(
         program.to_string_lossy().into_owned(),
         "--add-dir".to_owned(),
         dir.to_string_lossy().into_owned(),
-        "--settings".to_owned(),
-        settings.to_string(),
     ];
+    for extra in request.extra_dirs {
+        argv.extend(["--add-dir".to_owned(), extra.clone()]);
+    }
+    argv.extend(["--settings".to_owned(), settings.to_string()]);
     match request.permission {
         Permission::Bypass => argv.push("--dangerously-skip-permissions".to_owned()),
         Permission::Selected(PermissionMode::Auto) => argv.extend(["--mode".into(), "auto".into()]),
