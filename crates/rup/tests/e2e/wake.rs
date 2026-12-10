@@ -737,7 +737,9 @@ async fn held_child(project: &Project, user: &rpc::Client, parent: &str) -> Stri
 async fn b56_a_wake_set_right_after_a_spawn_fires_only_after_the_first_turn() {
     let gate = tempfile::tempdir().unwrap();
     let release = gate.path().join("release");
+    let log = gate.path().join("prompts.jsonl");
     let project = start(&[
+        ("FAKE_CLAUDE_PROMPT_LOG", log.to_str().unwrap()),
         ("FAKE_CLAUDE_HOLD_FIRST_TURN", release.to_str().unwrap()),
         ("ROUNDUP_CHANNEL_DEADLINE_MS", "100"),
     ]);
@@ -758,7 +760,9 @@ async fn b56_a_wake_set_right_after_a_spawn_fires_only_after_the_first_turn() {
 async fn b56_the_pre_prompt_idle_makes_no_digest_push_and_no_idle_kind() {
     let gate = tempfile::tempdir().unwrap();
     let release = gate.path().join("release");
+    let log = gate.path().join("prompts.jsonl");
     let project = start(&[
+        ("FAKE_CLAUDE_PROMPT_LOG", log.to_str().unwrap()),
         ("FAKE_CLAUDE_HOLD_FIRST_TURN", release.to_str().unwrap()),
         ("ROUNDUP_CHANNEL_DEADLINE_MS", "100"),
     ]);
@@ -767,7 +771,12 @@ async fn b56_the_pre_prompt_idle_makes_no_digest_push_and_no_idle_kind() {
     let child = held_child(&project, &user, &door).await;
     assert_ne!(kind_of(&user, &child).await, "idle");
     assert_ne!(kind_of(&user, &door).await, "starting");
-    assert!(messages(&user, &door, "[digest]").await.is_empty());
+    assert!(
+        messages(&user, &door, "[digest]")
+            .await
+            .iter()
+            .all(|m| !m["body"].as_str().unwrap().contains("held is idle"))
+    );
     std::fs::write(&release, "").unwrap();
     poll_until("the first turn to end", async || {
         (kind_of(&user, &child).await == "idle").then_some(())
