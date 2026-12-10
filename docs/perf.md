@@ -646,3 +646,22 @@ Measured on CI (check.yml web lane, five runs of one job, 2026-12-07; for readin
 Recorded first-open p95 (R9307a; `check` run on `main`, [48353748469](https://github.com/saadshahd/roundup/actions/runs/48353748469), 2026-12-09, `target/start-measure.json` from the web lane's R8935d job): Pad 70.6 ms, Todo 25.9 ms, Changes 170.0 ms. The Todo reading is above the 16 ms target (`overTarget` lists `todo`), so #9230 is reopened with it (R9307b). A PR lowers the recorded Todo reading and never raises it.
 
 Pad first open after #9353 (local headless Chromium, 1512×950, `tree-40` harness, 25 loads each, median click-to-layout): 136.5 ms before, 114.5 ms after, a cut of 16%. A Walk row builds its tooltip only once its title measures cut, which drops the PadBody render from about 54 ms to about 32 ms; the final layout still lands in the same frame. The recorded Pad p95 above is the `main` run's 84.2 ms scaled by that ratio (114.5 / 136.5), 70.6 ms; the baseline lives only in this table, as `apps/desktop/budgets/` holds no per-stage baseline file. A later `main` run's reading replaces it and a PR never raises it.
+
+## U5984g terminal pictures on the Mac (#9372)
+
+Measured 2026-12-10 in the Atlas helper (hidden macOS login, Apple silicon) on a debug-identifier release bundle built from `0887e7f1a7`. One zsh Terminal replayed `kitty200.bin` (5.96 MB of recorded Claude Code output: 1,360 picture sequences, 40,560 placeholder cells) with `ps` sampled every 50 ms. One run per row; no `main` build was measured beside it, so the "within 10% of `main`" rows hold no reading.
+
+| Row | Bar | Reading | Verdict |
+|---|---|---|---|
+| App main CPU, one Terminal, 200 pictures | ≤ 0.4 s | 0.30 s | pass (1 Terminal, not 10) |
+| WebView CPU, same | ≤ 0.66 s | 0.78 s | over |
+| Daemon CPU, same | ≤ 0.6 s | 0.14 s | pass |
+| herdr-core (core + holder + connect) | within 10% of `main` | 0.21 s | not compared |
+| WebView memory after 200 pictures | ≤ +20 MB | +168 MB at once, +259 MB after 60 s | over |
+| Memory back after views close | within 10 MB | not measured | — |
+| Reopen: 200 of 200 redrawn | 200 | 0 drawn: cells show the missing-glyph box | over |
+| Keystroke echo p95 | within 10% of `main` | not measured (no Rust toolchain in the helper) | — |
+| 10 idle Agents, pictures in view, 60 s | all < 1% CPU | 1 Terminal, 60 s: every process ≤ 0.03 s CPU | pass (1 Terminal, not 10) |
+| Codex pet 60 s | flat ±10 MB, ≤ 1 MB files | not measured | — |
+
+Finding: on this build no picture draws. The Daemon cuts the files (11 picture files under `projects/<key>/pictures/<n>/`) but the cells stay missing-glyph boxes. `tauri.conf.json` scopes the asset protocol to `$APPDATA/pictures/**` while the files sit under `$APPDATA/projects/*/pictures/`; a build with the scope widened still drew none, so the cause is not settled here.

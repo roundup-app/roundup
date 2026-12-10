@@ -19,9 +19,11 @@ const live = (name: string) => {
 
   if (sources.includes(name)) return true;
 
-  const dash = name.lastIndexOf("-");
+  for (let dash = name.indexOf("-"); dash >= 0; dash = name.indexOf("-", dash + 1)) {
+    if (sources.includes(`${name.slice(0, dash + 1)}\${`) || (dash > 0 && sources.includes(`}${name.slice(dash)}`))) return true;
+  }
 
-  return dash > 0 && sources.includes(`${name.slice(0, dash + 1)}\${`);
+  return false;
 };
 
 const group = /:(is|where|not|has)\(/g;
