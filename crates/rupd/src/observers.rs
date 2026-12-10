@@ -11,6 +11,9 @@ pub struct Observers {
     /// HU29: this Daemon's own executable, which the App's bundle (or a checkout's `target`) surrounds.
     pub(crate) exe: Option<PathBuf>,
     pub(crate) messages_clock: Option<PathBuf>,
+    /// B56b: the Agents' Status clock, a file like `RUPD_MESSAGES_CLOCK`, so a wake note's minutes of waiting
+    /// follow the fake time. Unset, Statuses keep the system clock that the settlement pass reads.
+    pub(crate) agents_clock: Option<PathBuf>,
     pub(crate) messages_fault: Option<String>,
     pub(crate) messages_observer: Option<PathBuf>,
     pub(crate) messages_fault_file: Option<PathBuf>,
@@ -62,6 +65,7 @@ impl Observers {
             bundled_extensions: path("ROUNDUP_BUNDLED_EXTENSIONS"),
             exe: std::env::current_exe().ok(),
             messages_clock: path("RUPD_MESSAGES_CLOCK"),
+            agents_clock: path("RUPD_AGENTS_CLOCK"),
             messages_fault: std::env::var("RUPD_MESSAGES_FAULT").ok(),
             messages_observer: path("RUPD_MESSAGES_OBSERVER"),
             messages_fault_file: path("RUPD_MESSAGES_FAULT_FILE"),
@@ -132,6 +136,16 @@ fn gate_dir(gate: &std::path::Path) -> &std::path::Path {
         .unwrap_or(std::path::Path::new("."))
 }
 
+/// A clock read from a file of milliseconds, falling back to the system's while it is unreadable.
+pub(crate) fn file_clock(path: PathBuf) -> messages::Clock {
+    Arc::new(move || {
+        std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| text.trim().parse().ok())
+            .unwrap_or_else(|| provenance::now_ms().max(0))
+    })
+}
+
 /// `RUPD_MESSAGES_FAULT=<operation>` makes the first such Messages operation fail with an error
 /// (B28's observer through a real Daemon).
 pub(crate) fn messages_env(
@@ -139,15 +153,9 @@ pub(crate) fn messages_env(
     touches: Arc<provenance::Touches>,
 ) -> messages::Env {
     let mut env = messages::Env::system(touches);
-    // B21/B22's real-Daemon observer supplies time and records send attempts without a new RPC.
+    // B21/B22/B56b: real-Daemon observers supply time and record send attempts without a new RPC.
     if let Some(path) = observers.messages_clock.clone() {
-        let system = env.clock.clone();
-        env.clock = Arc::new(move || {
-            std::fs::read_to_string(&path)
-                .ok()
-                .and_then(|text| text.trim().parse().ok())
-                .unwrap_or_else(|| system())
-        });
+        env.clock = file_clock(path);
     }
     let op = observers.messages_fault.clone();
     let observer = observers.messages_observer.clone();
