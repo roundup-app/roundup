@@ -664,4 +664,4 @@ Measured 2026-12-10 in the Atlas helper (hidden macOS login, Apple silicon) on a
 | 10 idle Agents, pictures in view, 60 s | all < 1% CPU | 1 Terminal, 60 s: every process ≤ 0.03 s CPU | pass (1 Terminal, not 10) |
 | Codex pet 60 s | flat ±10 MB, ≤ 1 MB files | not measured | — |
 
-Finding: on this build no picture draws. The Daemon cuts the files (11 PNGs under `projects/<key>/pictures/<n>/`) but the cells stay missing-glyph boxes. `tauri.conf.json` scopes the asset protocol to `$APPDATA/pictures/**` while the files sit under `$APPDATA/projects/*/pictures/`; a build with the scope widened still drew none, so the cause is not settled here.
+Finding: on this build no picture draws. The Daemon cuts the files (11 picture files under `projects/<key>/pictures/<n>/`) but the cells stay missing-glyph boxes. `tauri.conf.json` scopes the asset protocol to `$APPDATA/pictures/**` while the files sit under `$APPDATA/projects/*/pictures/`; a build with the scope widened still drew none, so the cause is not settled here.
