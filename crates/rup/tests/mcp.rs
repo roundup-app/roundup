@@ -255,6 +255,61 @@ async fn m1_offers_one_tool_per_method_and_no_others() {
 }
 
 #[tokio::test]
+async fn t9430a_public_todo_contract_has_handling() {
+    let project = start_daemon();
+    let shim = spawn_shim(&project.socket, "a1").await;
+    let offered = shim.client.list_all_tools().await.unwrap();
+    for name in ["todo_create", "todo_update"] {
+        let schema = &offered
+            .iter()
+            .find(|t| t.name == name)
+            .unwrap()
+            .input_schema;
+        let values: Vec<_> = schema["$defs"]["Handling"]["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["const"].clone())
+            .collect();
+        assert_eq!(values, ["unattended", "prototype", "sandbox", "user"]);
+        assert!(
+            !schema["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("handling"))
+        );
+        assert!(
+            schema["properties"]["handling"]
+                .to_string()
+                .contains("null")
+        );
+    }
+    let made = shim
+        .call("todo_create", json!({"title":"x","handling":"sandbox"}))
+        .await;
+    assert_eq!(text(&made)["handling"], "sandbox");
+    let kept = shim.call("todo_update", json!({"id":1,"title":"y"})).await;
+    assert_eq!(text(&kept)["handling"], "sandbox");
+    let set = shim
+        .call("todo_update", json!({"id":1,"handling":"user"}))
+        .await;
+    assert_eq!(text(&set)["handling"], "user");
+    assert_eq!(
+        text(&shim.call("todo_get", json!({"id":1})).await)["handling"],
+        "user"
+    );
+    let bad = shim
+        .call("todo_update", json!({"id":1,"handling":"auto"}))
+        .await;
+    assert_eq!(bad.is_error, Some(true));
+    let cleared = shim
+        .call("todo_update", json!({"id":1,"handling":null}))
+        .await;
+    assert_eq!(text(&cleared)["handling"], Value::Null);
+    let _ = shim.client.cancel().await;
+}
+
+#[tokio::test]
 async fn m2_a_created_todo_is_a_touch_by_the_calling_agent() {
     let project = start_daemon();
     let shim = spawn_shim(&project.socket, "a1").await;

@@ -2,6 +2,7 @@ import { plainFailure } from "../app/refusalCopy";
 import { eventListener } from "@solid-primitives/event-listener";
 import { lazy, createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 import type { UnreadComment } from "@contracts/todo/UnreadComment";
+import type { TodoRow } from "@contracts/todo/TodoRow";
 import { copy } from "./copy";
 import { holdPlace, scrollingParent } from "../ui/holdPlace";
 import { dismissable } from "../ink/recovery";
@@ -40,7 +41,14 @@ export const createInbox = () => {
   const loaded = () => unread.reply() !== undefined || unread.error() !== undefined;
   const refresh = unread.refetch;
 
-  onCleanup(events.subscribe(event => { if (STALE.has(event.name)) refresh(); }));
+  // U9430: the Todos only the user settles, in T10 order; an Agent-owned or done Todo has no entry.
+  const listed = createReply(() => true, () => app.rpc("todo.list", null));
+  const userTodos = (): readonly TodoRow[] => (listed.reply() ?? []).filter(row => !row.done && row.handling === "user" && (row.owner === null || row.owner.kind === "user"));
+
+  onCleanup(events.subscribe(event => {
+    if (STALE.has(event.name)) refresh();
+    if (event.name.startsWith("todo.")) listed.refetch();
+  }));
 
   const groups = createMemo(() => sectionsOf(rail.nodes, rows(), rail.dismissed, rail.terminals()));
 
@@ -50,14 +58,14 @@ export const createInbox = () => {
     ...group.comments.map(row => ({ id: `c:${row.comment.id}`, at: row.comment.created_at })),
   ]);
 
-  return { loaded, rows, failure, refresh, groups, records };
+  return { loaded, rows, userTodos, failure, refresh, groups, records };
 };
 
 /** U3770: grouped attention in Overview; opening a comment retains the Todo's read action. */
 export const Inbox = (props: { state?: ReturnType<typeof createInbox> }) => {
   const { app, drawer, rail, reducedMotion, project } = useConnectedProject();
   const state = untrack(() => props.state) ?? createInbox();
-  const { loaded, rows, failure, refresh, groups } = state;
+  const { loaded, rows, userTodos, failure, refresh, groups } = state;
   const [copyFailure, setCopyFailure] = createSignal<string | null>(null);
   const [openKey, setOpenKey] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal<ReadonlySet<string>>(new Set());
@@ -93,7 +101,7 @@ export const Inbox = (props: { state?: ReturnType<typeof createInbox> }) => {
   });
 
   const byKey = createMemo(() => new Map(model().map(each => [each.key, each])));
-  const needsCount = () => model().length + rows().length;
+  const needsCount = () => model().length + rows().length + userTodos().length;
 
   const toggle = (key: string) => setOpenKey((current) => current === key ? null : key);
 
@@ -102,7 +110,7 @@ export const Inbox = (props: { state?: ReturnType<typeof createInbox> }) => {
     ...group.node ? [{ value: `a:${group.node.id}`, label: group.node.name }] : [],
     ...group.terminal ? [{ value: `a:${group.id}`, label: nameOf(group.terminal) }] : [],
     ...group.comments.map(row => ({ value: `c:${row.comment.id}`, label: copy.inboxRow(rail.nameOf(row.comment.author), row.title) })),
-  ]).filter(row => {
+  ]).concat(userTodos().map(row => ({ value: `t:${row.id}`, label: row.title }))).filter(row => {
     const head = heads.get(row.value);
 
     return head && !head.closest("[hidden], [inert], [disabled], [aria-disabled=true]");
@@ -110,8 +118,10 @@ export const Inbox = (props: { state?: ReturnType<typeof createInbox> }) => {
     onActivate: key => {
       const agent = byKey().get(key);
       const comment = rows().find(row => `c:${row.comment.id}` === key);
+      const owned = userTodos().find(row => `t:${row.id}` === key);
 
-      if (agent) toggle(key);
+      if (owned) drawer.open(() => <TodoHost id={owned.id} />, "key", { kind: "todo", project: project.path });
+      else if (agent) toggle(key);
       else if (comment) drawer.open(() => <TodoHost id={comment.todo} />, "key", { kind: "todo", project: project.path });
     },
   });
@@ -119,6 +129,8 @@ export const Inbox = (props: { state?: ReturnType<typeof createInbox> }) => {
   const selectedText = () => content.collection().items.filter(row => content.selection.isSelected(row.value)).map(row => {
     const agent = byKey().get(row.value);
     const comment = rows().find(each => `c:${each.comment.id}` === row.value);
+
+    if (row.value.startsWith("t:")) return row.label;
 
     return [row.label, agent?.terminal ? statusText(agent.terminal.status!) : agent?.node?.status?.label ?? (comment && agentCommentLine(comment.comment.body))].filter(Boolean).join("\n");
   }).join("\n\n");
@@ -210,6 +222,16 @@ export const Inbox = (props: { state?: ReturnType<typeof createInbox> }) => {
     </button></li>;
   };
 
+  const userTodoRow = (row: TodoRow) => {
+    onCleanup(() => heads.delete(`t:${row.id}`));
+
+    return <li class="inbox-item"><button type="button" data-button="quiet" class="inbox-row inbox-comment" data-todo={row.id} data-overview-item={`t:${row.id}`}
+      ref={element => head(`t:${row.id}`, element)} data-selected={String(content.selection.isSelected(`t:${row.id}`))}
+      onClick={event => drawer.open(() => <TodoHost id={row.id} />, activationSource(event), { kind: "todo", project: project.path })}>
+      <KindGlyph kind="needs-you" /><span class="inbox-row-name">{row.title}</span>
+    </button></li>;
+  };
+
   const loadFailure = dismissable(failure);
 
   createMessageToast({ started: true, get message() { return copyFailure() ?? loadFailure.message(); }, dismiss: () => { if (copyFailure()) setCopyFailure(null); else loadFailure.dismiss(); }, get recover() { return !copyFailure() && loadFailure.message() ? { run: () => refresh(), label: copy.inboxRetry } : undefined; } });
@@ -224,6 +246,7 @@ export const Inbox = (props: { state?: ReturnType<typeof createInbox> }) => {
         <For each={groups().find(group => group.id === id)?.comments ?? []}>{commentRow}</For>
       </ul>
     </div>}</For>
+    <Show when={userTodos().length > 0}><div class="inbox-group" data-todos><ul class="inbox-list"><For each={userTodos()}>{userTodoRow}</For></ul></div></Show>
   </section>;
 };
 
