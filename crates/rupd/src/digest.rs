@@ -262,7 +262,7 @@ impl Fold {
         let quiet = crate::settlement::settle_all(reader, messages, settlements, &self.state).await;
         self.facts.publish_all(reader, &self.state).await;
         reader.observed(&self.state);
-        Ok(self.record_quiet(quiet))
+        Ok(self.record_quiet(quiet)).map(|wait| soonest(wait, self.fact_retry()))
     }
 
     /// Settle only the Doors whose quiet deadline just elapsed.
@@ -277,8 +277,18 @@ impl Fold {
         let quiet =
             crate::settlement::settle_doors(reader, messages, settlements, &self.state, &doors)
                 .await;
+        let failed = self.facts.failed();
+        if !failed.is_empty() {
+            let refs: Vec<&str> = failed.iter().map(String::as_str).collect();
+            self.facts.publish_for(reader, &self.state, &refs).await;
+        }
         reader.observed(&self.state);
-        self.record_quiet(quiet)
+        soonest(self.record_quiet(quiet), self.fact_retry())
+    }
+
+    /// A fact its Door refused is offered again after this wait, since no event follows a refusal.
+    fn fact_retry(&self) -> Option<Duration> {
+        (!self.facts.failed().is_empty()).then_some(FACT_RETRY)
     }
 
     /// RC8901h: fold one Bus event into `state` in O(1), push only affected children, settle only
@@ -464,7 +474,7 @@ impl Fold {
                 .await;
         }
         reader.observed(&self.state);
-        Ok(quiet)
+        Ok(soonest(quiet, self.fact_retry()))
     }
 
     async fn fold_pad_read(
@@ -520,6 +530,16 @@ impl Fold {
         let wait = wait?;
         self.quiet_doors.extend(wait.doors);
         Some(wait.wait)
+    }
+}
+
+/// How long a refused fact waits before it is offered again.
+const FACT_RETRY: Duration = Duration::from_millis(500);
+
+fn soonest(a: Option<Duration>, b: Option<Duration>) -> Option<Duration> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
     }
 }
 

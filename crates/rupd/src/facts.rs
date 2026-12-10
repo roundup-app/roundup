@@ -22,10 +22,15 @@ pub struct Facts {
     undelivered: HashSet<String>,
     /// How many finished compactions of each child were published.
     compacted: HashMap<String, u64>,
+    /// The children with a fact its Door refused, offered again at the next pass (DCL4): no event
+    /// follows a refusal, so the caller owes a retry.
+    failed: HashSet<String>,
 }
 
 struct Fact {
     door: String,
+    /// The child the fact is about.
+    of: String,
     child: String,
     body: String,
     count: u64,
@@ -71,6 +76,7 @@ impl Facts {
         }
         Some(Fact {
             door: door.to_owned(),
+            of: child.id.clone(),
             child: key,
             body,
             count: 0,
@@ -84,6 +90,7 @@ impl Facts {
         let door = self.door_of(state, child)?;
         Some(Fact {
             door: door.to_owned(),
+            of: child.id.clone(),
             child: child.id.clone(),
             body: format!(
                 "[stalled] {} is working but has shown no activity for ten minutes and runs no tool or background work. Decide whether to nudge, replace or accept it.",
@@ -105,6 +112,7 @@ impl Facts {
         (!self.undelivered.contains(&key) && !state.has_daemon_fact_note(parent, &body)).then(
             || Fact {
                 door: parent.to_owned(),
+                of: child.id.clone(),
                 child: key,
                 body,
                 count: 0,
@@ -120,6 +128,7 @@ impl Facts {
         let door = self.door_of(state, child)?;
         Some(Fact {
             door: door.to_owned(),
+            of: child.id.clone(),
             child: child.id.clone(),
             body: format!(
                 "[compacted] {} finished compacting its context (compaction {count}). Decide whether to hand off or continue.",
@@ -148,10 +157,18 @@ impl Facts {
         self.publish_for(reader, state, &ids).await;
     }
 
+    /// The children whose fact a Door refused and that the next pass offers again.
+    pub(crate) fn failed(&self) -> Vec<String> {
+        self.failed.iter().cloned().collect()
+    }
+
     /// RC8901h: publish facts only for `children`, in O(children.len()).
     pub async fn publish_for(&mut self, reader: &Reader, state: &DigestState, children: &[&str]) {
         if children.is_empty() {
             return;
+        }
+        for id in children {
+            self.failed.remove(*id);
         }
         let mut due = Vec::new();
         for &id in children {
@@ -207,7 +224,10 @@ impl Facts {
                 Ok(_) => {
                     self.stalled.insert(fact.child);
                 }
-                Err(err) => log::warn!("rupd: fact for {} not sent: {err}", fact.door),
+                Err(err) => {
+                    log::warn!("rupd: fact for {} not sent: {err}", fact.door);
+                    self.failed.insert(fact.of);
+                }
             }
         }
     }
