@@ -230,8 +230,8 @@ struct Shared {
     last_size: AtomicU32,
     /// U5984c: `<data dir>/pictures`, one folder a Terminal.
     pictures: std::path::PathBuf,
-    /// U5984h: the Ghostty version each machine's core answers XTVERSION with (`""` is this one).
-    ghostty: Mutex<BTreeMap<String, Option<String>>>,
+    /// U5984h, U5984k: the Ghostty version each machine's core answers XTVERSION with (`""` is this one), or when it last did not.
+    ghostty: Mutex<BTreeMap<String, identity::Probe>>,
 }
 
 impl Shared {
