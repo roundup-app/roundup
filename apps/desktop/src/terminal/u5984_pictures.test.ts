@@ -215,3 +215,27 @@ it("u5984o_a_picture_off_the_viewport_holds_no_decoded_image", async () => {
 
   mounted.forEach(div => div.remove());
 });
+
+it("u5984p_a_replay_draws_each_slice_without_a_layout_read", async () => {
+  const { live, terminal, write } = open();
+  const screen = document.createElement("div");
+
+  screen.className = "xterm-screen";
+  const host = document.createElement("div");
+
+  host.append(screen);
+  vi.spyOn(terminal, "element", "get").mockReturnValue(host);
+
+  const reads = vi.spyOn(screen, "clientWidth", "get");
+  const created = vi.spyOn(document, "createElement");
+
+  await write(text("\x1b[?1049h"));
+  await write(bytes(cutFixture));
+  created.mockClear();
+  live().forEach(entry => entry.paint(document.createElement("div")));
+
+  const made = created.mock.results.flatMap(result => result.value instanceof HTMLImageElement ? [result.value] : []);
+
+  expect(made).toHaveLength(5);
+  expect(reads).toHaveBeenCalledTimes(1);
+});
