@@ -386,6 +386,11 @@ impl Waker {
             {
                 continue;
             }
+            if due_at.is_none()
+                && let Err(err) = self.messages.assign_missing_due(id)
+            {
+                log::warn!("rupd: wake: due time not set: {err}");
+            }
             if due_at.is_some_and(|due| due <= now)
                 && let Ok(Some(still_open)) = self.messages.wake(id)
                 && !self.fire_deadline(&mut gate, still_open, &world, now).await
