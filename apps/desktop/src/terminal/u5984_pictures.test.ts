@@ -50,18 +50,21 @@ const open = () => {
     await frame();
   };
 
-  const live = () => drawn.filter(entry => entry.dispose.mock.calls.length === 0);
+  const alive = () => drawn.filter(entry => entry.dispose.mock.calls.length === 0);
+  const live = () => alive().filter(entry => entry.options.width > 1);
+  const covers = () => alive().filter(entry => entry.options.width === 1);
 
-  return { emulator, terminal, drawn, live, write };
+  return { emulator, terminal, drawn, live, covers, write };
 };
 
 it("u5984b_a_picture_covers_its_placeholder_cells", async () => {
-  const { terminal, live, write } = open();
+  const { terminal, live, covers, write } = open();
   const before = () => Array.from({ length: 60 }, (_, row) => terminal.buffer.active.getLine(row)?.translateToString(true));
 
   await write(bytes(cutFixture));
 
   expect(live().map(entry => [entry.line, entry.options.x, entry.options.width, entry.options.height])).toEqual([9, 10, 11, 12, 13].map(line => [line, 2, 60, 1]));
+  expect(covers().map(entry => [entry.line, entry.options.x])).toEqual([9, 10, 11, 12, 13].map(line => [line, 62]));
 
   const element = document.createElement("div");
 

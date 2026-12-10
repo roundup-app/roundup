@@ -7,7 +7,7 @@ const PLACEHOLDER = String.fromCodePoint(0x10eeee);
 type Known = { path: string; cols?: number; rows?: number };
 
 /** A picture's rectangle of cells on one buffer line, and which part of the whole picture it shows. */
-type Slice = { key: string; line: number; x: number; width: number; height: number; path: string; part: { col: number; row: number; cols: number; rows: number } };
+type Slice = { key: string; line: number; x: number; width: number; height: number; path: string; spill?: boolean; part: { col: number; row: number; cols: number; rows: number } };
 
 type Direct = { seq: number; id: string; place: string; marker: IMarker; x: number; width: number; height: number; path: string };
 
@@ -52,6 +52,13 @@ const pictureElement = (slice: Slice): HTMLImageElement => {
 };
 
 type Mark = { id: string; row: number | undefined; col: number | undefined };
+
+/** The glyph of a placeholder paints one cell right of its own; a blank cell there is covered with the picture's decoration. */
+const spills = (terminal: Terminal, run: Run): boolean => {
+  const next = terminal.buffer.active.getLine(run.line)?.getCell(run.x + run.width);
+
+  return run.x + run.width < terminal.cols && (next?.getChars() ?? "") === "";
+};
 
 const markOf = (cell: IBufferCell, chars: string): Mark => {
   const marks = Array.from(chars).slice(1).map(char => DIACRITICS.get(char.codePointAt(0) ?? 0));
@@ -122,7 +129,7 @@ export const attachPictures = (terminal: Terminal) => {
   let directs: Direct[] = [];
   let sequence = 0;
   let frame: number | null = null;
-  const shown = new Map<string, { decoration: IDecoration; marker: IMarker }>();
+  const shown = new Map<string, { decoration: IDecoration; marker: IMarker; cover: IDecoration | undefined }>();
 
   const extent = (id: string): { cols: number; rows: number } | null => {
     const entry = known.get(id);
@@ -152,7 +159,7 @@ export const attachPictures = (terminal: Terminal) => {
         const whole = entry && extent(run.id);
 
         if (entry && whole) {
-          slices.push({ key: `${run.line}:${run.x}:${run.width}:${run.id}:${run.row}:${run.col}`, line: run.line, x: run.x, width: run.width, height: 1, path: entry.path, part: { col: run.col, row: run.row, ...whole } });
+          slices.push({ key: `${run.line}:${run.x}:${run.width}:${run.id}:${run.row}:${run.col}`, line: run.line, x: run.x, width: run.width, height: 1, path: entry.path, spill: spills(terminal, run), part: { col: run.col, row: run.row, ...whole } });
         }
       }
     }
@@ -188,13 +195,18 @@ export const attachPictures = (terminal: Terminal) => {
       element.classList.add("terminal-picture-cells");
       element.append(pictureElement(slice));
     });
-    shown.set(slice.key, { decoration, marker });
+
+    const cover = slice.spill ? terminal.registerDecoration({ marker, x: slice.x + slice.width, width: 1, height: slice.height, layer: "top" }) : undefined;
+
+    cover?.onRender((element) => { element.classList.add("terminal-picture-spill"); });
+    shown.set(slice.key, { decoration, marker, cover });
   };
 
   const release = (key: string) => {
     const entry = shown.get(key);
 
     entry?.decoration.dispose();
+    entry?.cover?.dispose();
     entry?.marker.dispose();
     shown.delete(key);
   };

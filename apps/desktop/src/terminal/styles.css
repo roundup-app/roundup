@@ -352,8 +352,12 @@
   pointer-events: none;
 }
 
+.terminal-picture-spill {
+  background-color: var(--terminal-background);
+}
+
 .terminal-picture {
   position: absolute;
   max-width: none;
-  object-fit: contain;
+  object-fit: fill;
 }
