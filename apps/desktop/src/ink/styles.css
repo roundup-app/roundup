@@ -34,8 +34,7 @@
 }
 
 .glyph[data-state],
-.ink-count[data-state],
-.folded-agents[data-state] {
+.ink-count[data-state] {
   cursor: default;
 }
 
@@ -106,8 +105,7 @@ p.ink[data-kind="notice"] {
   z-index: 1;
 }
 
-.shelf-glyph,
-.shelf-meta button {
+.shelf-glyph {
   position: relative;
   z-index: 1;
 }
@@ -176,18 +174,6 @@ p.ink[data-kind="notice"] {
   line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
-}
-
-.shelf-meta {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-caption);
-  color: var(--grey);
-}
-
-.shelf-meta button {
-  vertical-align: middle;
 }
 
 /* U446: state indication, a constant turn; the ring and its box remain fixed. */
