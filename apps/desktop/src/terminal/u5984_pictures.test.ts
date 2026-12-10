@@ -186,3 +186,19 @@ it("u5984n_a_placement_loads_its_picture_file_once", async () => {
 
   expect(images()).toBe(0);
 });
+
+it("u5984p_a_replay_draws_each_slice_without_a_layout_read", async () => {
+  const { live, write } = open();
+  const reads = vi.spyOn(HTMLElement.prototype, "clientWidth", "get");
+  const created = vi.spyOn(document, "createElement");
+
+  await write(bytes(cutFixture));
+  created.mockClear();
+  live().forEach(entry => entry.paint(document.createElement("div")));
+
+  const made = created.mock.results.flatMap(result => result.value instanceof HTMLImageElement ? [result.value] : []);
+
+  expect(made).toHaveLength(5);
+  expect(made.every(image => image.decoding === "async")).toBe(true);
+  expect(reads.mock.calls.length).toBeLessThanOrEqual(1);
+});
