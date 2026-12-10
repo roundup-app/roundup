@@ -27,20 +27,36 @@ export const DrawerExpandContext = createContext<((host: HTMLElement | undefined
  * An overlay: absolutely positioned over the Shelf, at the window's right edge. The centre narrows by the
  * Drawer's width with the same transition (U430), so the Drawer covers none of it.
  */
-// The focus() forces a style recalculation of the whole window; it waits for the frame that paints the open (R9119a).
+// The focus() and the focus handlers it runs cost about 16 ms and re-dirty the window; they wait for the frame after the content's first layout, so the open's own frame stays clean (R9119a).
 const focusCloseWhenPainted = (host: HTMLElement | undefined, isOpen: () => boolean) => {
   let pending = true;
+  let watch: MutationObserver | undefined;
+  const filled = () => [...(host?.children ?? [])].some(child => !child.matches(".drawer-controls"));
 
-  requestAnimationFrame(() => setTimeout(() => {
+  const afterFrame = (run: () => void) => requestAnimationFrame(() => setTimeout(run));
+
+  const take = () => {
     pending = false;
 
     if (typeof document !== "undefined" && isOpen() && !host?.contains(document.activeElement)) captureFocus()(() => host?.querySelector<HTMLElement>(".close")?.focus({ preventScroll: true }));
-  }));
+  };
 
-  return { stayed: (current: HTMLElement | undefined) => pending || (current?.contains(document.activeElement) ?? false) };
+  afterFrame(() => {
+    if (!host || filled() || !isOpen()) return take();
+
+    watch = new MutationObserver(() => {
+      if (!filled()) return;
+
+      watch?.disconnect();
+      afterFrame(take);
+    });
+    watch.observe(host, { childList: true });
+  });
+
+  return { stayed: (current: HTMLElement | undefined) => pending || (current?.contains(document.activeElement) ?? false), release: () => watch?.disconnect() };
 };
 
-const idle = { stayed: (host: HTMLElement | undefined) => host?.contains(document.activeElement) ?? false };
+const idle = { stayed: (host: HTMLElement | undefined) => host?.contains(document.activeElement) ?? false, release: () => {} };
 
 export const DrawerHost = (props: { drawer: DrawerState; reducedMotion: Accessor<boolean> }) => {
   const connected = useContext(ConnectedProjectContext);
@@ -104,6 +120,7 @@ export const DrawerHost = (props: { drawer: DrawerState; reducedMotion: Accessor
       openFocus = focusCloseWhenPainted(host, isOpen);
     } else if (wasOpen && !open) {
       const stayedInDrawer = openFocus.stayed(host);
+      openFocus.release();
       openFocus = idle;
       const firstRow = savedRegion?.querySelector<HTMLElement>('.todo-row-button, .pad-name, [data-id][role="treeitem"]');
       const toRefocus = savedFocus?.isConnected ? savedFocus : firstRow ?? savedRegion;
