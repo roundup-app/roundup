@@ -42,6 +42,7 @@ export type Host = {
 	readonly comment?: (id: number, body: string) => Promise<void>;
 	/** HU28: draws the panel of the open questions. */
 	readonly show?: (panel: Panel) => Promise<void>;
+	readonly hide?: (agent: string) => Promise<void>;
 	readonly has: (agent: string) => Promise<boolean>;
 	/** HU25: `ci.start` for a step; `refused` when the repo is public (HU13), and the Todo then runs on this Mac. */
 	readonly startCi?: (params: CiStart) => Promise<{ readonly refused: boolean }>;
@@ -141,6 +142,7 @@ type Run = {
 	agent?: string;
 	/** The latest step Agent, whose Worktree Landing lands (HU66). */
 	last?: string;
+	agents?: Record<string, string>;
 	/** The patch identity the owner approved at `owner-review` (HU66). */
 	approved?: string;
 	waiting?: string;
@@ -457,13 +459,8 @@ export const createRuns = (host: Host, library: Library) => {
 
 	const continuing = new Map<number, Run>();
 
-	/** HU78: one name per attempt, so a restarted hum finds the Agent it started and no earlier one. HU82: the Todo's number leads, and the cut falls on the title. */
-	const stepName = (todo: TodoText, run: Run): string => {
-		const tail = ` · ${run.state} ${run.log.length + 1}`;
-		const head = `#${todo.id} ${todo.title}`;
-
-		return head.length + tail.length <= 42 ? head + tail : head.slice(0, 42 - tail.length) + tail;
-	};
+	/** HU104: one name for every step of the Todo, so its Rail row names the Todo and no step. HU82: the number leads, and the cut falls on the title. */
+	const stepName = (todo: TodoText): string => `#${todo.id} ${todo.title}`.slice(0, 42);
 
 	const startStep = async (id: number, run: Run, answer?: string): Promise<void> => {
 		unmoved.delete(id);
@@ -481,14 +478,16 @@ export const createRuns = (host: Host, library: Library) => {
 		const prompt = await promptOf(todo, role, events, events.length > 0);
 		const failure = role === "fix" && run.failure !== undefined ? `\n\n## The failing check's output\n${run.failure}` : "";
 		const model = modelOf(run, role);
-		const params: StepSpawn = { prompt: `${prompt}${failure}${answer === undefined ? "" : `\n\n## The user's answer\n${answer}`}`, name: stepName(todo, run), todo: id, worktree: { branch: run.branch ?? branchOf(id) } };
+		const params: StepSpawn = { prompt: `${prompt}${failure}${answer === undefined ? "" : `\n\n## The user's answer\n${answer}`}`, name: stepName(todo), todo: id, worktree: { branch: run.branch ?? branchOf(id) } };
 
 		if (model !== undefined) params.model = model;
 
+		const earlier = run.last;
 		const agent = await host.spawn(params);
 
-		run.agent = agent.id;
-		run.last = agent.id;
+		Object.assign(run, { agent: agent.id, last: agent.id, agents: { ...run.agents, [run.state]: agent.id } });
+
+		if (earlier !== undefined) await host.hide?.(earlier);
 
 		if (role === "fix") run.fixRuns.push(run.log.length);
 		run.log.push("run");
@@ -725,11 +724,12 @@ export const createRuns = (host: Host, library: Library) => {
 		if (run.held === undefined) runs.set(id, run);
 		else parked.set(id, run);
 
-		const adopted = saved.ask === undefined && run.agent === undefined ? await host.started?.(stepName(await host.todo(id), run)) : undefined;
+		const adopted = saved.ask === undefined && run.agent === undefined ? await host.started?.(stepName(await host.todo(id))) : undefined;
 
 		if (adopted !== undefined) {
 			run.agent = adopted;
 			run.last = adopted;
+			run.agents = { ...run.agents, [run.state]: adopted };
 			run.log.push("run");
 			await persist(id);
 		} else if (saved.ask === undefined && run.agent === undefined) {

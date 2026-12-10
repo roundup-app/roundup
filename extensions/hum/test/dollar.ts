@@ -14,7 +14,7 @@ export const fakeDollar = (over: Partial<Dollar> = {}): Dollar => ({
 	models: { list: async () => ({ engines: [{ id: "claude-code", models: [{ id: "haiku" }, { id: "sonnet" }, { id: "opus" }] }] }) },
 	messages: { send: async () => ({}) },
 	pads: { read: async () => ({ text: "" }) },
-	agents: { spawn: async () => ({ id: "a" }), land: async () => ({}) },
+	agents: { spawn: async () => ({ id: "a" }), land: async () => ({}), setVisibility: async () => ({}) },
 	store: { get: async () => true, set: async () => ({}) },
 	rail: { tree: async () => [] },
 	settings: { get: async () => ({ todosAtOnce: 1, runCap: 8, runsOn: "This Mac" }), set: async () => ({}) },

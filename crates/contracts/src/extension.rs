@@ -323,6 +323,17 @@ pub struct PanelAction {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub answer: Option<AnswerAction>,
+    /// HU105: the press opens the Agent's view through the App and sends nothing; `name` is then `open`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub open: Option<OpenAction>,
+}
+
+/// HU105: the Agent an open action shows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct OpenAction {
+    #[schemars(length(max = 200))]
+    pub agent: String,
 }
 
 /// HU7: the Todo and the choice an answer action answers with.
@@ -407,6 +418,9 @@ pub enum Element {
         at: u32,
         #[serde(default)]
         passed: Vec<u32>,
+        /// HU105: what pressing each step does, by step; a step with none is not pressed.
+        #[serde(default)]
+        actions: Vec<Option<PanelAction>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[specta(optional)]
         tone: Option<Shade>,

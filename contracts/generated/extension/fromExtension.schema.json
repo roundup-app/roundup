@@ -377,6 +377,20 @@
               },
               "default": []
             },
+            "actions": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PanelAction"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "default": []
+            },
             "tone": {
               "anyOf": [
                 {
@@ -676,6 +690,16 @@
               "type": "null"
             }
           ]
+        },
+        "open": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OpenAction"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -710,6 +734,18 @@
       "required": [
         "todo",
         "choice"
+      ]
+    },
+    "OpenAction": {
+      "type": "object",
+      "properties": {
+        "agent": {
+          "type": "string",
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "agent"
       ]
     },
     "Icon": {
