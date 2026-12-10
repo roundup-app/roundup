@@ -17,10 +17,15 @@
   background: var(--ground);
   cursor: pointer;
   transform-origin: 50% 0;
+  transition: transform var(--duration-reduced) var(--easing-out);
 }
 
-.pick-option:is(:hover, :focus-visible) {
-  background: var(--hover);
+.pick-caption {
+  color: var(--text-muted);
+}
+
+.pick-option:is(:hover, :focus-visible) .pick-caption {
+  color: var(--text);
 }
 
 .pick-option:first-child {
@@ -85,6 +90,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .pick-option {
+    transition: none;
+  }
+
   .pick-option[aria-pressed="true"] {
     animation: pick-fade var(--duration-reduced) var(--easing-out);
   }
