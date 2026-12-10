@@ -9,6 +9,7 @@ mod error;
 use error::Locked;
 pub use error::{Error, FileError};
 mod host;
+mod identity;
 pub use host::{MachineLoad, record_core};
 mod input;
 mod integration;
@@ -229,6 +230,8 @@ struct Shared {
     last_size: AtomicU32,
     /// U5984c: `<data dir>/pictures`, one folder a Terminal.
     pictures: std::path::PathBuf,
+    /// U5984h: the Ghostty version each machine's core answers XTVERSION with (`""` is this one).
+    ghostty: Mutex<BTreeMap<String, Option<String>>>,
 }
 
 impl Shared {
@@ -348,6 +351,7 @@ impl Terminals {
                 answer_status_query: AtomicBool::new(false),
                 last_size: AtomicU32::new(0),
                 pictures: dir.join("pictures"),
+                ghostty: Mutex::default(),
             }),
             integration_dir: dir.join("shell-integration"),
             next: AtomicU64::new(1),
