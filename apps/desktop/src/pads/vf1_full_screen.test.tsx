@@ -90,7 +90,10 @@ describe.each(kinds)("vf1 full screen: $language", (kind) => {
 
     for (const close of [() => fireEvent.keyDown(must(layer()), { key: "Escape" }), () => fireEvent.click(must(must(layer()).querySelector("button"))), () => { const backdrop = must(document.querySelector(".app-dialog-backdrop"));
 
- for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) fireEvent(backdrop, new MouseEvent(type, { bubbles: true, button: 0 })); }]) {
+ for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) fireEvent(backdrop, new MouseEvent(type, { bubbles: true, button: 0 }));
+
+ // ui-sdk swallows the click that follows an outside press; the layer is gone by then, so the click is sent to what lies beneath, or the next test's first click is the one swallowed.
+ fireEvent.click(document.body); }]) {
       fireEvent.click(control);
       await waitFor(() => expect(layer()?.querySelector(kind.ready)).not.toBeNull());
       close();
