@@ -52,9 +52,18 @@ impl Shared {
                 shared.type_first_prompt(&id, &attempt, &prompt).await
             } else {
                 // U9571a: a note an idle Claude never reads is followed by the prompt typed.
+                let note = shared.coordinate_with_retries(&id, &attempt, &prompt, delivery.as_deref());
+                let unread = shared.type_unread_first_prompt(&id, &attempt, &prompt);
+                tokio::pin!(note, unread);
                 tokio::select! {
-                    result = shared.coordinate_with_retries(&id, &attempt, &prompt, delivery.as_deref()) => result,
-                    Some(typed) = shared.type_unread_first_prompt(&id, &attempt, &prompt) => typed,
+                    noted = &mut note => match noted {
+                        Ok(()) => unread.await.unwrap_or(Ok(())),
+                        other => other,
+                    },
+                    typed = &mut unread => match typed {
+                        Some(typed) => typed,
+                        None => note.await,
+                    },
                 }
             };
             if let Some(delivery) = &delivery {
@@ -305,9 +314,10 @@ impl Shared {
                 observed.await;
             }
         };
-        let _ = tokio::time::timeout(self.first_prompt_bound, started).await;
+        let r = tokio::time::timeout(self.first_prompt_bound, started).await;
+        { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "started {r:?} {:?}", state()); }
         let Some((true, finished)) = state() else {
-            return std::future::pending().await;
+            return None;
         };
         let taken = async {
             loop {
@@ -322,15 +332,19 @@ impl Shared {
             .await
             .is_ok()
         {
-            return std::future::pending().await;
+            { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "taken {:?} was {finished:?}", state()); }
+            return None;
         }
+        { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "typing"); }
         let record = PromptRecord {
             attempt: None,
             revision: None,
             written: None,
             retry_enter: true,
         };
-        Some(self.prompt(id, text, Some(attempt), true, Some(record)).await)
+        let r = self.prompt(id, text, Some(attempt), true, Some(record)).await;
+        { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "result {r:?} {:?}", state()); }
+        Some(r)
     }
 
     /// A7498a: write one `\r` alone to `id`'s Terminal, only while its Kind is still idle and no
