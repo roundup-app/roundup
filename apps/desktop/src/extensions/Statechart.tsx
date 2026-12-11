@@ -8,8 +8,8 @@ type Chart = Extract<Element, { kind: "statechart" }>;
 
 const HEIGHT = 24;
 
-/** The ×N count's size, as `.panel-chart-visits` draws it; the label's is `--text-small`, read where it is drawn. */
-const VISITS = "10px";
+/** The ×N count's size in px; the label's is `--text-small`, read where it is drawn. */
+const VISITS = 10;
 
 /** The current state's label weight, as `.panel-chart-label[data-state="now"]` draws it. */
 const NOW = 600;
@@ -58,7 +58,7 @@ const sizesOf = (chart: Chart, family: string): Sized[] => {
   return chart.states.map(state => {
     const mark = state.visits > 0 && state.id !== chart.current;
     const text = widthOf(state.label, `${state.id === chart.current ? NOW : 400} ${label} ${family}`);
-    const times = state.visits > 1 ? widthOf(`×${state.visits}`, `${VISITS} ${family}`) : 0;
+    const times = state.visits > 1 ? widthOf(`×${state.visits}`, [`${VISITS}px`, family].join(" ")) : 0;
 
     return { id: state.id, label: state.label, visits: state.visits, mark, text, times, width: Math.ceil(text + 24 + (mark ? MARK : 0) + (times > 0 ? times + 4 : 0)), open: state.open?.agent };
   });
@@ -115,7 +115,7 @@ const Drawn = (props: { chart: Chart; sized: Sized[]; layout: Layout; open: (age
         <rect class="panel-chart-box" data-state={state()} data-tone={state() === "now" ? tone() : undefined} width={box.width} height={HEIGHT} rx={HEIGHT / 2} />
         <Show when={box.mark}><path class="panel-chart-tick" d="M12 12.5 L15 15.5 L20 9" /></Show>
         <text class="panel-chart-label" data-state={state()} x={12 + (box.mark ? MARK : 0)} y={HEIGHT / 2}>{box.label}</text>
-        <Show when={box.times > 0}><text class="panel-chart-visits" x={12 + (box.mark ? MARK : 0) + box.text + 4} y={HEIGHT / 2}>{`×${box.visits}`}</text></Show>
+        <Show when={box.times > 0}><text class="panel-chart-visits" font-size={String(VISITS)} x={12 + (box.mark ? MARK : 0) + box.text + 4} y={HEIGHT / 2}>{`×${box.visits}`}</text></Show>
       </>;
 
       return <g class="panel-chart-state" transform={`translate(${at(box.id).x} ${at(box.id).y})`}>
