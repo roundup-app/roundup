@@ -452,6 +452,35 @@ type Stage = {
   setCamera: (camera: Camera) => void;
 };
 
+/** VF1: the block grows into the full-window layer and leaves it; the camera refits to the room it has and returns to where it was. */
+const fullScreenResize = (api: StatechartApi, frame: HTMLElement, cameraOf: () => Camera | undefined) => {
+  let inline: { viewport: Viewport; fit: Viewport; size: Size; height: string } | undefined;
+
+  const resize = (camera: Camera, open: boolean) => {
+    if (open && !inline) {
+      inline = { viewport: camera.panZoom.getViewport(), fit: camera.fit, size: camera.size, height: frame.style.height };
+      frame.style.height = "";
+      const size = { width: frame.clientWidth || camera.size.width, height: frame.clientHeight || camera.size.height };
+
+      camera.size = size;
+      camera.fit = api.getViewportForBounds(union([...camera.rects.values()]), size.width, size.height, ZOOM.min, ZOOM.aim, PAD);
+      void camera.panZoom.setViewport(camera.fit, { duration: 0 });
+    } else if (!open && inline) {
+      frame.style.height = inline.height;
+      camera.size = inline.size;
+      camera.fit = inline.fit;
+      void camera.panZoom.setViewport(inline.viewport, { duration: 0 });
+      inline = undefined;
+    }
+  };
+
+  return (event: Event) => {
+    const camera = cameraOf();
+
+    if (camera && event instanceof CustomEvent) resize(camera, event.detail?.open === true);
+  };
+};
+
 const machineOf = (chart: Statechart, moves: Move[]): MachineConfig => ({
   id: "statechart",
   initial: chart.start,
@@ -789,34 +818,8 @@ export const mountStatechart = (api: StatechartApi, draw: Controls = wordControl
   host.replaceChildren(summary, credit, rules, frame, toggle, details);
   paint();
 
-  // VF1: the block grows into the full-window layer and leaves it; the camera refits to the room it has and returns to where it was.
-  let inline: { viewport: Viewport; fit: Viewport; size: Size; height: string } | undefined;
-
-  const resize = (open: boolean) => {
-    if (!camera) return;
-
-    if (open && !inline) {
-      inline = { viewport: camera.panZoom.getViewport(), fit: camera.fit, size: camera.size, height: frame.style.height };
-      frame.style.height = "";
-      const size = { width: frame.clientWidth || camera.size.width, height: frame.clientHeight || camera.size.height };
-
-      camera.size = size;
-      camera.fit = api.getViewportForBounds(union([...camera.rects.values()]), size.width, size.height, ZOOM.min, ZOOM.aim, PAD);
-      void camera.panZoom.setViewport(camera.fit, { duration: 0 });
-    } else if (!open && inline) {
-      frame.style.height = inline.height;
-      camera.size = inline.size;
-      camera.fit = inline.fit;
-      void camera.panZoom.setViewport(inline.viewport, { duration: 0 });
-      inline = undefined;
-    }
-  };
-
-  // SAFETY: only the full-screen layer dispatches `visual-full`, always as a CustomEvent with `open`.
-  const onFull = (event: Event) => resize((event as CustomEvent<{ open: boolean }>).detail.open);
-
   // listener-owner: the host belongs to this block, which the Pad drops with it.
-  host.addEventListener("visual-full", onFull);
+  host.addEventListener("visual-full", fullScreenResize(api, frame, () => camera));
 
   layOut(stage);
 
