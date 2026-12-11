@@ -95,8 +95,8 @@ const STRUCTURE = new Set([
   "layer",
   // U3794: tool names the Agent runtime sends and a selector for text fields are executable structure, not prose.
   "Edit", "MultiEdit", "Write", "NotebookEdit", "textarea, select, [contenteditable]:not([contenteditable=false]), input:not([type=radio]):not([type=checkbox]):not([type=button])",
-  // ELK layout option values, SVG path data and a class name for the statechart Pad, never shown.
-  "DOWN", "RIGHT", "POLYLINE", "SPLINES", "M  ", "L ", "C ", "statechart-rule is- ",
+  // ELK layout option values, SVG path data and a class name for the statechart Pad and the panel statechart, never shown.
+  "DOWN", "RIGHT", "POLYLINE", "SPLINES", "ORTHOGONAL", "NODES_AND_EDGES", "M  ", "L ", "L", "C ", "statechart-rule is- ",
   // U3517a: a console-only font fallback diagnostic, never rendered by the App.
   "Terminal font unavailable; using the fallback face",
   // U8069b: a console-only refusal diagnostic, never rendered by the App.

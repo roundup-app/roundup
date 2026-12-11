@@ -31,6 +31,12 @@ export type Run = {
 	/** The check command a step's report gave, for later steps (HU65). */
 	check?: string;
 	proof?: Proof;
+	/** HU117: how many times the run entered each state, `queued` included; a run saved before it has none. */
+	visits?: Record<string, number>;
+	/** HU117: the arrows `[from, to]` the run took, `queued` to the kind's initial state first. */
+	taken?: [string, string][];
+	/** HU117: the state the run entered last, which a step that ends stuck leaves apart from `state`. */
+	entered?: string;
 	readonly log: CapEntry[];
 	/** The log lengths at which fix runs started (HU64). */
 	readonly fixRuns: number[];

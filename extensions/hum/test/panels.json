@@ -485,36 +485,45 @@
           }
         }
       },
-      "wait-7-track": {
-        "kind": "step-track",
-        "steps": [
-          "queued",
-          "building",
-          "checking"
-        ],
-        "at": 2,
-        "passed": [
-          0,
-          1
-        ],
-        "actions": [
-          null,
+      "wait-7-chart": {
+        "kind": "statechart",
+        "states": [
           {
-            "name": "open",
-            "args": {},
+            "id": "queued",
+            "label": "queued",
+            "visits": 1
+          },
+          {
+            "id": "building",
+            "label": "building",
+            "visits": 1,
             "open": {
               "agent": "agent-1"
             }
           },
           {
-            "name": "open",
-            "args": {},
+            "id": "checking",
+            "label": "checking",
+            "visits": 1,
             "open": {
               "agent": "agent-2"
             }
           }
         ],
-        "label": "steps"
+        "arrows": [
+          {
+            "from": "queued",
+            "to": "building",
+            "taken": true
+          },
+          {
+            "from": "building",
+            "to": "checking",
+            "taken": true
+          }
+        ],
+        "current": "checking",
+        "tone": "amber"
       },
       "wait-7-chip": {
         "kind": "chip",
@@ -535,7 +544,7 @@
           "wait-7-cap",
           "wait-7-runs",
           "wait-7-actions",
-          "wait-7-track"
+          "wait-7-chart"
         ]
       },
       "root": {
@@ -628,36 +637,45 @@
           }
         }
       },
-      "wait-8-track": {
-        "kind": "step-track",
-        "steps": [
-          "queued",
-          "building",
-          "checking"
-        ],
-        "at": 2,
-        "passed": [
-          0,
-          1
-        ],
-        "actions": [
-          null,
+      "wait-8-chart": {
+        "kind": "statechart",
+        "states": [
           {
-            "name": "open",
-            "args": {},
+            "id": "queued",
+            "label": "queued",
+            "visits": 1
+          },
+          {
+            "id": "building",
+            "label": "building",
+            "visits": 1,
             "open": {
               "agent": "agent-1"
             }
           },
           {
-            "name": "open",
-            "args": {},
+            "id": "checking",
+            "label": "checking",
+            "visits": 1,
             "open": {
               "agent": "agent-2"
             }
           }
         ],
-        "label": "steps"
+        "arrows": [
+          {
+            "from": "queued",
+            "to": "building",
+            "taken": true
+          },
+          {
+            "from": "building",
+            "to": "checking",
+            "taken": true
+          }
+        ],
+        "current": "checking",
+        "tone": "accent"
       },
       "wait-8-chip": {
         "kind": "chip",
@@ -675,7 +693,7 @@
           "wait-8-state",
           "wait-8-kind",
           "wait-8-actions",
-          "wait-8-track"
+          "wait-8-chart"
         ]
       },
       "wait-11-title": {
@@ -777,36 +795,44 @@
           }
         }
       },
-      "wait-9-track": {
-        "kind": "step-track",
-        "steps": [
-          "queued",
-          "building",
-          "checking"
-        ],
-        "at": 2,
-        "passed": [
-          0,
-          1
-        ],
-        "actions": [
-          null,
+      "wait-9-chart": {
+        "kind": "statechart",
+        "states": [
           {
-            "name": "open",
-            "args": {},
+            "id": "queued",
+            "label": "queued",
+            "visits": 1
+          },
+          {
+            "id": "building",
+            "label": "building",
+            "visits": 1,
             "open": {
               "agent": "agent-1"
             }
           },
           {
-            "name": "open",
-            "args": {},
+            "id": "checking",
+            "label": "checking",
+            "visits": 1,
             "open": {
               "agent": "agent-2"
             }
           }
         ],
-        "label": "steps"
+        "arrows": [
+          {
+            "from": "queued",
+            "to": "building",
+            "taken": true
+          },
+          {
+            "from": "building",
+            "to": "checking",
+            "taken": true
+          }
+        ],
+        "current": "checking"
       },
       "wait-9-chip": {
         "kind": "chip",
@@ -824,7 +850,7 @@
           "wait-9-state",
           "wait-9-kind",
           "wait-9-actions",
-          "wait-9-track"
+          "wait-9-chart"
         ]
       },
       "wait-10-title": {
@@ -989,6 +1015,569 @@
         "children": [
           "lead",
           "wait-12"
+        ]
+      }
+    }
+  },
+  {
+    "root": "root",
+    "elements": {
+      "lead": {
+        "kind": "heading",
+        "text": "#14 needs you.",
+        "tone": "amber"
+      },
+      "line": {
+        "kind": "sentence",
+        "parts": [
+          {
+            "text": "Running "
+          },
+          {
+            "text": "#13",
+            "link": "wait-13"
+          },
+          {
+            "text": " at checking, "
+          },
+          {
+            "text": "#16",
+            "link": "wait-16"
+          },
+          {
+            "text": " at building, "
+          },
+          {
+            "text": "#17",
+            "link": "wait-17"
+          },
+          {
+            "text": " at checking · 1 landed."
+          }
+        ]
+      },
+      "wait-14-title": {
+        "kind": "heading",
+        "text": "#14 Todo 14"
+      },
+      "wait-14-state": {
+        "kind": "fact-row",
+        "icon": "circle-x",
+        "label": "State",
+        "glyph": "none",
+        "value": "stuck: x",
+        "mono": false
+      },
+      "wait-14-actions": {
+        "kind": "action-bar",
+        "default": "wait-14-note",
+        "children": [
+          "wait-14-note"
+        ]
+      },
+      "wait-14-note": {
+        "kind": "button",
+        "label": "Write a note",
+        "icon": "square-pen",
+        "action": {
+          "name": "ask",
+          "args": {},
+          "ask": {
+            "item": "14"
+          }
+        }
+      },
+      "wait-14-chart": {
+        "kind": "statechart",
+        "states": [
+          {
+            "id": "queued",
+            "label": "queued",
+            "visits": 1
+          },
+          {
+            "id": "building",
+            "label": "building",
+            "visits": 1,
+            "open": {
+              "agent": "agent-1"
+            }
+          },
+          {
+            "id": "checking",
+            "label": "checking",
+            "visits": 1,
+            "open": {
+              "agent": "agent-2"
+            }
+          },
+          {
+            "id": "stuck",
+            "label": "stuck",
+            "visits": 1
+          }
+        ],
+        "arrows": [
+          {
+            "from": "queued",
+            "to": "building",
+            "taken": true
+          },
+          {
+            "from": "building",
+            "to": "checking",
+            "taken": true
+          },
+          {
+            "from": "checking",
+            "to": "building",
+            "taken": false
+          },
+          {
+            "from": "checking",
+            "to": "stuck",
+            "taken": true
+          }
+        ],
+        "current": "stuck",
+        "tone": "red"
+      },
+      "wait-14-chip": {
+        "kind": "chip",
+        "text": "stuck",
+        "tone": "fault"
+      },
+      "wait-14": {
+        "kind": "wait-row",
+        "icon": "circle-x",
+        "tone": "fault",
+        "title": "#14 Todo 14",
+        "chip": "wait-14-chip",
+        "children": [
+          "wait-14-title",
+          "wait-14-state",
+          "wait-14-actions",
+          "wait-14-chart"
+        ]
+      },
+      "wait-13-title": {
+        "kind": "heading",
+        "text": "#13 Todo 13"
+      },
+      "wait-13-state": {
+        "kind": "fact-row",
+        "icon": "loader-circle",
+        "label": "State",
+        "glyph": "none",
+        "value": "checking",
+        "mono": false
+      },
+      "wait-13-actions": {
+        "kind": "action-bar",
+        "default": "wait-13-note",
+        "children": [
+          "wait-13-note"
+        ]
+      },
+      "wait-13-note": {
+        "kind": "button",
+        "label": "Write a note",
+        "icon": "square-pen",
+        "action": {
+          "name": "ask",
+          "args": {},
+          "ask": {
+            "item": "13"
+          }
+        }
+      },
+      "wait-13-chart": {
+        "kind": "statechart",
+        "states": [
+          {
+            "id": "queued",
+            "label": "queued",
+            "visits": 1
+          },
+          {
+            "id": "building",
+            "label": "building",
+            "visits": 1,
+            "open": {
+              "agent": "agent-1"
+            }
+          },
+          {
+            "id": "checking",
+            "label": "checking",
+            "visits": 1,
+            "open": {
+              "agent": "agent-2"
+            }
+          },
+          {
+            "id": "stuck",
+            "label": "stuck",
+            "visits": 0
+          }
+        ],
+        "arrows": [
+          {
+            "from": "queued",
+            "to": "building",
+            "taken": true
+          },
+          {
+            "from": "building",
+            "to": "checking",
+            "taken": true
+          },
+          {
+            "from": "checking",
+            "to": "building",
+            "taken": false
+          },
+          {
+            "from": "checking",
+            "to": "stuck",
+            "taken": false
+          }
+        ],
+        "current": "checking",
+        "tone": "accent"
+      },
+      "wait-13-chip": {
+        "kind": "chip",
+        "text": "checking",
+        "tone": "neutral"
+      },
+      "wait-13": {
+        "kind": "wait-row",
+        "icon": "loader-circle",
+        "tone": "neutral",
+        "title": "#13 Todo 13",
+        "chip": "wait-13-chip",
+        "children": [
+          "wait-13-title",
+          "wait-13-state",
+          "wait-13-actions",
+          "wait-13-chart"
+        ]
+      },
+      "wait-16-title": {
+        "kind": "heading",
+        "text": "#16 Todo 16"
+      },
+      "wait-16-state": {
+        "kind": "fact-row",
+        "icon": "loader-circle",
+        "label": "State",
+        "glyph": "none",
+        "value": "building",
+        "mono": false
+      },
+      "wait-16-actions": {
+        "kind": "action-bar",
+        "default": "wait-16-note",
+        "children": [
+          "wait-16-note"
+        ]
+      },
+      "wait-16-note": {
+        "kind": "button",
+        "label": "Write a note",
+        "icon": "square-pen",
+        "action": {
+          "name": "ask",
+          "args": {},
+          "ask": {
+            "item": "16"
+          }
+        }
+      },
+      "wait-16-chart": {
+        "kind": "statechart",
+        "states": [
+          {
+            "id": "queued",
+            "label": "queued",
+            "visits": 1
+          },
+          {
+            "id": "building",
+            "label": "building",
+            "visits": 2,
+            "open": {
+              "agent": "agent-1"
+            }
+          },
+          {
+            "id": "checking",
+            "label": "checking",
+            "visits": 2,
+            "open": {
+              "agent": "agent-2"
+            }
+          },
+          {
+            "id": "stuck",
+            "label": "stuck",
+            "visits": 0
+          }
+        ],
+        "arrows": [
+          {
+            "from": "queued",
+            "to": "building",
+            "taken": true
+          },
+          {
+            "from": "building",
+            "to": "checking",
+            "taken": true
+          },
+          {
+            "from": "checking",
+            "to": "building",
+            "taken": true
+          },
+          {
+            "from": "checking",
+            "to": "stuck",
+            "taken": false
+          }
+        ],
+        "current": "building",
+        "tone": "accent"
+      },
+      "wait-16-chip": {
+        "kind": "chip",
+        "text": "building",
+        "tone": "neutral"
+      },
+      "wait-16": {
+        "kind": "wait-row",
+        "icon": "loader-circle",
+        "tone": "neutral",
+        "title": "#16 Todo 16",
+        "chip": "wait-16-chip",
+        "children": [
+          "wait-16-title",
+          "wait-16-state",
+          "wait-16-actions",
+          "wait-16-chart"
+        ]
+      },
+      "wait-17-title": {
+        "kind": "heading",
+        "text": "#17 Todo 17"
+      },
+      "wait-17-state": {
+        "kind": "fact-row",
+        "icon": "loader-circle",
+        "label": "State",
+        "glyph": "none",
+        "value": "checking",
+        "mono": false
+      },
+      "wait-17-actions": {
+        "kind": "action-bar",
+        "default": "wait-17-note",
+        "children": [
+          "wait-17-note"
+        ]
+      },
+      "wait-17-note": {
+        "kind": "button",
+        "label": "Write a note",
+        "icon": "square-pen",
+        "action": {
+          "name": "ask",
+          "args": {},
+          "ask": {
+            "item": "17"
+          }
+        }
+      },
+      "wait-17-chart": {
+        "kind": "statechart",
+        "states": [
+          {
+            "id": "queued",
+            "label": "queued",
+            "visits": 0
+          },
+          {
+            "id": "building",
+            "label": "building",
+            "visits": 0
+          },
+          {
+            "id": "checking",
+            "label": "checking",
+            "visits": 0
+          },
+          {
+            "id": "stuck",
+            "label": "stuck",
+            "visits": 0
+          }
+        ],
+        "arrows": [
+          {
+            "from": "queued",
+            "to": "building",
+            "taken": false
+          },
+          {
+            "from": "building",
+            "to": "checking",
+            "taken": false
+          },
+          {
+            "from": "checking",
+            "to": "building",
+            "taken": false
+          },
+          {
+            "from": "checking",
+            "to": "stuck",
+            "taken": false
+          }
+        ],
+        "current": "checking",
+        "tone": "accent"
+      },
+      "wait-17-chip": {
+        "kind": "chip",
+        "text": "checking",
+        "tone": "neutral"
+      },
+      "wait-17": {
+        "kind": "wait-row",
+        "icon": "loader-circle",
+        "tone": "neutral",
+        "title": "#17 Todo 17",
+        "chip": "wait-17-chip",
+        "children": [
+          "wait-17-title",
+          "wait-17-state",
+          "wait-17-actions",
+          "wait-17-chart"
+        ]
+      },
+      "wait-15-title": {
+        "kind": "heading",
+        "text": "#15 Todo 15"
+      },
+      "wait-15-state": {
+        "kind": "fact-row",
+        "icon": "circle-check",
+        "label": "State",
+        "glyph": "none",
+        "value": "landed",
+        "mono": false
+      },
+      "wait-15-actions": {
+        "kind": "action-bar",
+        "default": "wait-15-note",
+        "children": [
+          "wait-15-note"
+        ]
+      },
+      "wait-15-note": {
+        "kind": "button",
+        "label": "Write a note",
+        "icon": "square-pen",
+        "action": {
+          "name": "ask",
+          "args": {},
+          "ask": {
+            "item": "15"
+          }
+        }
+      },
+      "wait-15-chart": {
+        "kind": "statechart",
+        "states": [
+          {
+            "id": "queued",
+            "label": "queued",
+            "visits": 1
+          },
+          {
+            "id": "building",
+            "label": "building",
+            "visits": 1,
+            "open": {
+              "agent": "agent-1"
+            }
+          },
+          {
+            "id": "checking",
+            "label": "checking",
+            "visits": 1,
+            "open": {
+              "agent": "agent-2"
+            }
+          },
+          {
+            "id": "stuck",
+            "label": "stuck",
+            "visits": 0
+          }
+        ],
+        "arrows": [
+          {
+            "from": "queued",
+            "to": "building",
+            "taken": true
+          },
+          {
+            "from": "building",
+            "to": "checking",
+            "taken": true
+          },
+          {
+            "from": "checking",
+            "to": "building",
+            "taken": false
+          },
+          {
+            "from": "checking",
+            "to": "stuck",
+            "taken": false
+          }
+        ]
+      },
+      "wait-15-chip": {
+        "kind": "chip",
+        "text": "landed",
+        "tone": "neutral"
+      },
+      "wait-15": {
+        "kind": "wait-row",
+        "icon": "circle-check",
+        "tone": "pass",
+        "title": "#15 Todo 15",
+        "chip": "wait-15-chip",
+        "children": [
+          "wait-15-title",
+          "wait-15-state",
+          "wait-15-actions",
+          "wait-15-chart"
+        ]
+      },
+      "root": {
+        "kind": "stack",
+        "children": [
+          "lead",
+          "line",
+          "wait-14",
+          "wait-13",
+          "wait-16",
+          "wait-17",
+          "wait-15"
         ]
       }
     }

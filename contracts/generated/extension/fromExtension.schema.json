@@ -467,6 +467,51 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "states": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ChartState"
+              },
+              "maxItems": 40
+            },
+            "arrows": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ChartArrow"
+              },
+              "maxItems": 160
+            },
+            "current": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "tone": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ChartTone"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "statechart"
+            }
+          },
+          "required": [
+            "kind",
+            "states",
+            "arrows"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
             "question": {
               "type": "string",
               "maxLength": 200
@@ -884,6 +929,68 @@
       },
       "required": [
         "text"
+      ]
+    },
+    "ChartState": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "visits": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "open": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OpenAction"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "visits"
+      ]
+    },
+    "ChartArrow": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "to": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "taken": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "taken"
+      ]
+    },
+    "ChartTone": {
+      "type": "string",
+      "enum": [
+        "accent",
+        "amber",
+        "red"
       ]
     },
     "Glyph": {

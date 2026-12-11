@@ -16,7 +16,7 @@ pub const MAX_NOTE: u32 = 80;
 pub const MAX_LABEL: u32 = 200;
 
 /// The element kinds roundup draws, as `hello.components` names them.
-pub const COMPONENTS: [&str; 17] = [
+pub const COMPONENTS: [&str; 18] = [
     "stack",
     "heading",
     "text",
@@ -34,6 +34,7 @@ pub const COMPONENTS: [&str; 17] = [
     "action-bar",
     "history-fold",
     "sentence",
+    "statechart",
 ];
 
 /// EPC8068a: the most characters an `error-excerpt`'s full text holds.
@@ -42,6 +43,10 @@ pub const MAX_EXCERPT: u32 = 4000;
 /// EPC8068a: the most steps a `step-track` holds, and the most run outcomes a `history-fold` strips.
 pub const MAX_STEPS: u32 = 12;
 pub const MAX_OUTCOMES: u32 = 40;
+
+/// EP25: the most states and arrows a `statechart` holds.
+pub const MAX_CHART_STATES: u32 = 40;
+pub const MAX_CHART_ARROWS: u32 = 160;
 
 /// EPC8068a: the runs a `history-fold` lists by name; the rest are its `earlier` count.
 pub const MAX_RECENT: u32 = 3;
@@ -354,6 +359,38 @@ pub struct SentencePart {
     pub link: Option<String>,
 }
 
+/// EP25: one state of a `statechart`: its label, how many times the run entered it, and what pressing it does.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct ChartState {
+    #[schemars(length(max = 200))]
+    pub id: String,
+    #[schemars(length(max = 200))]
+    pub label: String,
+    pub visits: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub open: Option<OpenAction>,
+}
+
+/// EP25: one arrow of a `statechart`, and whether the run took it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct ChartArrow {
+    #[schemars(length(max = 200))]
+    pub from: String,
+    #[schemars(length(max = 200))]
+    pub to: String,
+    pub taken: bool,
+}
+
+/// EP25: how a `statechart`'s current state reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ChartTone {
+    Accent,
+    Amber,
+    Red,
+}
+
 /// HU105: the Agent an open action shows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct OpenAction {
@@ -469,6 +506,19 @@ pub enum Element {
         tone: Option<Shade>,
         #[schemars(length(max = 200))]
         label: String,
+    },
+    /// EP25: a state machine drawn whole, the path a run took lit, and the one state it is in; the App lays it out.
+    Statechart {
+        #[schemars(length(max = 40))]
+        states: Vec<ChartState>,
+        #[schemars(length(max = 160))]
+        arrows: Vec<ChartArrow>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        current: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        tone: Option<ChartTone>,
     },
     /// EPC8068a: the one question of a wait and, optionally, why it is asked.
     DecisionHead {
