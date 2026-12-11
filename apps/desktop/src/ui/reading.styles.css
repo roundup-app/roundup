@@ -61,6 +61,7 @@
 
 .reading hr {
   border: 0;
+  --divider-line: var(--hairline);
   position: relative;
   block-size: var(--hairline-width);
 }
@@ -69,7 +70,7 @@
   content: "";
   position: absolute;
   inset: 0;
-  background: var(--divider-line, var(--hairline));
+  background: var(--divider-line);
 }
 
 .reading code {
