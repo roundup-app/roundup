@@ -510,6 +510,12 @@ li[aria-selected="true"] svg {
   color: var(--accent);
 }
 
+/* U9634a: a selected block holds an inset accent ring, drawn over its children so no child background or clip hides it; no box moves. */
+.pad-rich-editor [class].ProseMirror-selectednode:not(hr) {
+  outline: var(--hairline-width) solid var(--accent);
+  outline-offset: calc(-1 * var(--hairline-width));
+}
+
 /* U9630a: a selected divider's line, drawn by ::after, turns to accent ink; no border or box moves. */
 .pad-rich-editor hr.ProseMirror-selectednode {
   --divider-line: var(--accent);
