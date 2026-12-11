@@ -1,7 +1,7 @@
 import * as xtermModule from "@xterm/xterm";
 import type { IDecorationOptions, Terminal } from "@xterm/xterm";
 import * as v from "valibot";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { pictureUrl } from "../app/tauri";
 import { createXtermEmulators } from "./emulator";
 
@@ -9,7 +9,19 @@ const [cutFixture = ""] = Object.values(import.meta.glob<string>("./fixtures/cla
 
 Object.assign(window, { __TAURI_INTERNALS__: { convertFileSrc: (path: string) => `asset://localhost${path}` } });
 
-afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
+const revoked: string[] = [];
+
+beforeEach(() => {
+  revoked.length = 0;
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => ({ ok: true, blob: async () => ({ url }) })));
+  // SAFETY: the stubbed `fetch` above makes every blob a `{ url }` object, which is all this stub reads.
+  URL.createObjectURL = ((blob: { url: string }) => `blob:${blob.url}`) as never;
+  URL.revokeObjectURL = (url: string) => { revoked.push(url); };
+});
+
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });
+
+const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
 const bytes = (hex: string) => Uint8Array.from(hex.replaceAll(/\s/g, "").match(/../g) ?? [], pair => Number.parseInt(pair, 16));
 
@@ -71,10 +83,11 @@ it("u5984b_a_picture_covers_its_placeholder_cells", async () => {
   const element = document.createElement("div");
 
   live()[2]?.paint(element);
+  await settle();
 
   const image = element.querySelector("img");
 
-  expect(image?.src).toBe(`asset://localhost${PATH}`);
+  expect(image?.src).toBe(`blob:asset://localhost${PATH}`);
   expect(image?.style.top).toBe("-200%");
   expect(image?.style.height).toBe("500%");
   expect(image?.style.width).toBe("100%");
@@ -149,7 +162,8 @@ it("u5984e_a_direct_placement_draws_at_the_saved_cursor", async () => {
   const element = document.createElement("div");
 
   frames[0]?.paint(element);
-  expect(element.querySelector("img")?.src).toBe("asset://localhost/data/pictures/1/b.png");
+  await settle();
+  expect(element.querySelector("img")?.src).toBe("blob:asset://localhost/data/pictures/1/b.png");
 
   await write(text("\x1b]7503;delete;a=d;d=I;i=3\x1b\\"));
   expect(live()).toHaveLength(0);
@@ -200,20 +214,26 @@ it("u5984o_a_picture_off_the_viewport_holds_no_decoded_image", async () => {
 
   await write(bytes(cutFixture));
   paintAll();
+  await settle();
   expect(decoded()).toBe(5);
 
   await write(text("\r\n".repeat(200)));
   expect(live()).toHaveLength(0);
   expect(decoded()).toBe(0);
+  await settle();
+  expect(revoked).toEqual([`blob:asset://localhost${PATH}`]);
 
   terminal.scrollToTop();
   await frame();
   mounted.length = 0;
   paintAll();
+  await settle();
   expect(decoded()).toBe(5);
 
   emulator.dispose();
   expect(decoded()).toBe(0);
+  await settle();
+  expect(revoked).toHaveLength(2);
 
   mounted.forEach(div => div.remove());
 });
@@ -240,6 +260,17 @@ it("u5984p_a_replay_draws_each_slice_without_a_layout_read", async () => {
 
   expect(made).toHaveLength(5);
   expect(reads).toHaveBeenCalledTimes(1);
+});
+
+it("u5984p_a_stream_of_writes_draws_its_pictures_once_it_settles", async () => {
+  const { live, write } = open();
+
+  for (let n = 0; n < 5; n += 1) await write(text("x\r\n"));
+
+  await write(bytes(cutFixture));
+  expect(live()).toHaveLength(0);
+  await new Promise(resolve => setTimeout(resolve, 250));
+  expect(live()).toHaveLength(5);
 });
 
 const [tauriConf = "{}"] = Object.values(import.meta.glob<string>("../../../../crates/desktop/tauri.conf.json", { query: "?raw", import: "default", eager: true }));

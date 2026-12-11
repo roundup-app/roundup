@@ -31,6 +31,55 @@ const advance = (terminal: Terminal, cols: number, rows: number) => {
 
 const ELEMENT_CAP = 512;
 
+type Blobs = { acquire: (path: string, owner: string) => Promise<string | null>; release: (owner: string) => void };
+
+/**
+ * WebKit keeps the decoded bitmap of an `asset:` image in its memory cache after the element is gone.
+ * A picture is read once per path into a blob URL that is revoked when its last element leaves the viewport, so nothing outlives the view.
+ */
+const blobStore = (): Blobs => {
+  const byPath = new Map<string, { url: Promise<string | null>; owners: Set<string> }>();
+  const pathOf = new Map<string, string>();
+
+  const fetchUrl = async (path: string) => {
+    try {
+      const response = await fetch(pictureUrl(path));
+
+      return response.ok ? URL.createObjectURL(await response.blob()) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  return {
+    acquire: (path, owner) => {
+      const entry = byPath.get(path) ?? { url: fetchUrl(path), owners: new Set<string>() };
+
+      byPath.set(path, entry);
+      entry.owners.add(owner);
+      pathOf.set(owner, path);
+
+      return entry.url;
+    },
+    release: (owner) => {
+      const path = pathOf.get(owner);
+      const entry = path === undefined ? undefined : byPath.get(path);
+
+      pathOf.delete(owner);
+      entry?.owners.delete(owner);
+
+      if (path === undefined || !entry || entry.owners.size > 0) return;
+
+      byPath.delete(path);
+      void entry.url.then((url) => { if (url) URL.revokeObjectURL(url); });
+    },
+  };
+};
+
+const BUSY_FRAMES = 3;
+
+const STREAM_MS = 100;
+
 const sizeElement = (image: HTMLImageElement, slice: Slice) => {
   const { part } = slice;
 
@@ -41,7 +90,7 @@ const sizeElement = (image: HTMLImageElement, slice: Slice) => {
 };
 
 /** The element for one slice: the whole picture, offset so the slice's cells show their part. */
-const pictureElement = (slice: Slice, cache: Map<string, HTMLImageElement>): HTMLImageElement => {
+const pictureElement = (slice: Slice, cache: Map<string, HTMLImageElement>, blobs: Blobs): HTMLImageElement => {
   const cached = cache.get(slice.element);
   const image = cached && !cached.parentElement?.isConnected ? cached : document.createElement("img");
 
@@ -65,7 +114,7 @@ const pictureElement = (slice: Slice, cache: Map<string, HTMLImageElement>): HTM
   image.addEventListener("load", () => { image.style.visibility = ""; });
   // listener-owner: the image lives only inside its decoration's element and goes with it.
   image.addEventListener("error", () => image.remove());
-  image.src = pictureUrl(slice.path);
+  void blobs.acquire(slice.path, slice.element).then((url) => { if (url && cache.get(slice.element) === image) image.src = url; });
 
   return image;
 };
@@ -194,6 +243,40 @@ const extent = (terminal: Terminal, known: Map<string, Known>, id: string): { co
   return { cols: entry.cols, rows: entry.rows };
 };
 
+/** A replay writes in every frame: after BUSY_FRAMES of them in a row the viewport is reconciled once per STREAM_MS, since pictures that scroll past within it would be drawn and released unseen. */
+const streamScheduler = (reconcile: () => void) => {
+  let frame: number | null = null;
+  let busy = 0;
+  let wrote = false;
+
+  const run = () => {
+    frame = null;
+    busy = wrote ? busy + 1 : 0;
+    wrote = false;
+    reconcile();
+  };
+
+  const schedule = () => {
+    frame ??= busy > BUSY_FRAMES ? window.setTimeout(run, STREAM_MS) : requestAnimationFrame(run);
+  };
+
+  return {
+    schedule,
+    written: () => {
+      wrote = true;
+      schedule();
+    },
+    cancel: () => {
+      if (frame !== null) {
+        cancelAnimationFrame(frame);
+        clearTimeout(frame);
+      }
+
+      frame = null;
+    },
+  };
+};
+
 /**
  * U5984b–e: draws the pictures the Daemon's `OSC 7503` names over the cells the program reserved: each run of U+10EEEE placeholder cells, and a direct placement's `c`×`r` cells at the cursor.
  * An element exists only for a picture in a visible row; a picture whose file fails to load leaves the cells as the program drew them.
@@ -202,8 +285,8 @@ export const attachPictures = (terminal: Terminal) => {
   let known = new Map<string, Known>();
   let directs: Direct[] = [];
   let sequence = 0;
-  let frame: number | null = null;
   const elements = new Map<string, HTMLImageElement>();
+  const blobs = blobStore();
   const cellSize = cellSizer(terminal);
   const shown = new Map<string, { decoration: IDecoration; marker: IMarker; cover: IDecoration | undefined }>();
 
@@ -256,7 +339,7 @@ export const attachPictures = (terminal: Terminal) => {
       if (element.firstChild) return;
 
       element.classList.add("terminal-picture-cells");
-      element.append(pictureElement(slice, elements));
+      element.append(pictureElement(slice, elements, blobs));
     });
 
     const cover = slice.spill ? terminal.registerDecoration({ marker, x: slice.x + slice.width, width: slice.spill, height: slice.height, layer: "top" }) : undefined;
@@ -277,16 +360,15 @@ export const attachPictures = (terminal: Terminal) => {
     shown.delete(key);
   };
 
-  /** A picture off the viewport keeps only its path: dropping `src` frees the decoded bitmap that the cached element would otherwise hold. */
+  /** A picture off the viewport keeps only its path: dropping `src` and revoking its blob frees the bitmap the cached element would otherwise hold. */
   const unload = (element: string, image: HTMLImageElement) => {
     image.removeAttribute("src");
     image.remove();
     elements.delete(element);
+    blobs.release(element);
   };
 
   const reconcile = () => {
-    frame = null;
-
     const slices = new Map(wanted().map(slice => [slice.key, slice]));
 
     for (const key of [...shown.keys()]) if (!slices.has(key)) release(key);
@@ -298,9 +380,8 @@ export const attachPictures = (terminal: Terminal) => {
     for (const [element, image] of elements) if (!inView.has(element)) unload(element, image);
   };
 
-  const schedule = () => {
-    frame ??= requestAnimationFrame(reconcile);
-  };
+  const scheduler = streamScheduler(reconcile);
+  const { schedule } = scheduler;
 
   const forget = (keep: (direct: Direct) => boolean) => {
     for (const direct of directs) if (!keep(direct)) { release(`direct:${direct.seq}`); direct.marker.dispose(); }
@@ -380,7 +461,7 @@ export const attachPictures = (terminal: Terminal) => {
     return true;
   });
 
-  const listeners = [terminal.onWriteParsed(schedule), terminal.onScroll(schedule), terminal.onResize(schedule)];
+  const listeners = [terminal.onWriteParsed(scheduler.written), terminal.onScroll(schedule), terminal.onResize(schedule)];
 
   return {
     /** U5984d: a snapshot lists the pictures its screen still references: the screen's placeholder cells find them again. */
@@ -390,9 +471,7 @@ export const attachPictures = (terminal: Terminal) => {
       schedule();
     },
     dispose: () => {
-      if (frame !== null) cancelAnimationFrame(frame);
-
-      frame = null;
+      scheduler.cancel();
       handler.dispose();
       listeners.forEach(listener => listener.dispose());
       forget(() => false);

@@ -667,6 +667,8 @@ Measured 2026-12-10 in the Atlas helper (hidden macOS login, Apple silicon) on a
 
 Re-measured 2026-12-10 in the Atlas helper on a debug-identifier bundle built from `main` at `8fd291b97b` (holds #9500 and #9502), same `kitty200.bin` replay and 50 ms `ps` sampling of the App's WebContent process. Two replays on two fresh Apps; the WebView figures above are those two readings, not a median. All 200 pictures still drew (8 of 8 in view). Closing the Terminal tab and minimising released nothing: WebContent stayed at 361 MB for 30 s. The Terminal is not the holder, so the next suspect is WebKit's image cache (#9496).
 
+Mac run at `d3e0cab40a` (#9496): the pictures held about two thirds of the growth in WebKit Malloc, with no image or IOSurface region growing, and RSS stayed flat while the footprint fell. `pictures.ts` therefore reads each picture file once into a blob URL and revokes it when its last element leaves the viewport or the view closes, so WebKit's cache entry for the `asset:` URL is never created. Not yet re-measured on the Mac.
+
 Before (build `0887e7f1a7`, #9441): WebView CPU 0.78 s; memory +168 MB at once, +259 MB after 60 s; no picture drew; reopen 0 drawn.
 
 U5984i, a real Claude Code 2.1.341 (signed in) in the helper's Terminal, driven by `atlas` clicks and keys:
