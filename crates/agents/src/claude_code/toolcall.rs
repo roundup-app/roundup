@@ -22,8 +22,13 @@ pub struct Tracked {
 pub fn changes_checkout(tool: &str) -> bool {
     matches!(
         tool,
-        "Write" | "Edit" | "MultiEdit" | "NotebookEdit" | "Bash"
+        "Write" | "Edit" | "MultiEdit" | "NotebookEdit" | "Bash" | "REPL"
     )
+}
+
+/// OSW1: whether a call of `tool` can change files without naming a path.
+pub fn pathless_writer(tool: &str) -> bool {
+    matches!(tool, "Bash" | "REPL")
 }
 
 /// WF8928g: whether `call` is a finished shell command that ran `gh`, which can change what GitHub

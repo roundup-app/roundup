@@ -527,6 +527,7 @@ impl Shared {
             agent_facts.edits.retain(|each| *each != path);
             agent_facts.edits.push(path);
         }
+        self.list_shell_call(agent_facts, cwd, payload);
         if claude_code::toolcall::fold(&mut agent_facts.tool_call, payload, cwd, (self.clock)())
             && let Some(tracked) = &agent_facts.tool_call
         {
@@ -543,6 +544,45 @@ impl Shared {
                     call: tracked.call.clone(),
                 })),
             );
+        }
+    }
+
+    /// OSW1, OSW2: list the checkouts the Agent's own folder and earlier writes sit in when a shell
+    /// or REPL call starts, and own what differs when it finishes. `start` is where the Agent was
+    /// launched, never the folder the call ran in. The HEAD each checkout stood at is the Agent's
+    /// start there (U8041a), recorded before the call can commit.
+    fn list_shell_call(
+        &self,
+        agent_facts: &mut agent::Facts,
+        start: &str,
+        payload: &serde_json::Value,
+    ) {
+        if !payload["tool_name"]
+            .as_str()
+            .is_some_and(claude_code::toolcall::pathless_writer)
+        {
+            return;
+        }
+        match payload["hook_event_name"].as_str() {
+            Some("PreToolUse") => {
+                let before = self.git.list_before(Path::new(start), &agent_facts.edits);
+                for (top, head) in &before.starts {
+                    if !agent_facts.starts.iter().any(|(each, _)| each == top) {
+                        agent_facts.starts.push((top.clone(), head.clone()));
+                    }
+                }
+                agent_facts.before = Some(before);
+            }
+            Some("PostToolUse" | "PostToolUseFailure") => {
+                let Some(before) = agent_facts.before.take() else {
+                    return;
+                };
+                for path in self.git.changed_since(&before) {
+                    agent_facts.edits.retain(|each| *each != path);
+                    agent_facts.edits.push(path);
+                }
+            }
+            _ => {}
         }
     }
 

@@ -37,6 +37,8 @@ pub(crate) struct Facts {
     pub(crate) edits: Vec<String>,
     /// U8041a: the commit HEAD stood at before the Agent's first write in each checkout.
     pub(crate) starts: crate::worktree::Starts,
+    /// OSW1: the listing taken at the `PreToolUse` of the shell or REPL call still running.
+    pub(crate) before: Option<crate::worktree::Before>,
 }
 
 /// `runs` read and written by Slot; a write keeps the entry's facts. The id is parsed here, once
