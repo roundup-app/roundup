@@ -146,16 +146,24 @@ fn elicitation_label(payload: &Value) -> String {
 }
 
 /// RQ4: a REPL script's `AskUserQuestion` returns at once with no answer while its dialog still
-/// waits; the answer then arrives as the `UserPromptSubmit` of the REPL's own event.
+/// waits; the answer then arrives as that call's answered `PostToolUse` or the `UserPromptSubmit`
+/// of the REPL's own event.
 fn unanswered_repl_question(payload: &Value) -> bool {
     payload["tool_name"] == "AskUserQuestion"
         && payload["tool_use_id"]
             .as_str()
             .is_some_and(|id| id.starts_with("repl_"))
-        && payload
+        && !answered(payload)
+}
+
+/// RQ3: whether a `PostToolUse` carries the user's answers: in its whole `tool_response`, or as
+/// the mark the cut line keeps in its place (A8473m spools only a preview of the response).
+pub(super) fn answered(payload: &Value) -> bool {
+    payload[super::cut::ANSWERED] == true
+        || payload
             .pointer("/tool_response/answers")
             .and_then(Value::as_object)
-            .is_none_or(|answers| answers.is_empty())
+            .is_some_and(|answers| !answers.is_empty())
 }
 
 /// U8030a: a dialog the vendor blocks on. Only its own answer, an Esc, a stop or a session
