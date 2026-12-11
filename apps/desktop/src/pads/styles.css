@@ -150,12 +150,6 @@
   padding-bottom: 0;
 }
 
-/* U7310b: the footer is a caption, 12 grey. */
-.item-drawer-footer {
-  padding: var(--space-2) var(--reading-gutter);
-  font-size: var(--text-small);
-}
-
 /* U431: one row at the Drawer's width: icons only, no wrap. The heading menu shows only its chevron; its options keep their words. */
 .pad-rich-editor .milkdown-top-bar,
 .pad-rich-editor .top-bar-inner {

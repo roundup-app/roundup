@@ -1,31 +1,20 @@
 // T4902 retires T29 fixture setup; all existing non-duration proofs remain.
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { createSignal, flush } from "solid-js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { Actor } from "@contracts/Actor";
-import type { Touch } from "@contracts/Touch";
 import type { Todo } from "@contracts/todo/Todo";
 import { RpcError } from "../app/seam";
 import { createFakeApp } from "../testing/fakeApp";
 import { ConnectedProjectContext, connectProject } from "../state/connectedProject";
 import { createDrawer } from "./drawer";
 import { DrawerHost } from "./DrawerHost";
-import { ItemDrawer } from "./ItemDrawer";
-import { lastTouchLine } from "./touchLine";
+import { OpenItem } from "./OpenItem";
 import { ToastHost } from "../testing/toastHost";
-import { notice, notices } from "../testing/notices";
 
 const USER: Actor = { kind: "user", id: "you", parent: null };
 
-const AGENT: Actor = { kind: "agent", id: "a", parent: null };
-
 const TODO: Todo = { id: 3, title: "refresh tokens", body: "", done: false, blockers: [], blocked: false, created_at: 0, updated_at: 0, creator: USER, home: null, owner: null, refs: [], priority: null, pr: null };
-
-const names = (actor: Actor) => (actor.kind === "agent" ? "auth-refactor" : "you");
-
-const at = (hours: number, minutes: number) => new Date(2026, 0, 5, hours, minutes).getTime();
-
-const touch = (actor: Actor, verb: Touch["verb"], when: number): Touch => ({ actor, verb, item: "todo:3", at: when });
 
 const drawerSetup = (reduced = false) => {
   const drawer = createDrawer();
@@ -73,141 +62,6 @@ describe("u5 Drawer and last touch", () => {
   });
 
 
-  it("u5_the_last_touch_line_reads_the_newest_touch_in_the_history", () => {
-    const history = [touch(USER, "read", at(9, 5)), touch(AGENT, "wrote", at(14, 2)), touch(USER, "read", at(11, 30))];
-
-    expect(lastTouchLine(history, names)).toEqual(expect.stringContaining("auth-refactor"));
-    expect(lastTouchLine(history, names)).toEqual(expect.stringContaining("wrote"));
-    expect(lastTouchLine(history, names)).toEqual(expect.stringContaining("14:02"));
-  });
-
-  it("u5_an_item_nobody_touched_has_no_last_touch_line", () => {
-    expect(lastTouchLine([], names)).toBeNull();
-  });
-
-  it("u5_an_item_drawer_does_not_read_until_provenance_history_has_answered", async () => {
-    const app = createFakeApp();
-    const history = Promise.withResolvers<Touch[]>();
-    app.handlers["provenance.history"] = () => history.promise;
-    app.handlers["todo.get"] = () => TODO;
-    const connected = await connectProject(app, { name: "p", path: "/p" }, () => false, () => 0);
-    await connected.rail.settled();
-
-    render(() => (
-      <ToastHost><ConnectedProjectContext value={connected}>
-        <ItemDrawer item="todo:3" read={() => connected.app.rpc("todo.get", { id: 3 })}>
-          {(todo) => <p>{todo.title}</p>}
-        </ItemDrawer>
-      </ConnectedProjectContext></ToastHost>
-    ));
-    const waiting = app.calls.map((call) => call.method);
-    history.resolve([]);
-    await screen.findByText(TODO.title);
-
-    expect([waiting, app.calls.map((call) => call.method)]).toEqual([
-      ["daemon.ping", "terminal.scheme", "rail.tree", "terminal.list", "deliverable.list", "provenance.history"],
-      ["daemon.ping", "terminal.scheme", "rail.tree", "terminal.list", "deliverable.list", "provenance.history", "todo.get"],
-    ]);
-  });
-
-  it("u5_the_last_touch_line_is_from_the_history_fetched_before_the_read", async () => {
-    const app = createFakeApp();
-    const history = [touch(AGENT, "wrote", at(8, 7))];
-    app.handlers["provenance.history"] = () => [...history];
-    app.handlers["todo.get"] = () => {
-      history.push(touch(USER, "read", at(23, 59)));
-
-      return TODO;
-    };
-
-    const connected = await connectProject(app, { name: "p", path: "/p" }, () => false, () => 0);
-
-    await connected.rail.settled();
-
-    render(() => (
-      <ToastHost><ConnectedProjectContext value={connected}>
-        <ItemDrawer item="todo:3" read={() => connected.app.rpc("todo.get", { id: 3 })}>
-          {(todo) => <p>{todo.title}</p>}
-        </ItemDrawer>
-      </ConnectedProjectContext></ToastHost>
-    ));
-
-    expect((await screen.findByText(/a wrote/)).textContent).toMatch(/08:07/);
-  });
-
-  it("u190_the_last_touch_line_is_the_newest_read_when_an_older_read_resolves_last", async () => {
-    const app = createFakeApp();
-    const reads: PromiseWithResolvers<Touch[]>[] = [];
-    let calls = 0;
-    app.handlers["provenance.history"] = () => {
-      // The first call is the Drawer's own; each later one waits for the test.
-      if (calls++ === 0) return [touch(USER, "read", at(8, 0))];
-      const read = Promise.withResolvers<Touch[]>();
-      reads.push(read);
-
-      return read.promise;
-    };
-
-    app.handlers["todo.get"] = () => TODO;
-    const connected = await connectProject(app, { name: "p", path: "/p" }, () => false, () => 0);
-    await connected.rail.settled();
-
-    render(() => (
-      <ToastHost><ConnectedProjectContext value={connected}>
-        <ItemDrawer
-          item="todo:3"
-          read={() => connected.app.rpc("todo.get", { id: 3 })}
-          touchedBy={(event) => event.name === "pad.changed"}
-        >
-          {(todo) => <p>{todo.title}</p>}
-        </ItemDrawer>
-      </ConnectedProjectContext></ToastHost>
-    ));
-    await screen.findByText(TODO.title);
-
-    const changed = { name: "pad.changed" as const, actor: AGENT, data: { name: "n" } };
-    app.emit(changed);
-    app.emit(changed);
-    await vi.waitFor(() => expect(reads.length).toBe(2));
-
-    reads[1]!.resolve([touch(AGENT, "wrote", at(9, 0))]);
-    await screen.findByText(/a wrote.*09:00/);
-    reads[0]!.resolve([touch(USER, "read", at(8, 0))]);
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(screen.getByText(/a wrote/).textContent).toMatch(/09:00/);
-  });
-
-  it("u3791c_rejected_actions_reach_their_owner_drawer", async () => {
-    const app = createFakeApp();
-    app.handlers["todo.get"] = () => TODO;
-    const connected = await connectProject(app, { name: "p", path: "/p" }, () => true, () => 0);
-    await connected.rail.settled();
-    render(() => <ToastHost><ConnectedProjectContext value={connected}>
-      <ItemDrawer item="todo:3" read={() => connected.app.rpc("todo.get", { id: 3 })} touchedBy={event => event.name === "pad.changed"}>
-        {todo => <textarea aria-label="Retained input" value={todo.title} />}
-      </ItemDrawer>
-    </ConnectedProjectContext></ToastHost>);
-    const field = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Retained input" });
-    fireEvent.input(field, { target: { value: "  exact draft 😀\n " } });
-    field.focus();
-    let calls = 0;
-    app.handlers["provenance.history"] = () => { calls++; throw new Error("read unavailable"); };
-
-    app.emit({ name: "pad.changed", actor: AGENT, data: { name: "n" } });
-    await vi.waitFor(() => notice("alert"));
-    expect(calls).toBe(5);
-    expect(field.value).toBe("  exact draft 😀\n ");
-    expect(document.activeElement).toBe(field);
-    app.handlers["provenance.history"] = () => [];
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await vi.waitFor(() => expect(notices("alert")).toEqual([]));
-    expect(field.value).toBe("  exact draft 😀\n ");
-    expect(app.calls.filter(call => call.method === "todo.get")).toHaveLength(1);
-    connected.stopTerminalScheme();
-  });
-
   it("u5_a_failed_read_shows_its_message_in_the_drawer_and_keeps_the_window", async () => {
     const app = createFakeApp();
     app.handlers["todo.get"] = () => Promise.reject(new RpcError(-32001, "no todo 3"));
@@ -217,9 +71,9 @@ describe("u5 Drawer and last touch", () => {
     render(() => (
       <ToastHost><ConnectedProjectContext value={connected}>
         <p>window</p>
-        <ItemDrawer item="todo:3" read={() => connected.app.rpc("todo.get", { id: 3 })}>
+        <OpenItem item="todo:3" read={() => connected.app.rpc("todo.get", { id: 3 })}>
           {(todo) => <p>{todo.title}</p>}
-        </ItemDrawer>
+        </OpenItem>
       </ConnectedProjectContext></ToastHost>
     ));
 

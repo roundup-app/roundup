@@ -30,7 +30,7 @@ const mount = async (seed: "tree-40" | "daemon-exits") => {
   return controls;
 };
 
-// ItemDrawer publishes this control only after provenance.history and pad.read answer.
+// The Pad's Drawer publishes this control only after pad.read answers.
 // A document-wide role query scans unrelated buttons while those reads are pending.
 const exportButton = () => found(() => document.querySelector<HTMLButtonElement>('[aria-label="Drawer"] button[aria-label="Export .md"]'));
 

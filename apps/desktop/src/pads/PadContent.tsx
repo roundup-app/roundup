@@ -18,7 +18,7 @@ import { holdingPlace } from "../ui/holdPlace";
 import type { Actor } from "@contracts/Actor";
 import type { Pad } from "@contracts/pad/Pad";
 import type { PadRow } from "@contracts/pad/PadRow";
-import { OpenItem } from "../drawer/ItemDrawer";
+import { OpenItem } from "../drawer/OpenItem";
 import { dismissable } from "../ink/recovery";
 import { createMessageToast } from "../ink/messageToast";
 import { exportPad } from "./padExport";
@@ -559,10 +559,12 @@ export const PadDrawer = (props: {
   });
 
   return (
-    <Show when={props.name} keyed>{name => (
-      <OpenItem read={() => connected.app.rpc("pad.read", { name }).then(pad => { padRead.record(pad);
+    <OpenItem
+      item={`pad:${props.name}`}
+      read={() => connected.app.rpc("pad.read", { name: props.name }).then(pad => { padRead.record(pad);
 
- return pad; })}>
+ return pad; })}
+    >
       {pad => (
         <PadBody
           initialFocus={initialFocus}
@@ -579,8 +581,7 @@ export const PadDrawer = (props: {
           onRenamed={name => connected.drawer.open(() => <PadDrawer name={name} pads={props.pads} onLateFailure={props.onLateFailure} onFailureCleared={props.onFailureCleared} onAcknowledged={props.onAcknowledged} />, "key", { kind: "pad", project: connected.project.path })}
         />
       )}
-      </OpenItem>
-    )}</Show>
+    </OpenItem>
   );
 };
 
