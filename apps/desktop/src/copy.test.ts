@@ -94,7 +94,7 @@ const STRUCTURE = new Set([
   // The key registry layer discriminant selects an executable scope, never a label.
   "layer",
   // U3794: tool names the Agent runtime sends and a selector for text fields are executable structure, not prose.
-  "Edit", "MultiEdit", "Write", "NotebookEdit", "textarea, select, [contenteditable]:not([contenteditable=false]), input:not([type=radio]):not([type=checkbox]):not([type=button])",
+  "Bash", "REPL", "Edit", "MultiEdit", "Write", "NotebookEdit", "textarea, select, [contenteditable]:not([contenteditable=false]), input:not([type=radio]):not([type=checkbox]):not([type=button])",
   // ELK layout option values, SVG path data and a class name for the statechart Pad and the panel statechart, never shown.
   "DOWN", "RIGHT", "POLYLINE", "SPLINES", "ORTHOGONAL", "NODES_AND_EDGES", "M  ", "L ", "L", "C ", "statechart-rule is- ",
   // U3517a: a console-only font fallback diagnostic, never rendered by the App.
