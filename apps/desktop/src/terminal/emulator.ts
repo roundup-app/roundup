@@ -497,7 +497,7 @@ export const createXtermEmulators = (
     const wheel = trackWheel(terminal);
     let renderer: Renderer = { kind: "dom" };
     const disposers: (() => void)[] = [];
-    const atlas = atlasTrimmer(() => renderer, ATLAS_IDLE_MS);
+    const atlas = atlasTrimmer(terminal, () => renderer, ATLAS_IDLE_MS);
 
     disposers.push(atlas.dispose);
     element.style.height = "100%";
@@ -890,9 +890,6 @@ export const createXtermEmulators = (
         disposers.forEach((dispose) => dispose());
         shellTurns.dispose();
         fontViewport?.dispose();
-
-        if (renderer.kind === "webgl") releaseWebgl(terminal, renderer.addon);
-
         terminal.dispose();
         element.remove();
       },

@@ -13,7 +13,7 @@ export const releaseWebgl = (terminal: Pick<Terminal, "element">, addon: Rendere
 };
 
 /** Clears the texture atlas once writes stop for `idleMs`, when it grew meanwhile: a replay fills it with glyphs of lines long scrolled out, and a cleared atlas refills with the viewport's alone. */
-export const atlasTrimmer = (current: () => Renderer, idleMs: number) => {
+export const atlasTrimmer = (terminal: Pick<Terminal, "element">, current: () => Renderer, idleMs: number) => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let grown = false;
   let watched: RendererAddon | undefined;
@@ -36,7 +36,15 @@ export const atlasTrimmer = (current: () => Renderer, idleMs: number) => {
     }, idleMs);
   };
 
-  return { wrote, dispose: () => clearTimeout(timer) };
+  const dispose = () => {
+    const drawing = current();
+
+    clearTimeout(timer);
+
+    if (drawing.kind === "webgl") releaseWebgl(terminal, drawing.addon);
+  };
+
+  return { wrote, dispose };
 };
 
 /** Which renderer draws one Terminal. `arabic` is the DOM renderer for good: WebGL clips long shaped Arabic runs. */

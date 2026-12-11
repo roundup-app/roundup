@@ -36,7 +36,7 @@ it("u5984g_a_replay_that_grew_the_atlas_clears_it_once_writes_stop", () => {
   vi.useFakeTimers();
   const { fake, clearTextureAtlas, grow } = addon();
   const renderer: Renderer = { kind: "webgl", addon: fake };
-  const trim = atlasTrimmer(() => renderer, 1000);
+  const trim = atlasTrimmer({ element: undefined }, () => renderer, 1000);
 
   trim.wrote();
   grow();
