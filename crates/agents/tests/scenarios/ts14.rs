@@ -87,7 +87,7 @@ async fn ts15_agent_prompt_is_accepted_at_an_idle_prompt_while_starting() {
             Ok(Err(err)) if err.code == code::BUSY => refused = err.message,
             Ok(Err(err)) => panic!("{}", err.message),
         }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        tokio::task::yield_now().await;
     }
     panic!("refused: {refused}");
 }

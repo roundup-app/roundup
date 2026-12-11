@@ -199,7 +199,6 @@ impl Shared {
                 let observed = self.events.observed.notified();
                 let pending = {
                     let runs = self.runs();
-                    // TS14: a Terminal at its prompt has no use for the Channel to take its text.
                     runs.agent(id).is_some_and(|agent| {
                         agent.slot.attempt() == attempt
                             && channel_in(Some(agent)) == Some(Channel::Pending)
