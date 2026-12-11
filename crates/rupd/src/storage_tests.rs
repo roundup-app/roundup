@@ -71,6 +71,10 @@ fn pads_standalone(db: &mut Connection, _: &Path) -> rusqlite::Result<()> {
         M::up(include_str!(
             "../../storage/migrations/project/0064-pad-creator.sql"
         )),
+        // P18: the Project's own migration adds the Revision history the Pads crate now reads.
+        M::up(include_str!(
+            "../../storage/migrations/project/0091-pad-rounds.sql"
+        )),
     ])
     .to_latest(db)
     .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
