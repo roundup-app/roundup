@@ -91,15 +91,22 @@ it("u8083_taken_arrows_draw_apart_from_the_rest", async () => {
   expect(document.querySelectorAll(".panel-chart-arrow[data-taken]")).toHaveLength(2);
 });
 
-it("u8083_a_click_on_a_reached_state_with_an_agent_opens_its_view", async () => {
+it("u8083_a_state_with_an_agent_opens_it", async () => {
   const { app, connected } = await mountChart();
 
   fireEvent.click(await screen.findByRole("button", { name: "building" }));
   expect(connected.rail.selected()).toBe("a1");
+
+  connected.rail.select(extension.id);
+  const state = await screen.findByRole("button", { name: "building" });
+
+  state.focus();
+  fireEvent.keyDown(state, { key: "Enter" });
+  expect(connected.rail.selected()).toBe("a1");
   expect(app.calls.some(call => call.method === "panel.click")).toBe(false);
 });
 
-it("u8083_a_state_without_an_agent_takes_no_click", async () => {
+it("u8083_a_state_without_one_takes_no_click", async () => {
   await mountChart();
   await screen.findByRole("button", { name: "building" });
 

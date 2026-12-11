@@ -193,19 +193,20 @@
 .panel-step-list .panel-step-open { color: inherit; font: inherit; font-weight: inherit; min-height: 0; padding: 0; }
 
 .panel-chart { width: 100%; overflow: hidden; }
-.panel-chart-drawing { display: block; width: 100%; height: auto; margin: 0 auto; }
-.panel-chart-arrow { fill: none; stroke: var(--hairline); stroke-width: 1.25; }
-.panel-chart-arrow[data-taken] { stroke: var(--grey); }
+.panel-chart-drawing { display: block; width: 100%; height: auto; }
+.panel-chart-arrow { fill: none; stroke: var(--hairline); stroke-width: 1; }
+.panel-chart-arrow[data-taken] { stroke: var(--grey); stroke-width: 1.25; }
 .panel-chart-head path { fill: var(--hairline); }
 .panel-chart-head[data-taken] path { fill: var(--grey); }
 .panel-chart-box { fill: none; stroke: var(--hairline); stroke-width: 1; }
+.panel-chart-box[data-state="past"] { stroke: color-mix(in srgb, var(--grey) 8%, var(--hairline)); }
 .panel-chart-box[data-state="now"] { stroke-width: 1.5; }
 .panel-chart-box[data-tone="accent"] { stroke: var(--accent); fill: var(--accent); fill-opacity: 0.12; }
 .panel-chart-box[data-tone="amber"] { stroke: var(--amber); fill: var(--amber); fill-opacity: 0.12; }
 .panel-chart-box[data-tone="red"] { stroke: var(--red); fill: var(--red); fill-opacity: 0.12; }
 .panel-chart-tick { fill: none; stroke: var(--green); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .panel-chart-label, .panel-chart-visits { dominant-baseline: central; }
-.panel-chart-label { fill: var(--disabled); }
+.panel-chart-label { fill: var(--disabled); font-size: var(--text-small); }
 .panel-chart-label[data-state="past"] { fill: var(--grey); }
 .panel-chart-label[data-state="now"] { fill: var(--text); font-weight: 600; }
 .panel-chart-visits { fill: var(--meta); }

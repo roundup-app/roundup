@@ -331,7 +331,7 @@ const ExtensionPanel = (props: { id: string; name: string; down: boolean; health
       event.preventDefault(); panels.move(dir(), event.key === "ArrowDown" ? 1 : -1); },
   }, {
     chords: ["Enter"],
-    when: event => !props.down && focused() && !(event.target instanceof Element && event.target.closest("button, [role=listbox]")),
+    when: event => !props.down && focused() && !(event.target instanceof Element && event.target.closest("button, [role=button], [role=listbox]")),
     run: event => {
       const now = drawing();
       const element = now ? defaultOf(now.panel, panels.chosen(dir())) : undefined;

@@ -38,8 +38,7 @@ export const rowOf = async (id: number, at: Places, todo: (id: number) => Promis
 	const steps = run?.kind === undefined ? [] : ["queued", ...Object.keys(run.kind.machine.states)];
 	const now = steps.indexOf(run?.state ?? "");
 	const agent = steps.slice(0, now + 1).findLast((name) => run?.agents?.[name] !== undefined);
-	const entered = run?.taken?.at(-1)?.[1];
-	const here = state === "landed" ? undefined : state === "stuck" && entered !== undefined ? entered : run?.state;
+	const here = state === "landed" ? undefined : state === "stuck" ? (run?.entered ?? run?.state) : run?.state;
 	const current = here !== undefined && here !== "queued" && run?.kind?.machine.states[here] !== undefined ? here : undefined;
 	const chart = run?.kind === undefined ? undefined : chartOf(run.kind, run, current);
 

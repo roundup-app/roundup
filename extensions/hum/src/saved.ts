@@ -35,6 +35,8 @@ export type Run = {
 	visits?: Record<string, number>;
 	/** HU117: the arrows `[from, to]` the run took, `queued` to the kind's initial state first. */
 	taken?: [string, string][];
+	/** HU117: the state the run entered last, which a step that ends stuck leaves apart from `state`. */
+	entered?: string;
 	readonly log: CapEntry[];
 	/** The log lengths at which fix runs started (HU64). */
 	readonly fixRuns: number[];

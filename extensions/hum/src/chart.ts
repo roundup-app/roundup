@@ -10,13 +10,14 @@ export type Held = {
 	readonly agents?: Readonly<Record<string, string>> | undefined;
 	readonly visits?: Readonly<Record<string, number>> | undefined;
 	readonly taken?: readonly (readonly [string, string])[] | undefined;
+	readonly entered?: string | undefined;
 };
 
 type Node = Kind["machine"]["states"][string];
 
-type Path = { visits?: Record<string, number> | undefined; taken?: [string, string][] | undefined };
+type Path = { visits?: Record<string, number> | undefined; taken?: [string, string][] | undefined; entered?: string | undefined };
 
-/** HU117: the run enters `states` one after the other from `from`: each is counted, each arrow taken is kept; `queued` is counted at the first. */
+/** HU117: the run enters `states` one after the other from `from`: each is counted, each arrow taken is kept once, and the last state is `entered`; `queued` is counted at the first. */
 export const enter = (run: Path, from: string, states: readonly string[]): void => {
 	const visits = (run.visits ??= {});
 	const taken = (run.taken ??= []);
@@ -30,6 +31,8 @@ export const enter = (run: Path, from: string, states: readonly string[]): void 
 		if (!taken.some(([a, b]) => a === before && b === state)) taken.push([before, state]);
 		before = state;
 	}
+
+	run.entered = before;
 };
 
 /** The states a node moves to, whichever way it moves. */

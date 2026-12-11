@@ -171,6 +171,19 @@ describe("HU117", () => {
 		await stuck.runs.ended("agent-1", "error");
 
 		expect(stuck.charts()[0]).toMatchObject({ current: "stuck", tone: "red" });
+
+		const back = structuredClone(docs);
+
+		back.machine.states.building.invoke.onDone = { target: "fixing" };
+		back.machine.states.fixing.invoke.onDone = { target: "building" };
+
+		const capped = world(back);
+
+		await capped.runs.owned(106);
+
+		for (let agent = 1; agent <= 7; agent += 1) await capped.runs.ended(`agent-${agent}`, "done");
+
+		expect(capped.charts()[0]).toMatchObject({ current: "fixing", tone: "red" });
 	});
 
 	it("hu117_a_landed_todo_has_no_current_state", async () => {
