@@ -254,6 +254,14 @@ export const hostOf = (on: On, $: Dollar, mirror?: Mirror): Host => {
 	},
 	base: async () => baseBranch(await project()),
 	requiresPr: async (base) => (await $.github.branchRules({ branch: base })).requiresPr,
+	pushBase: async (base) => {
+		git(["push", "origin", base], await project());
+	},
+	unlanded: async (branch) => {
+		const listed = git(["status", "--porcelain"], worktreeOf(await project(), branch));
+
+		return listed === "" ? [] : listed.split("\n").map((line) => line.slice(3));
+	},
 	push: async (branch) => {
 		git(["push", "--force-with-lease", "origin", `${branch}:refs/heads/${branch}`], worktreeOf(await project(), branch));
 	},

@@ -59,6 +59,44 @@ describe("HU104", () => {
 	});
 });
 
+describe("HU104 unlanded changes", () => {
+	it("hu104_a_completed_todo_names_unlanded_worktree_files", async () => {
+		const done = structuredClone(docs);
+
+		done.machine.states.building.invoke.onDone = { target: "done" };
+
+		const panels: Panel[] = [];
+		let n = 0;
+
+		const runs = createRuns(
+			{
+				todo: async (id) => ({ id, title: `Todo ${id}`, body: "Kind: docs", refs: [] }),
+				pad: async () => "",
+				comments: async () => [],
+				settings: async () => ({ todosAtOnce: 2, runCap: 99 }),
+				spawn: async () => ({ id: `agent-${++n}` }),
+				ask: async () => undefined,
+				send: async () => undefined,
+				show: async (panel) => void panels.push(panel),
+				complete: async () => undefined,
+				handToUser: async () => undefined,
+				openPr: async () => ({ number: 1 }),
+				armAutoMerge: async () => undefined,
+				has: async () => true,
+				unlanded: async (branch) => (branch === "hum/106" ? ["docs/a.md", "docs/b.md"] : []),
+			},
+			{ kinds: { docs: Kind.parse(done) }, roles: {} },
+		);
+
+		await runs.owned(106);
+		await runs.ended("agent-1", "done");
+
+		const chips = Object.values(panels.at(-1)?.elements ?? {}).flatMap((element) => (element.kind === "chip" ? [element.text] : []));
+
+		expect(chips).toEqual(["worktree holds unlanded changes: docs/a.md, docs/b.md"]);
+	});
+});
+
 describe("HU105", () => {
 	it("hu105_a_todo_row_holds_a_step_track_with_the_active_state", async () => {
 		const { panels, runs } = setup();

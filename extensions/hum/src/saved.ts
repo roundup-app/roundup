@@ -36,6 +36,10 @@ export type Run = {
 	readonly fixRuns: number[];
 	/** The last of the failing check's output, for the fix run that follows (HU64). */
 	failure?: string;
+	/** HU66: the change landed on the local base and the push to the remote failed. */
+	unpushed?: boolean | undefined;
+	/** HU104: the files the step Worktree held uncommitted when the Todo completed. */
+	unlanded?: readonly string[] | undefined;
 	/** HU89: why the run is held `stuck`, in a few plain words. */
 	why?: string;
 };
