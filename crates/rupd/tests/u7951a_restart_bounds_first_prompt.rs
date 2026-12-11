@@ -284,6 +284,28 @@ fn idle_claude(project: &Path) {
     std::fs::write(project.join("first-note-grace-ms"), "200").unwrap();
 }
 
+/// `idle_claude` loading slowly: it changes its title for 1.2 s after `SessionStart`, longer than
+/// the note grace, and reads the note it was sent only then, taking one turn from it.
+fn late_claude(project: &Path) {
+    idle_claude(project);
+    let path = project.join("claude");
+    let mut fake = std::fs::read_to_string(&path).unwrap();
+    for (from, to) in [
+        (
+            "        seen.add(msg['msg_id'])\n",
+            "        seen.add(msg['msg_id'])\n        while time.monotonic() < loading_until: time.sleep(0.01)\n        hook('UserPromptSubmit', {'prompt': line})\n        open('submitted-' + agent + '.log', 'a').write(line.replace('\\n', ' ') + '\\n')\n",
+        ),
+        (
+            "threading.Thread(target=watch, daemon=True).start()\n",
+            "loading_until = time.monotonic() + 1.2\nthreading.Thread(target=watch, daemon=True).start()\nfor n in range(24):\n    print('\\033]0;✳ Loading %d\\007' % n, flush=True)\n    time.sleep(0.05)\n",
+        ),
+    ] {
+        assert_eq!(fake.matches(from).count(), 1, "the fake changed: {from:?}");
+        fake = fake.replace(from, to);
+    }
+    std::fs::write(path, fake).unwrap();
+}
+
 fn submitted(run: &child_run::Run, node: &Value) -> Vec<String> {
     let path = run
         .dir
@@ -417,4 +439,13 @@ async fn u9571d_a_prompt_held_behind_a_vendor_question_is_delivered_after_it_is_
         .unwrap();
     one_turn(&run, &node, "Do the thing").await;
     assert_eq!(std::fs::read_to_string(answer).unwrap(), "y\r");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn u9571e_a_note_read_after_the_grace_takes_one_turn() {
+    let run = child_run::Run::start_with(late_claude).await;
+    let node = spawn(&run.user, run.dir.path(), "late", "Do the thing").await;
+    // The note is read at 1.2 s; a typed copy would be its second turn.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    one_turn(&run, &node, "Do the thing").await;
 }
