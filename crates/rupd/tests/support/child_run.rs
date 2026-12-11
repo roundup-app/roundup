@@ -350,16 +350,6 @@ pub fn launch(project: &Path, data: &Path) -> rupd_harness::Rupd {
                     std::fs::read_to_string(project.join("order-pause-ms"))
                         .unwrap_or_else(|_| "50".to_owned()),
                 )
-                .envs(
-                    [
-                        ("first-prompt-bound-ms", "ROUNDUP_FIRST_PROMPT_BOUND_MS"),
-                        ("first-note-grace-ms", "ROUNDUP_FIRST_NOTE_GRACE_MS"),
-                    ]
-                    .into_iter()
-                    .filter_map(|(file, var)| {
-                        Some((var, std::fs::read_to_string(project.join(file)).ok()?))
-                    }),
-                )
                 .env("RUPD_TERMINAL_INPUT_GATE", project.join("input-gate"))
                 .env("ROUNDUP_DATA_DIR", data)
                 .env("ROUNDUP_CLAUDE_BIN", project.join("claude"))

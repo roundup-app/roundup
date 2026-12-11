@@ -482,7 +482,7 @@ async fn a4452a_coordination_text_reaches_the_inbox() {
 }
 
 /// The first delivery of `id`: its state and cause, read as `agent.instructions` shows them.
-async fn first_delivery(f: &Fixture, id: &str) -> (String, Option<String>) {
+pub(crate) async fn first_delivery(f: &Fixture, id: &str) -> (String, Option<String>) {
     let read = f
         .call("agent.instructions", json!({"id": id}))
         .await
@@ -495,7 +495,7 @@ async fn first_delivery(f: &Fixture, id: &str) -> (String, Option<String>) {
 }
 
 /// The first delivery of `id`, once its state is `state`.
-async fn until_delivery(f: &Fixture, id: &str, state: &str) -> Option<String> {
+pub(crate) async fn until_delivery(f: &Fixture, id: &str, state: &str) -> Option<String> {
     tokio::time::timeout(PATIENCE, async {
         loop {
             let (now, cause) = first_delivery(f, id).await;
@@ -510,7 +510,7 @@ async fn until_delivery(f: &Fixture, id: &str, state: &str) -> Option<String> {
 }
 
 /// A spawn with a first prompt whose delivery has passed its bound: `uncertain`, nothing written.
-async fn past_the_bound() -> (Fixture, String) {
+pub(crate) async fn past_the_bound() -> (Fixture, String) {
     let mut f = frozen(Fixture::running(RECORD), Duration::from_secs(30));
     f.agents = f.agents.with_first_prompt_bound(Duration::from_millis(100));
     let node = f.spawn(None, Some("build it")).await.unwrap();

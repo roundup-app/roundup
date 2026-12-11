@@ -162,10 +162,7 @@ impl Agents {
                 ),
                 order_pause: crate::ORDER_PAUSE,
                 ready_bound: crate::MODE_READY_BOUND,
-                first_note_grace: events::bound_from_env(
-                    "ROUNDUP_FIRST_NOTE_GRACE_MS",
-                    crate::FIRST_NOTE_GRACE,
-                ),
+                first_note_grace: crate::FIRST_NOTE_GRACE,
                 steer: crate::SteerSettings {
                     before_steer: None,
                     interrupt_bound: interrupt_bound_from_env(),
@@ -288,6 +285,13 @@ impl Agents {
     #[must_use]
     pub fn with_first_prompt_bound(self, bound: Duration) -> Self {
         self.configure(|shared| shared.first_prompt_bound = bound)
+    }
+
+    /// U9571a: how long a started child may keep the note of its first prompt unread before the
+    /// prompt is typed. Call it before the first call is made.
+    #[must_use]
+    pub fn with_first_note_grace(self, grace: Duration) -> Self {
+        self.configure(|shared| shared.first_note_grace = grace)
     }
 
     /// A26b: whether a spawned Agent's first prompt waits for its `roundup` server's Channel. A fake

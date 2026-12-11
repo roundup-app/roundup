@@ -153,6 +153,9 @@ pub(crate) struct FirstSteer {
     completion: Option<watch::Sender<Option<FirstSteerCompletion>>>,
     /// Retained after the acknowledgement so a dropped coordinator can retry.
     progress: Option<Progress>,
+    /// U9571b: the first-prompt bound passed, so an `idle` no longer reads as `working` for a turn
+    /// that may never begin; a late `SessionStart` still releases the prompt.
+    lapsed: bool,
 }
 
 impl FirstSteer {
@@ -162,6 +165,7 @@ impl FirstSteer {
             pending: prompt.is_some(),
             completion: prompt.as_ref().map(|_| watch::channel(None).0),
             progress: None,
+            lapsed: false,
             prompt,
         }
     }
@@ -181,6 +185,7 @@ impl FirstSteer {
             prompt: None,
             pending: false,
             completion: None,
+            lapsed: false,
             progress: Some(if has_prompt {
                 Progress::LaunchSent
             } else {
@@ -195,6 +200,7 @@ impl FirstSteer {
             prompt: None,
             pending: false,
             completion: None,
+            lapsed: false,
             progress: Some(Progress::Acknowledged),
         }
     }
@@ -205,6 +211,7 @@ impl FirstSteer {
             prompt: None,
             pending: false,
             completion: None,
+            lapsed: false,
             progress: None,
         }
     }
@@ -217,6 +224,17 @@ impl FirstSteer {
     /// The writer is done, whatever came of it.
     pub(crate) fn settle(&mut self) {
         self.pending = false;
+    }
+
+    /// U9571b: whether the first-prompt bound passed with the prompt still unwritten.
+    pub(crate) fn lapsed(&self) -> bool {
+        self.lapsed
+    }
+
+    /// U9571b: the first-prompt bound passed with the prompt still unwritten.
+    pub(crate) fn lapse(&mut self) {
+        self.pending = false;
+        self.lapsed = true;
     }
 
     /// Test seam: hold or release the Messages behind the first Steer.
@@ -249,12 +267,13 @@ impl FirstSteer {
 
     /// B56: the turn the spawn asked for has not begun, so an `idle` now is no finish.
     pub(crate) fn awaiting_first_turn(&self) -> bool {
-        self.prompt.is_some()
-            || self.pending
-            || matches!(
-                self.progress,
-                Some(Progress::Reserved | Progress::Written | Progress::LaunchSent)
-            )
+        !self.lapsed
+            && (self.prompt.is_some()
+                || self.pending
+                || matches!(
+                    self.progress,
+                    Some(Progress::Reserved | Progress::Written | Progress::LaunchSent)
+                ))
     }
 
     /// Whether the first Steer's physical write was acknowledged.
@@ -779,6 +798,7 @@ impl Run {
     pub(crate) fn release_prompt(&mut self) -> Option<String> {
         let ready = self.session_started.is_some()
             || (!self.ended()
+                && !self.first.lapsed
                 && self
                     .view()
                     .status
