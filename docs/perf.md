@@ -681,7 +681,19 @@ Re-measured 2026-12-11 in the Atlas helper on a debug-identifier bundle built fr
 
 Both U5984g memory rows still fail: +143 MB against +20 MB, and 140 MB above the start after close against 10 MB, on RSS and on the footprint (+90 and +76 MB). #9496 stays open.
 
-After that run `pictures.ts` loads no picture while a stream of writes is running: its reconcile releases rows that left the viewport but draws a row only once the writes settle, so a replay's 200 pictures no longer each load and decode in passing (peak WebKit Malloc, which RSS keeps). Not yet re-measured on the Mac.
+After that run `pictures.ts` loads no picture while a stream of writes is running: its reconcile releases rows that left the viewport but draws a row only once the writes settle, so a replay's 200 pictures no longer each load and decode in passing (peak WebKit Malloc, which RSS keeps). Re-measured below.
+
+Re-measured 2026-12-11 in the Atlas helper on a debug-identifier bundle built from `main` at `27c6eeaca2` (holds the stream-time load suppression), same `kitty200.bin` replay into one zsh Terminal in a fresh App, 50 ms `ps` sampling of the WebContent process, `vmmap -summary` on the same pid. One run. The helper's screen was locked, so no click or key reached the App: the Terminal was opened and closed through `rup terminal open` and `rup terminal close`, and the App was not minimised.
+
+| Reading | WebContent RSS | vmmap footprint |
+|---|---|---|
+| Start | 218 MB | 224.6 MB |
+| Peak | 370 MB (+152) | 356.5 MB (+132) (vmmap peak 402.4 MB) |
+| 5 s after the replay | 370 MB (+152) | 356.5 MB (+132) |
+| 60 s after | 365 MB (+147) | 356.0 MB (+131) |
+| 30 s after the Terminal closed (App not minimised) | 368 MB (+150) | 323.9 MB (+99) |
+
+Both U5984g memory rows still fail: +152 MB against +20 MB, and 150 MB (RSS) or 99 MB (footprint) above the start after close against 10 MB. The stream-time suppression moved nothing: the growth matches the `d4cdc4a0db` run (+143 MB). #9496 stays open.
 
 Before (build `0887e7f1a7`, #9441): WebView CPU 0.78 s; memory +168 MB at once, +259 MB after 60 s; no picture drew; reopen 0 drawn.
 
