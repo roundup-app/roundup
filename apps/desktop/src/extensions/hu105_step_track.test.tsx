@@ -27,3 +27,21 @@ it("hu105_a_state_action_opens_the_agent_view", async () => {
   expect(connected.rail.selected()).toBe("a1");
   expect(app.calls.some(call => call.method === "panel.click")).toBe(false);
 });
+
+it("hu88_the_renderer_draws_the_chip_text", async () => {
+
+  const chip = { kind: "chip", text: "landed", tone: "neutral" } as const;
+
+  const chipped: CurrentPanel = { dir: "/hum", render: "r1", panel: { root: "root", elements: {
+    root: { kind: "stack", children: ["row"] },
+    row: { kind: "row", title: "#270 Fix the docs", chip: "row-270-chip", children: [] },
+    "row-270-chip": chip,
+  } } };
+
+
+  await mountCentre([extension], { select: extension.id, prepare: app => { app.handlers["panel.read"] = () => chipped; } });
+
+
+  await screen.findByText("#270 Fix the docs");
+  expect(document.querySelector(".panel-chip")?.textContent).toBe(chip.text);
+});

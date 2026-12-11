@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Panel } from "../../../contracts/generated/extension/Panel";
-import { createRuns, type Host, type Saved } from "../src/run.ts";
+import { createRuns, type Host } from "../src/run.ts";
+import type { Saved } from "../src/saved.ts";
 import { Kind } from "../src/schema.ts";
 import { rowsOf } from "./panel.ts";
 
