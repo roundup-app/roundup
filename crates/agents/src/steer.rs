@@ -33,9 +33,7 @@ impl Shared {
                     Err(_) => log::warn!("agents: startup Context for {id} timed out"),
                 }
             }
-            eprintln!("DBG waiting");
             shared.wait_for_channel(&id, &attempt).await;
-            eprintln!("DBG waited");
             // U7946c: this task is the spawn's only write of its first prompt, so it lands once,
             // however late `SessionStart` arrives.
             let delivery = crate::rail::agent_id(&id)
