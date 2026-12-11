@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import type { Panel } from "../../../contracts/generated/extension/Panel";
 import { createRuns, type Host, type Library } from "../src/run.ts";
 import { Kind } from "../src/schema.ts";
 
@@ -25,9 +26,10 @@ const loop = Kind.parse({
 
 const library: Library = { kinds: { loop }, roles: { review: "REVIEW", fix: "FIX" } };
 
-const setup = (over: { land?: string; requiresPr?: boolean; patches?: string[] } = {}) => {
+const setup = (over: { land?: string; requiresPr?: boolean; patches?: string[]; push?: "fails" | "ok" } = {}) => {
 	const calls: string[] = [];
 	const asks: { text: string; choices: readonly string[] }[] = [];
+	const panels: Panel[] = [];
 	const patches = [...(over.patches ?? ["p"])];
 
 	const host: Host = {
@@ -54,12 +56,18 @@ const setup = (over: { land?: string; requiresPr?: boolean; patches?: string[] }
 		},
 		base: async () => "main",
 		requiresPr: async () => over.requiresPr ?? false,
+		pushBase: over.push === undefined ? undefined : async (base) => {
+			calls.push(`push-base ${base}`);
+
+			if (over.push === "fails") throw new Error("no remote");
+		},
+		show: async (panel) => void panels.push(panel),
 		push: async (branch) => void calls.push(`push ${branch}`),
 		linkPr: async (id, number) => void calls.push(`link ${id} #${number}`),
 		patchId: async () => patches.length > 1 ? patches.shift() : patches[0],
 	};
 
-	return { runs: createRuns(host, library), calls, asks };
+	return { runs: createRuns(host, library), calls, asks, panels };
 };
 
 const approvedReview = async (t: ReturnType<typeof setup>) => {
@@ -115,5 +123,35 @@ describe("HU66", () => {
 
 		expect(changed.calls).toEqual([]);
 		expect(changed.asks).toHaveLength(2);
+	});
+
+	it("hu66_a_landing_is_pushed_to_the_remote_base", async () => {
+		const t = setup({ push: "ok" });
+
+		await approvedReview(t);
+
+		expect(t.calls).toEqual(["land agent-1", "push-base main", "complete 1"]);
+	});
+
+	it("hu66_an_unpushed_landing_says_so_and_asks", async () => {
+		const t = setup({ push: "fails" });
+
+		await approvedReview(t);
+
+		const chips = (panel: Panel | undefined) => Object.values(panel?.elements ?? {}).flatMap((element) => (element.kind === "chip" ? [element.text] : []));
+
+		expect(t.calls).toEqual(["land agent-1", "push-base main"]);
+		expect(t.asks.at(-1)?.choices).toEqual(["Push again", "Stop"]);
+		expect(chips(t.panels.at(-1))).toEqual(["landed locally, not pushed"]);
+	});
+
+	it("hu90_the_head_counts_only_pushed_landings", async () => {
+		const t = setup({ push: "fails" });
+
+		await approvedReview(t);
+
+		const heads = Object.values(t.panels.at(-1)?.elements ?? {}).flatMap((element) => (element.kind === "heading" ? [element.text] : []));
+
+		expect(heads).toContain("hum · 0 of 1 landed");
 	});
 });

@@ -7,7 +7,7 @@ import { type CapEntry, runCapAsk, runCapReached, runsSinceAnswer } from "./run-
 import { partsOf } from "./split.ts";
 import { panelOf, type Wait } from "./panel.ts";
 import { EVENT_MEANINGS } from "./events.ts";
-import { brief, rowOf } from "./rows.ts";
+import { brief, rowOf, UNPUSHED } from "./rows.ts";
 import { type Change, type Moment, placeChange } from "./decide/risk.ts";
 import { HumConfig as Config, type Kind, type Level } from "./schema.ts";
 import type { Proof, ReproFiles, Run, Saved } from "./saved.ts";
@@ -76,6 +76,10 @@ export type Host = {
 	readonly base?: () => Promise<string>;
 	/** HU66: `github.branchRules`: the base needs a pull request. */
 	readonly requiresPr?: (base: string) => Promise<boolean>;
+	/** HU66: pushes the base to its remote after a landing; it throws when the push fails or the Project has no remote. */
+	readonly pushBase?: (base: string) => Promise<void>;
+	/** HU104: the files the step Worktree on `branch` still holds uncommitted, once the Todo is complete. */
+	readonly unlanded?: (branch: string) => Promise<readonly string[]>;
 	/** HU66: pushes the Worktree's branch to the remote. */
 	readonly push?: (branch: string) => Promise<void>;
 	/** HU66: `todo.update {pr}`. */
@@ -296,6 +300,21 @@ export const createRuns = (host: Host, library: Library) => {
 		return advance(id, run, nextStep(run.kind, run.state, "error", reads(run)));
 	};
 
+	/** HU66: a landing is done once the base is on the remote; until then the row says so and asks. */
+	const pushed = async (id: number, run: Run, state: string, base: string): Promise<void> => {
+		try {
+			await host.pushBase?.(base);
+		} catch {
+			run.unpushed = true;
+
+			return park(id, run, "stuck", `The change landed on ${base} here, and ${base} is not on the remote. Push again, or stop?`, ["Push again", "Stop"], undefined, UNPUSHED);
+		}
+
+		run.unpushed = undefined;
+
+		return advance(id, run, nextStep(run.kind, state, "merged", reads(run)));
+	};
+
 	/** HU66: the change lands through roundup's Landing, or through a pull request where the base requires one. */
 	const merge = async (id: number, run: Run, state: string): Promise<void> => {
 		run.state = state;
@@ -333,7 +352,7 @@ export const createRuns = (host: Host, library: Library) => {
 
 		const landing = await host.land(run.last);
 
-		if ("merged" in landing) return advance(id, run, nextStep(run.kind, state, "merged", reads(run)));
+		if ("merged" in landing) return pushed(id, run, state, base);
 
 		const [code = "", ...detail] = landing.refused.split(": ");
 		const said = detail.join(": ");
@@ -558,6 +577,9 @@ export const createRuns = (host: Host, library: Library) => {
 		if (node?.type !== "final") unmoved.set(id, run);
 
 		if (node?.type === "final" && run.talks) {
+			const left = (await host.unlanded?.(run.branch ?? branchOf(id))) ?? [];
+
+			run.unlanded = left.length === 0 ? undefined : left;
 			landed.add(id);
 			through.set(id, run);
 			await host.complete(id);
@@ -875,15 +897,17 @@ export const createRuns = (host: Host, library: Library) => {
 			if (run.held !== undefined) {
 				const held = run.held;
 				const picked = answer.choice ?? answer.text ?? "";
-				const again = held === "stuck" ? "Run again" : "Continue";
+				const again = run.unpushed === true ? "Push again" : held === "stuck" ? "Run again" : "Continue";
 
 				if (picked === "Stop") return stop(id);
 
-				if (picked !== again) return ask(id, run, held === "stuck" ? "Run again, or stop?" : runCapAsk((await host.settings()).runCap).question, held === "stuck" ? ["Run again", "Stop"] : [...runCapAsk(0).choices]);
+				if (picked !== again) return ask(id, run, run.unpushed === true ? "Push again, or stop?" : held === "stuck" ? "Run again, or stop?" : runCapAsk((await host.settings()).runCap).question, run.unpushed === true ? ["Push again", "Stop"] : held === "stuck" ? ["Run again", "Stop"] : [...runCapAsk(0).choices]);
 
 				run.held = undefined;
 
 				parked.delete(id);
+
+				if (run.unpushed === true && host.base !== undefined) return pushed(id, run, run.state, await host.base());
 
 				if (held === "stuck") {
 					chosen.set(id, run.kind);

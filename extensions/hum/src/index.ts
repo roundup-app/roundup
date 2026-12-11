@@ -91,6 +91,12 @@ const worktreeOf = (project: string, branch: string): string => {
 
 const git = (args: readonly string[], cwd: string): string => execFileSync("git", [...args], { cwd, encoding: "utf8" }).trim();
 
+export const unlandedFiles = (cwd: string): string[] =>
+	execFileSync("git", ["status", "--porcelain", "-z"], { cwd, encoding: "utf8" })
+		.split("\0")
+		.filter((entry) => entry !== "")
+		.map((entry) => entry.slice(3));
+
 const baseBranch = (project: string): string => git(["rev-parse", "--abbrev-ref", "HEAD"], project);
 
 const named = (cwd: string): boolean => {
@@ -254,6 +260,12 @@ export const hostOf = (on: On, $: Dollar, mirror?: Mirror): Host => {
 	},
 	base: async () => baseBranch(await project()),
 	requiresPr: async (base) => (await $.github.branchRules({ branch: base })).requiresPr,
+	pushBase: async (base) => {
+		git(["push", "origin", base], await project());
+	},
+	unlanded: async (branch) => {
+		return unlandedFiles(worktreeOf(await project(), branch));
+	},
 	push: async (branch) => {
 		git(["push", "--force-with-lease", "origin", `${branch}:refs/heads/${branch}`], worktreeOf(await project(), branch));
 	},
