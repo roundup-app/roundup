@@ -134,7 +134,7 @@ export const visualBlocks = (kinds: ReadonlyMap<string, VisualKind>, readonly: (
                 if (!locked && block.kind.textWhenFocused)
                   // listener-owner: the host belongs to this widget, which the Pad drops with it.
                   host.addEventListener("click", (event) => {
-                    if (event.target instanceof Element && event.target.closest(".visual-full-control")) return;
+                    if (event.target instanceof Element && event.target.closest(".visual-full-control button")) return;
                     armed = true;
                     const target = blocksOf(view.state.doc, kinds)[index];
 
