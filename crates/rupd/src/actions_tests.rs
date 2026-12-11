@@ -470,3 +470,65 @@ async fn a5765c_open_refusal_and_invalid_params_create_nothing() {
     assert_eq!(reply["error"]["message"], cause);
     assert!(!target.path().join(".roundup").exists());
 }
+
+#[tokio::test]
+async fn x9527a_a_cross_project_todo_call_records_a_wrote_touch() {
+    let fixture = daemon().await;
+    let target = tempfile::tempdir().unwrap();
+    let mut app = fixture.user().await;
+    app.call("action.serve", Value::Null).await;
+    let mut caller = fixture.user().await;
+    let door = caller
+        .call("rail.createWorkstream", json!({"name":"builder"}))
+        .await;
+    let id = door["result"]["id"].as_str().unwrap().to_owned();
+    caller
+        .call(
+            "daemon.identify",
+            json!({"actor":{"kind":"agent","id":id,"parent":null}}),
+        )
+        .await;
+    let todo = json!({
+        "id":3,"title":"t","body":"","done":false,"blockers":[],"blocked":false,
+        "created_at":1,"updated_at":1,"creator":{"kind":"user","id":"you","parent":null},
+        "home":null,"owner":null
+    });
+    for (method, extra) in [
+        ("project.todoUpdate", json!({"title":"t"})),
+        ("project.todoAssign", json!({"owner":null})),
+    ] {
+        let before = touches_of(&fixture, &id).await;
+        let mut params = json!({"path":target.path(),"id":3});
+        params
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        caller
+            .send(json!({"jsonrpc":"2.0","id":2,"method":method,"params":params}))
+            .await;
+        let request = app.project().await;
+        assert_eq!(request["method"], method);
+        app.send(json!({"jsonrpc":"2.0","id":request["id"],"result":todo}))
+            .await;
+        assert_eq!(caller.next().await.unwrap()["result"]["id"], 3, "{method}");
+        let after = touches_of(&fixture, &id).await;
+        let item = format!("project:{}", target.path().display());
+        let wrote = |touches: &[Value]| {
+            touches
+                .iter()
+                .filter(|t| t["verb"] == "wrote" && t["item"] == item)
+                .count()
+        };
+        assert_eq!(after.len(), before.len() + 1, "{method}: {after:?}");
+        assert_eq!(wrote(&after), wrote(&before) + 1, "{method}: {after:?}");
+    }
+}
+
+async fn touches_of(fixture: &Fixture, id: &str) -> Vec<Value> {
+    let reply = fixture
+        .user()
+        .await
+        .call("provenance.touched", json!({"actor_id":id}))
+        .await;
+    reply["result"].as_array().unwrap().clone()
+}
