@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use contracts::Kind;
 
-use crate::common::{Fixture, PATIENCE, star, status_of, until_file};
+use crate::common::{Fixture, star, status_of, until_file, until_holds};
 use crate::steer::{past_the_bound, read, signal, steer, typed, until_typed};
 
 /// What a first prompt types: a bracketed paste, submitted.
@@ -55,9 +55,7 @@ async fn u9571b_agent_prompt_reaches_a_child_that_was_silent() {
     f.until(|tree| status_of(tree, &id).kind == Kind::Idle)
         .await;
     star(f.dir.path());
-    while !typed(&f).exists() {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    until_holds("the child records its input", || typed(&f).exists()).await;
     let f = std::sync::Arc::new(f);
     let call = steer(&f, &id, "again");
     until_typed(&f, paste("again").len()).await;
@@ -94,13 +92,10 @@ async fn u9571c_spawns_made_together_each_get_their_own_prompt() {
             })
             .collect()
     };
-    tokio::time::timeout(PATIENCE, async {
-        while typed_files().iter().filter(|t| t.ends_with('\r')).count() < 4 {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+    until_holds("each child gets its prompt", || {
+        typed_files().iter().filter(|t| t.ends_with('\r')).count() >= 4
     })
-    .await
-    .unwrap_or_else(|_| panic!("each child gets its prompt: {:?}", typed_files()));
+    .await;
     let mut got = typed_files();
     got.sort();
     let mut want: Vec<_> = (0..4).map(|n| paste(&format!("prompt {n}"))).collect();
