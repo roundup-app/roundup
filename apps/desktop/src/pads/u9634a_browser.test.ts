@@ -2,7 +2,6 @@ import { expect, it } from "vitest";
 import { browser, read, wait } from "../ui/tabsBrowser";
 import { opened, openPad, source } from "./u5561aBrowser";
 
-
 const chart = JSON.stringify({
   summary: "One state.",
   writtenBy: "pad-checker",
@@ -16,16 +15,44 @@ const text = `${source}\n\n\`\`\`statechart\n${chart}\n\`\`\`\n`;
 
 const blocks = ["details[data-pad-agents]", ".visual-statechart"];
 
-it("u9634a_a_selected_closed_fold_and_statechart_show_the_ring", { retry: 0, timeout: 90_000 }, async () => {
-  await opened("/harness.html?seed=tree-40");
-  await wait("!!window.__fake && !!document.querySelector('#shelf-tab-pads')");
-  await read(`window.__fake.app.rpc('pad.write', ${JSON.stringify({ name: "pad-3", text })})`);
+it(
+  "u9634a_a_selected_closed_fold_and_statechart_show_the_ring",
+  { retry: 0, timeout: 90_000 },
+  async () => {
+    await opened("/harness.html?seed=tree-40");
+    await wait(
+      "!!window.__fake && !!document.querySelector('#shelf-tab-pads')",
+    );
+    await read(
+      `window.__fake.app.rpc('pad.write', ${JSON.stringify({ name: "pad-3", text })})`,
+    );
 
-  if (await read("document.querySelector('#shelf-tab-pads').getAttribute('aria-expanded') !== 'true'")) await browser("click", "#shelf-tab-pads");
-  await wait("!!document.querySelector('.pad-name')");
-  await openPad("!!document.querySelector('details[data-pad-agents] summary') && !!document.querySelector('.visual-statechart')");
+    if (
+      await read(
+        "document.querySelector('#shelf-tab-pads').getAttribute('aria-expanded') !== 'true'",
+      )
+    )
+      await browser("click", "#shelf-tab-pads");
+    await wait("!!document.querySelector('.pad-name')");
+    await openPad(
+      "!!document.querySelector('details[data-pad-agents] summary') && !!document.querySelector('.visual-statechart')",
+    );
 
-  const reports = await read<{ selector: string; found: boolean; ring: boolean; contained: boolean; closed: boolean; same: boolean }[]>(`(() => {
+    const reports = [];
+
+    for (const width of [1512, 388]) {
+      await browser("set", "viewport", String(width), "950");
+      reports.push(
+        ...(await read<
+          {
+            selector: string;
+            found: boolean;
+            ring: boolean;
+            contained: boolean;
+            closed: boolean;
+            same: boolean;
+          }[]
+        >(`(() => {
     const root = document.querySelector('.ProseMirror');
     const box = el => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; };
     return ${JSON.stringify(blocks)}.map(selector => {
@@ -52,17 +79,22 @@ it("u9634a_a_selected_closed_fold_and_statechart_show_the_ring", { retry: 0, tim
       el.classList.remove('ProseMirror-selectednode');
       return { selector, found: true, ring, contained, closed, same };
     });
-  })()`);
+  })()`)),
+      );
+    }
 
-  const failures = reports.flatMap(report => [
-    ...(report.found ? [] : ["missing"]),
-    ...(report.ring ? [] : ["no ring"]),
-    ...(report.contained ? [] : ["ring clipped"]),
-    ...(report.closed ? [] : ["fold opened"]),
-    ...(report.same ? [] : ["box moved"]),
-  ].map(failure => `${report.selector}: ${failure}`));
+    const failures = reports.flatMap((report) =>
+      [
+        ...(report.found ? [] : ["missing"]),
+        ...(report.ring ? [] : ["no ring"]),
+        ...(report.contained ? [] : ["ring clipped"]),
+        ...(report.closed ? [] : ["fold opened"]),
+        ...(report.same ? [] : ["box moved"]),
+      ].map((failure) => `${report.selector}: ${failure}`),
+    );
 
-  // U9634a explicitly commissions this one painting guard (#9634).
-  // oxlint-disable-next-line anti-slop/no-new-web-assertions
-  expect(failures).toEqual([]);
-});
+    // U9634a explicitly commissions this one painting guard (#9634).
+    // oxlint-disable-next-line anti-slop/no-new-web-assertions
+    expect(failures).toEqual([]);
+  },
+);
