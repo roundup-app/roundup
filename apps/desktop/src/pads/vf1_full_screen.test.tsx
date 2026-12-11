@@ -1,0 +1,126 @@
+import { cleanup, fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { createElement } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createActor, createMachine } from "xstate";
+import { AGENT, openPad, openShelf, padOf } from "./padsFixture";
+import { copy } from "./copy";
+import type { CanvasApi } from "./drawingBlock";
+import type { MermaidApi } from "./mermaidBlock";
+import type { StatechartApi } from "./statechartBlock";
+import { bundledRenderers, useRenderers } from "./visualKinds";
+
+window.matchMedia ??= (query) => ({ matches: false, media: query, onchange: null, addListener: () => undefined, removeListener: () => undefined, addEventListener: () => undefined, removeEventListener: () => undefined, dispatchEvent: () => false });
+
+const panner = { setViewport: vi.fn(async (_view: { x: number; y: number; zoom: number }, _options?: { duration: number }) => true), getViewport: vi.fn(() => ({ x: 7, y: 7, zoom: 2 })), scaleBy: vi.fn(async () => true), update: vi.fn(), destroy: vi.fn() };
+
+const bounds = vi.fn((box: { x: number; y: number }, width?: number) => ({ x: box.x, y: box.y, zoom: (width ?? 1) / 100 }));
+
+const statechart: StatechartApi = {
+  createMachine: (config) => {
+    // SAFETY: the config is a plain states map with string targets, which `createMachine` accepts.
+    const machine = createMachine(config as never);
+
+    return () => createActor(machine);
+  },
+  layout: async (boxes) => ({ width: 100, height: 100, boxes: Object.fromEntries(boxes.map(([id], at) => [id, { x: at * 10, y: 0 }])), routes: {}, labels: {} }),
+  // SAFETY: the block calls `update`, `setViewport`, `getViewport`, `scaleBy` and `destroy`.
+  XYPanZoom: (() => panner) as never,
+  // SAFETY: the block reads only x, y and zoom from the viewport.
+  getViewportForBounds: bounds as never,
+  // SAFETY: "free" is a member of the panner's scroll modes.
+  panOnScrollMode: "free" as never,
+};
+
+const mermaid: MermaidApi = { initialize: () => undefined, parse: async () => undefined, render: async () => ({ svg: "<svg><text>drawn</text></svg>" }) };
+
+const canvas: CanvasApi = {
+  convertToExcalidrawElements: (skeleton) => skeleton.map((element, index) => ({ id: String(element.id ?? `e${index}`), version: 1 })),
+  exportToSvg: async () => "",
+  fromMermaid: async () => [],
+  restoreElements: (stored) => stored.map((element) => ({ id: String(element.id), version: element.version ?? 1 })),
+  Excalidraw: () => createElement("div", { "data-testid": "canvas" }, "scene"),
+};
+
+const chart = JSON.stringify({ summary: "s", writtenBy: "a", rules: [], states: [{ id: "a", label: "Saved", values: {}, breaks: [] }], start: "a", steps: [], stopped: "" });
+
+const kinds = [
+  { language: "mermaid", text: "graph TD\nA-->B", ready: ".visual-mermaid svg" },
+  { language: "excalidraw", text: '{"type":"excalidraw","version":2,"elements":[{"type":"rectangle","id":"a","x":0,"y":0,"width":16,"height":8}]}', ready: "[data-testid=canvas]" },
+  { language: "statechart", text: chart, ready: ".statechart-state" },
+];
+
+beforeEach(() => {
+  useRenderers({ ...bundledRenderers, mermaid: async () => mermaid, canvas: async () => canvas, statechart: async () => statechart });
+});
+
+afterEach(() => {
+  cleanup();
+  useRenderers(bundledRenderers);
+  vi.clearAllMocks();
+});
+
+const must = <Item,>(item: Item | null | undefined): Item => {
+  if (item === null || item === undefined) throw new Error("expected the element to exist");
+
+  return item;
+};
+
+const open = async (kind: (typeof kinds)[number]) => {
+  const { app } = await openShelf([padOf("note", AGENT, `intro\n\n\`\`\`${kind.language}\n${kind.text}\n\`\`\`\n`)]);
+
+  await openPad("note");
+  await waitFor(() => expect(document.querySelector(kind.ready)).not.toBeNull());
+
+  return { app, control: screen.getByRole("button", { name: copy.fullScreen }), layer: () => document.querySelector(".visual-full") };
+};
+
+describe.each(kinds)("vf1 full screen: $language", (kind) => {
+  it("vf1_the_control_opens_each_kind_in_a_full_window_layer", async () => {
+    const { control, layer } = await open(kind);
+
+    expect(control.getAttribute("aria-pressed")).toBe("false");
+    expect(layer()).toBeNull();
+    fireEvent.click(control);
+    await waitFor(() => expect(layer()?.querySelector(kind.ready)).not.toBeNull());
+    expect(control.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("vf1_esc_the_button_and_an_outside_click_close_it_and_return_focus_to_the_control", async () => {
+    const { control, layer } = await open(kind);
+
+    for (const close of [() => fireEvent.keyDown(must(layer()), { key: "Escape" }), () => fireEvent.click(must(must(layer()).querySelector("button"))), () => { const backdrop = must(document.querySelector(".app-dialog-backdrop"));
+
+ for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) fireEvent(backdrop, new MouseEvent(type, { bubbles: true, button: 0 })); }]) {
+      fireEvent.click(control);
+      await waitFor(() => expect(layer()?.querySelector(kind.ready)).not.toBeNull());
+      close();
+      await waitFor(() => expect(document.querySelector(".visual-block")?.contains(document.querySelector(kind.ready))).toBe(true));
+      await waitFor(() => expect(document.activeElement).toBe(control));
+      expect(control.getAttribute("aria-pressed")).toBe("false");
+    }
+  });
+
+  it("vf1_opening_and_leaving_write_no_text", async () => {
+    const { app, control, layer } = await open(kind);
+
+    fireEvent.click(control);
+    await waitFor(() => expect(layer()).not.toBeNull());
+    fireEvent.click(must(must(layer()).querySelector("button")));
+    await waitFor(() => expect(layer()).toBeNull());
+    expect(app.calls.filter((call) => call.method === "pad.write")).toHaveLength(0);
+  });
+});
+
+describe("vf1 the statechart camera", () => {
+  it("vf1_the_statechart_refits_to_the_layer_and_back_to_its_own_camera", async () => {
+    const { control, layer } = await open(must(kinds[2]));
+
+    panner.setViewport.mockClear();
+    fireEvent.click(control);
+    await waitFor(() => expect(layer()?.querySelector(".statechart-state")).not.toBeNull());
+    await waitFor(() => expect(panner.setViewport).toHaveBeenCalledTimes(1));
+    fireEvent.keyDown(must(layer()), { key: "Escape" });
+    await waitFor(() => expect(panner.setViewport).toHaveBeenCalledTimes(2));
+    expect(panner.setViewport.mock.lastCall?.[0]).toEqual({ x: 7, y: 7, zoom: 2 });
+  });
+});
