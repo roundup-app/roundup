@@ -52,9 +52,13 @@ export const bareDomainUrl = (token: string): string | null => {
 const urlAt = (token: string, objectLinks: boolean): string | null =>
   (/^https?:\/\/\S/i.test(token) || (objectLinks && /^roundup:\/\/\S/i.test(token))) ? token.replace(TRAILING, "") : null;
 
+const WRAPPED = /^https?:\/\/(?=roundup:\/\/\S)/i;
+
+const ESCAPED_SPACES = /(?:\\ )+$/;
+
 const pathAt = (token: string): Printed | null => {
   const parts = PATH.exec(token);
-  const path = parts?.[1];
+  const path = parts?.[1]?.replace(/\\ /g, " ");
 
   if (!path || path === "/") return null;
 
@@ -62,17 +66,37 @@ const pathAt = (token: string): Printed | null => {
 
   if (!path.includes("/", path.startsWith("/") ? 1 : 0) && !EXTENSION.test(path) && !bareDomainUrl(path)) return null;
 
-  return { kind: "path", path, line: parts[2] ? Number(parts[2]) : null };
+  return { kind: "path", path, line: parts?.[2] ? Number(parts[2]) : null };
 };
 
 /** U365: every web link and path in `text`, by character range; a token that is neither is no link. */
 export const findTargets = (text: string, objectLinks = false): Found[] => {
   const found: Found[] = [];
 
-  for (const match of text.matchAll(/\S+/g)) {
-    const lead = LEADING.exec(match[0])?.[0].length ?? 0;
-    const token = match[0].slice(lead);
+  const tokens = /(?:\\ |\S)+/g;
+
+  for (let match = tokens.exec(text); match; match = tokens.exec(text)) {
+    let whole = match[0].replace(ESCAPED_SPACES, "");
+    const lead = LEADING.exec(whole)?.[0].length ?? 0;
+
+    if (whole.includes("\\ ") && whole[lead] !== "/") whole = /^\S+/.exec(whole)![0];
+
+    tokens.lastIndex = match.index + whole.length;
+
+    const token = whole.slice(lead);
     const start = match.index + lead;
+    const wrapped = WRAPPED.exec(token)?.[0].length ?? 0;
+
+    if (wrapped > 0) {
+      if (!objectLinks) continue;
+
+      const url = urlAt(token.slice(wrapped), true)!;
+
+      found.push({ start, end: start + wrapped + url.length, printed: { kind: "url", url } });
+
+      continue;
+    }
+
     const url = urlAt(token, objectLinks);
 
     if (url !== null) {
