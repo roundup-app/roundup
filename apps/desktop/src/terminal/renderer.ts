@@ -1,11 +1,11 @@
 import type { ITerminalAddon, Terminal } from "@xterm/xterm";
 import type { WebglAddon } from "@xterm/addon-webgl";
 
-export type RendererAddon = ITerminalAddon & Pick<WebglAddon, "onContextLoss"> & Partial<Pick<WebglAddon, "clearTextureAtlas" | "onAddTextureAtlasCanvas" | "textureAtlas">>;
+export type RendererAddon = ITerminalAddon & Pick<WebglAddon, "onContextLoss"> & Partial<Pick<WebglAddon, "clearTextureAtlas" | "onAddTextureAtlasCanvas">>;
 
-/** Disposes the WebGL renderer and sizes its canvases to 0×0: WebKit keeps a canvas's backing store for as long as anything references the element, and a disposed addon's atlas page is still referenced. */
+/** Disposes the WebGL renderer and sizes its own canvases to 0×0: WebKit keeps a canvas's backing store while anything references the element. The atlas page is shared by every Terminal with the same font and colours, so xterm frees it when the last owner leaves. */
 export const releaseWebgl = (terminal: Pick<Terminal, "element">, addon: RendererAddon): void => {
-  const canvases = [...(terminal.element?.querySelectorAll("canvas") ?? []), ...(addon.textureAtlas ? [addon.textureAtlas] : [])];
+  const canvases = [...(terminal.element?.querySelectorAll("canvas") ?? [])];
 
   addon.dispose();
 
@@ -17,13 +17,15 @@ export const atlasTrimmer = (terminal: Pick<Terminal, "element">, current: () =>
   let timer: ReturnType<typeof setTimeout> | undefined;
   let grown = false;
   let watched: RendererAddon | undefined;
+  let subscription: { dispose(): void } | undefined;
 
   const wrote = () => {
     const drawing = current();
 
     if (drawing.kind === "webgl" && drawing.addon !== watched) {
+      subscription?.dispose();
       watched = drawing.addon;
-      drawing.addon.onAddTextureAtlasCanvas?.(() => { grown = true; });
+      subscription = drawing.addon.onAddTextureAtlasCanvas?.(() => { grown = true; });
     }
 
     clearTimeout(timer);
@@ -40,6 +42,7 @@ export const atlasTrimmer = (terminal: Pick<Terminal, "element">, current: () =>
     const drawing = current();
 
     clearTimeout(timer);
+    subscription?.dispose();
 
     if (drawing.kind === "webgl") releaseWebgl(terminal, drawing.addon);
   };

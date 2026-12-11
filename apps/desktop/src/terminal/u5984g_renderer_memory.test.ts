@@ -19,17 +19,18 @@ const addon = () => {
   return { fake, clearTextureAtlas, grow: () => grew(document.createElement("canvas")) };
 };
 
-it("u5984g_a_released_renderer_holds_no_canvas_pixels", () => {
+it("u5984g_a_released_renderer_zeroes_its_own_canvases_and_leaves_the_shared_atlas_page", () => {
   const element = document.createElement("div");
   const screen = element.appendChild(document.createElement("canvas"));
   const page = document.createElement("canvas");
   screen.width = 800; screen.height = 600; page.width = 2048; page.height = 2048;
   const { fake } = addon();
 
-  releaseWebgl({ element }, { ...fake, textureAtlas: page });
+  releaseWebgl({ element }, fake);
 
   expect(fake.dispose).toHaveBeenCalledOnce();
-  expect([screen.width, screen.height, page.width, page.height]).toEqual([0, 0, 0, 0]);
+  expect([screen.width, screen.height]).toEqual([0, 0]);
+  expect([page.width, page.height]).toEqual([2048, 2048]);
 });
 
 it("u5984g_a_replay_that_grew_the_atlas_clears_it_once_writes_stop", () => {
