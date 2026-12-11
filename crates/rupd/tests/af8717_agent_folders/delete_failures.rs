@@ -7,6 +7,7 @@ use serde_json::json;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+#[allow(clippy::disallowed_methods)] // a test reads its own harness path
 /// A `bin/git` that fails `worktree remove`, first deleting the folder when `delete` is set.
 fn failing_remove(project: &Path, delete: bool) {
     repository(project);
