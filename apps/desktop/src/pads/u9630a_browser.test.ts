@@ -22,7 +22,7 @@ it("u9630a_a_selected_block_paints_no_fill_and_does_not_move", { retry: 0, timeo
       const el = document.querySelector('.ProseMirror ' + selector);
       if (!el) return { selector, found: false };
       const next = el.nextElementSibling;
-      const ink = e => { const s = getComputedStyle(e); return s.color + '|' + s.borderTopColor; };
+      const ink = e => { const s = getComputedStyle(e); return s.color + '|' + s.borderTopColor + '|' + getComputedStyle(e, '::after').backgroundColor; };
       const plain = ink(el);
       const before = { paint: paint(el), box: box(el) };
       const nextBefore = box(next);

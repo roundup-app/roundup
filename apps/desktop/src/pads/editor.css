@@ -49,9 +49,6 @@
   .ProseMirror [draggable][contenteditable="false"] {
     user-select: text;
   }
-  .milkdown .ProseMirror-selectednode {
-    color: var(--accent);
-  }
   .milkdown .ProseMirror-hideselection {
     caret-color: var(--transparent);
   }

@@ -61,12 +61,15 @@
 
 .reading hr {
   border: 0;
-  color: var(--hairline);
-  border-block-start: var(--hairline-width) solid currentColor;
+  position: relative;
+  block-size: var(--hairline-width);
 }
 
-.reading hr.ProseMirror-selectednode {
-  color: var(--accent);
+.reading hr::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--divider-line, var(--hairline));
 }
 
 .reading code {

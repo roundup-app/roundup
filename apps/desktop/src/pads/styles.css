@@ -505,6 +505,15 @@ li[aria-selected="true"] svg {
   background: var(--hairline);
 }
 
+/* U9630a: a selected block turns to accent ink; unlayered so no sheet's own colour outranks it. */
+.pad-rich-editor [class].ProseMirror-selectednode {
+  color: var(--accent);
+}
+
+/* U9630a: a selected divider's line, drawn by ::after, turns to accent ink; no border or box moves. */
+.pad-rich-editor hr.ProseMirror-selectednode {
+  --divider-line: var(--accent);
+}
 
 /* Crepe's reset overrides native text selection with its object-selection wash. */
 .pad-rich-editor .ProseMirror::selection,
