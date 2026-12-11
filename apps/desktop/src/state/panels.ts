@@ -74,12 +74,14 @@ export const createPanels = (app: Pick<AppSeam, "rpc">, events: Pick<Events, "su
     current: (dir: string): CurrentPanel | undefined => panels()[dir],
     read,
     chosen,
-    /** EP20: the newest press of an ask button; the Ask bar opens on it. Each press is a new value. */
+    /** EP20: the newest press of an ask button; the Ask bar opens on it. Each press is a new value, and it applies once: `spendAsk` clears it. */
     asking,
     askOn: (mode: string, item: string) => { setAsking({ mode, item }); },
-    /** PK3: the newest pick; the Ask bar opens holding its text. Each pick is a new value. */
+    spendAsk: () => { setAsking(null); },
+    /** PK3: the newest pick; the Ask bar opens holding its text. Each pick is a new value, and it applies once: `spendFill` clears it. */
     filling,
     fillAsk: (text: string) => { setFilling({ text }); },
+    spendFill: () => { setFilling(null); },
     choose: (dir: string, id: string) => { setPicked(all => ({ ...all, [dir]: id })); },
     /** ↑ and ↓: App state only; nothing is sent to the Extension. */
     move: (dir: string, step: 1 | -1) => {
