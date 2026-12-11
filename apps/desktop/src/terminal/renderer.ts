@@ -1,7 +1,54 @@
 import type { ITerminalAddon, Terminal } from "@xterm/xterm";
 import type { WebglAddon } from "@xterm/addon-webgl";
 
-export type RendererAddon = ITerminalAddon & Pick<WebglAddon, "onContextLoss">;
+export type RendererAddon = ITerminalAddon & Pick<WebglAddon, "onContextLoss"> & Partial<Pick<WebglAddon, "clearTextureAtlas" | "onAddTextureAtlasCanvas">>;
+
+/** Disposes the WebGL renderer and sizes its own canvases to 0×0: WebKit keeps a canvas's backing store while anything references the element. The atlas page is shared by every Terminal with the same font and colours, so xterm frees it when the last owner leaves. */
+export const releaseWebgl = (terminal: Pick<Terminal, "element">, addon: RendererAddon): void => {
+  const canvases = [...(terminal.element?.querySelectorAll("canvas") ?? [])];
+
+  addon.dispose();
+
+  for (const canvas of canvases) { canvas.width = 0; canvas.height = 0; }
+};
+
+/** Clears the texture atlas once writes stop for `idleMs`, when it grew meanwhile: a replay fills it with glyphs of lines long scrolled out, and a cleared atlas refills with the viewport's alone. */
+export const atlasTrimmer = (terminal: Pick<Terminal, "element">, current: () => Renderer, idleMs: number) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let grown = false;
+  let watched: RendererAddon | undefined;
+  let subscription: { dispose(): void } | undefined;
+
+  const wrote = () => {
+    const drawing = current();
+
+    if (drawing.kind === "webgl" && drawing.addon !== watched) {
+      subscription?.dispose();
+      watched = drawing.addon;
+      subscription = drawing.addon.onAddTextureAtlasCanvas?.(() => { grown = true; });
+    }
+
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const idle = current();
+
+      if (grown && idle.kind === "webgl") idle.addon.clearTextureAtlas?.();
+
+      grown = false;
+    }, idleMs);
+  };
+
+  const dispose = () => {
+    const drawing = current();
+
+    clearTimeout(timer);
+    subscription?.dispose();
+
+    if (drawing.kind === "webgl") releaseWebgl(terminal, drawing.addon);
+  };
+
+  return { wrote, dispose };
+};
 
 /** Which renderer draws one Terminal. `arabic` is the DOM renderer for good: WebGL clips long shaped Arabic runs. */
 export type Renderer = { kind: "dom" } | { kind: "webgl"; addon: RendererAddon } | { kind: "arabic" };
