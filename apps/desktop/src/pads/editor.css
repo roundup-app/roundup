@@ -50,7 +50,8 @@
     user-select: text;
   }
   .milkdown .ProseMirror-selectednode {
-    background: var(--selected);
+    outline: var(--stroke-width) solid var(--accent);
+    outline-offset: calc(-1 * var(--stroke-width));
   }
   .milkdown .ProseMirror-hideselection {
     caret-color: var(--transparent);
