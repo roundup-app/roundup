@@ -332,6 +332,32 @@ async fn u6380a_names_are_title_case_within_42() {
 }
 
 #[tokio::test]
+async fn u9532a_a_refused_name_says_its_limit_and_length() {
+    let f = Fixture::running("sleep 30");
+    let row = f.spawn(None, None).await.unwrap();
+    f.call("rail.rename", json!({"id": row.id, "name": "c".repeat(42)}))
+        .await
+        .unwrap();
+    for n in [43, 60] {
+        let err = f
+            .call("rail.rename", json!({"id": row.id, "name": "d".repeat(n)}))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, rpc::code::INVALID_PARAMS);
+        assert_eq!(
+            err.message,
+            format!("name is {n} characters; at most 42 are allowed")
+        );
+        assert_eq!(f.name_of(&row.id).await, "c".repeat(42));
+        let spawn = f.spawn_named(Some(&"d".repeat(n)), None).await.unwrap_err();
+        assert_eq!(
+            spawn.message,
+            format!("name is {n} characters; at most 42 are allowed")
+        );
+    }
+}
+
+#[tokio::test]
 async fn u6380c_a_user_named_row_keeps_its_name() {
     let mut f = Fixture::running("sleep 30");
     let node = f.spawn(None, None).await.unwrap();
