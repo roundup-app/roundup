@@ -695,6 +695,17 @@ Re-measured 2026-12-11 in the Atlas helper on a debug-identifier bundle built fr
 
 Both U5984g memory rows still fail: +152 MB against +20 MB, and 150 MB (RSS) or 99 MB (footprint) above the start after close against 10 MB. The stream-time suppression moved nothing: the growth matches the `d4cdc4a0db` run (+143 MB). #9496 stays open.
 
+Mac run at `419607ec8a` (#9590): one zsh Terminal replaying "B" (`kitty200.bin` with the pictures stripped, 753,560 bytes), WebKit Malloc and WebContent RSS, start to peak and after `rup terminal close`:
+
+| Run | WebKit Malloc growth | RSS growth | RSS after close |
+|---|---|---|---|
+| Baseline (WebGL) | +82 MB | +125 MB | +129 MB |
+| `SCROLLBACK_LINES = 0` | +82 MB | +125 MB | +129 MB |
+| DOM renderer | +23 MB | +46 MB | +50 MB |
+| Daemon only, no view | +2 MB | +2 MB | -1 MB |
+
+The holder is the WebGL renderer: scrollback and the stream path hold nothing. `renderer.ts` now sizes the renderer's canvases and atlas page to 0×0 when it is disposed (view close, resize, Arabic fallback) and clears the texture atlas once writes stop for a second after it grew. Not yet re-measured on the Mac: both U5984g memory rows (≤ +20 MB after the replay, back within 10 MB after close) stay open on #9590 until the Atlas helper reads them.
+
 Before (build `0887e7f1a7`, #9441): WebView CPU 0.78 s; memory +168 MB at once, +259 MB after 60 s; no picture drew; reopen 0 drawn.
 
 U5984i, a real Claude Code 2.1.341 (signed in) in the helper's Terminal, driven by `atlas` clicks and keys:

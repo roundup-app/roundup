@@ -1,7 +1,43 @@
 import type { ITerminalAddon, Terminal } from "@xterm/xterm";
 import type { WebglAddon } from "@xterm/addon-webgl";
 
-export type RendererAddon = ITerminalAddon & Pick<WebglAddon, "onContextLoss">;
+export type RendererAddon = ITerminalAddon & Pick<WebglAddon, "onContextLoss"> & Partial<Pick<WebglAddon, "clearTextureAtlas" | "onAddTextureAtlasCanvas" | "textureAtlas">>;
+
+/** Disposes the WebGL renderer and sizes its canvases to 0×0: WebKit keeps a canvas's backing store for as long as anything references the element, and a disposed addon's atlas page is still referenced. */
+export const releaseWebgl = (terminal: Pick<Terminal, "element">, addon: RendererAddon): void => {
+  const canvases = [...(terminal.element?.querySelectorAll("canvas") ?? []), ...(addon.textureAtlas ? [addon.textureAtlas] : [])];
+
+  addon.dispose();
+
+  for (const canvas of canvases) { canvas.width = 0; canvas.height = 0; }
+};
+
+/** Clears the texture atlas once writes stop for `idleMs`, when it grew meanwhile: a replay fills it with glyphs of lines long scrolled out, and a cleared atlas refills with the viewport's alone. */
+export const atlasTrimmer = (current: () => Renderer, idleMs: number) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let grown = false;
+  let watched: RendererAddon | undefined;
+
+  const wrote = () => {
+    const drawing = current();
+
+    if (drawing.kind === "webgl" && drawing.addon !== watched) {
+      watched = drawing.addon;
+      drawing.addon.onAddTextureAtlasCanvas?.(() => { grown = true; });
+    }
+
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const idle = current();
+
+      if (grown && idle.kind === "webgl") idle.addon.clearTextureAtlas?.();
+
+      grown = false;
+    }, idleMs);
+  };
+
+  return { wrote, dispose: () => clearTimeout(timer) };
+};
 
 /** Which renderer draws one Terminal. `arabic` is the DOM renderer for good: WebGL clips long shaped Arabic runs. */
 export type Renderer = { kind: "dom" } | { kind: "webgl"; addon: RendererAddon } | { kind: "arabic" };

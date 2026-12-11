@@ -1,0 +1,54 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { atlasTrimmer, releaseWebgl, type Renderer, type RendererAddon } from "./renderer";
+
+afterEach(() => vi.useRealTimers());
+
+const addon = () => {
+  let grew: (page: HTMLCanvasElement) => void = () => {};
+
+  const subscribe = (listener: (page: HTMLCanvasElement) => void) => {
+    grew = listener;
+
+    return { dispose() {} };
+  };
+
+  const clearTextureAtlas = vi.fn();
+
+  const fake: RendererAddon = { activate() {}, dispose: vi.fn(), onContextLoss: () => ({ dispose() {} }), onAddTextureAtlasCanvas: subscribe, clearTextureAtlas };
+
+  return { fake, clearTextureAtlas, grow: () => grew(document.createElement("canvas")) };
+};
+
+it("u5984g_a_released_renderer_holds_no_canvas_pixels", () => {
+  const element = document.createElement("div");
+  const screen = element.appendChild(document.createElement("canvas"));
+  const page = document.createElement("canvas");
+  screen.width = 800; screen.height = 600; page.width = 2048; page.height = 2048;
+  const { fake } = addon();
+
+  releaseWebgl({ element }, { ...fake, textureAtlas: page });
+
+  expect(fake.dispose).toHaveBeenCalledOnce();
+  expect([screen.width, screen.height, page.width, page.height]).toEqual([0, 0, 0, 0]);
+});
+
+it("u5984g_a_replay_that_grew_the_atlas_clears_it_once_writes_stop", () => {
+  vi.useFakeTimers();
+  const { fake, clearTextureAtlas, grow } = addon();
+  const renderer: Renderer = { kind: "webgl", addon: fake };
+  const trim = atlasTrimmer(() => renderer, 1000);
+
+  trim.wrote();
+  grow();
+  vi.advanceTimersByTime(900);
+  trim.wrote();
+  vi.advanceTimersByTime(900);
+  expect(clearTextureAtlas).not.toHaveBeenCalled();
+
+  vi.advanceTimersByTime(200);
+  expect(clearTextureAtlas).toHaveBeenCalledOnce();
+
+  trim.wrote();
+  vi.advanceTimersByTime(2000);
+  expect(clearTextureAtlas).toHaveBeenCalledOnce();
+});

@@ -9,7 +9,7 @@ import { attachLinkGestures } from "./linkGestures";
 import { terminalTokens, loadDefaultFaces, loadEffectiveFont, remeasure } from "./fonts";
 import { attachNativeMenu } from "./nativeMenu";
 import { paintSelection } from "./selectionPaint";
-import { arabicRuns, loadWebgl } from "./renderer";
+import { arabicRuns, atlasTrimmer, loadWebgl, releaseWebgl } from "./renderer";
 import type { Renderer, RendererAddon } from "./renderer";
 import { keepSelection } from "./reflowSelection";
 import type { Printed } from "./links";
@@ -244,6 +244,9 @@ const applyScrollRestore = (terminal: Terminal, place: ScrollPlace, setRestoring
     setRestoring(false);
   }
 };
+
+/** A Terminal whose writes stopped this long ago is no replay. */
+const ATLAS_IDLE_MS = 1000;
 
 /** U9272d–e: reconciles viewport scroll dimensions on every render, including renderer-initiated redraws (`isRedrawOnly`) that public `onRender` skips. */
 const watchRenderSync = (terminal: Terminal, disposers: (() => void)[]): void => {
@@ -494,7 +497,9 @@ export const createXtermEmulators = (
     const wheel = trackWheel(terminal);
     let renderer: Renderer = { kind: "dom" };
     const disposers: (() => void)[] = [];
+    const atlas = atlasTrimmer(() => renderer, ATLAS_IDLE_MS);
 
+    disposers.push(atlas.dispose);
     element.style.height = "100%";
     element.style.gridArea = "1 / 1";
     terminal.loadAddon(fitter);
@@ -735,7 +740,7 @@ export const createXtermEmulators = (
             queueMicrotask(() => {
               if (disposed || drawing.kind !== "webgl") return;
 
-              drawing.addon.dispose();
+              releaseWebgl(terminal, drawing.addon);
               probe?.renderer(false, id);
             });
           }
@@ -820,6 +825,7 @@ export const createXtermEmulators = (
       bind: next => { id = next; element.dataset.terminal = next; },
       ready,
       write: (bytes, parsed) => {
+        atlas.wrote();
         terminal.write(bytes, () => {
           probe?.written(bytes, id);
           parsed?.();
@@ -827,7 +833,7 @@ export const createXtermEmulators = (
       },
       setSize: ({ cols, rows }) => {
         if (opened && renderer.kind === "webgl" && (terminal.cols !== cols || terminal.rows !== rows)) {
-          renderer.addon.dispose();
+          releaseWebgl(terminal, renderer.addon);
           renderer = { kind: "dom" };
         }
 
@@ -884,6 +890,9 @@ export const createXtermEmulators = (
         disposers.forEach((dispose) => dispose());
         shellTurns.dispose();
         fontViewport?.dispose();
+
+        if (renderer.kind === "webgl") releaseWebgl(terminal, renderer.addon);
+
         terminal.dispose();
         element.remove();
       },
