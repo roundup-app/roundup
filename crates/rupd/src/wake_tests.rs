@@ -1,0 +1,363 @@
+use super::*;
+
+#[test]
+fn c6629b_a_bad_wake_ids_list_fails_to_parse() {
+    let ids =
+        |n: usize| serde_json::json!({"ids": (0..n).map(|i| i.to_string()).collect::<Vec<_>>()});
+    for bad in [0, 21] {
+        let err = super::parse_request(ids(bad)).unwrap_err();
+        assert_eq!(err.code, rpc::code::INVALID_PARAMS);
+        assert!(err.message.contains("ids must name 1 to 20 Agents"));
+    }
+    for good in [1, 20] {
+        assert_eq!(super::parse_request(ids(good)).unwrap().ids.len(), good);
+    }
+}
+
+#[test]
+fn dcl3e_wake_why_carries_the_hold_label() {
+    let labels = vec!["working".to_owned(), "waiting on `npm test`".to_owned()];
+    assert_eq!(
+        why_working(labels),
+        "already working, waiting on `npm test`"
+    );
+    assert_eq!(why_working(vec!["working".into()]), "already working");
+}
+
+async fn settle() {
+    for _ in 0..16 {
+        tokio::task::yield_now().await;
+    }
+}
+
+fn working_node(id: &str, name: &str, since: i64) -> RailNode {
+    serde_json::from_value(serde_json::json!({
+        "id": id, "kind": "agent", "name": name, "parent": null, "order": 0,
+        "status": { "kind": "working", "label": "working", "since": since, "finished": "0" },
+        "attempt": "1", "status_revision": "1",
+        "terminal_id": format!("t-{id}"), "worktree": null, "can_resume": false, "yolo": false,
+        "channel": null, "stray": [], "model": null, "effort": null, "work": null, "auto": false
+    }))
+    .unwrap()
+}
+
+fn waker_of(daemon: &crate::Daemon, messages: &Arc<messages::Messages>) -> Waker {
+    Waker {
+        agents: Arc::clone(&daemon.agents),
+        reader: daemon.reader(),
+        messages: Arc::clone(messages),
+        digests: Arc::clone(&daemon.digests),
+        bus: daemon.bus.clone(),
+        gate: Arc::clone(&daemon.wake_gate),
+        notify: Arc::clone(&daemon.wake_notify),
+        clock_file: None,
+        todos: Arc::clone(&daemon.todos),
+        ctx: Arc::new(daemon.ctx(Actor::daemon())),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn b56b_a_finish_the_daemon_holds_at_the_due_time_fires_without_deadline() {
+    let dir = tempfile::tempdir().unwrap();
+    let origin = tokio::time::Instant::now();
+    let base_ms: i64 = 1_000_000;
+    let clock: messages::Clock = Arc::new(move || base_ms + origin.elapsed().as_millis() as i64);
+    let (daemon, _watchers, state, messages) =
+        crate::test_support::reply_daemon_with(dir.path(), false, clock, Arc::new(|_| Ok(())));
+    {
+        let mut nodes = state.nodes.lock();
+        nodes.clear();
+        nodes.push(working_node("1", "waiter", base_ms));
+        nodes.push(working_node("2", "alpha", base_ms));
+    }
+    let waker = waker_of(&daemon, &messages);
+    let task = tokio::spawn(waker.clone().run(daemon.bus.subscribe()));
+    settle().await;
+    let waiter = Actor {
+        kind: ActorKind::Agent,
+        id: "1".into(),
+        parent: None,
+    };
+    let asked = waker
+        .ask(
+            &waiter,
+            WakeParams {
+                ids: vec!["2".into()],
+                any: None,
+                within: Some(5),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(!asked.fired);
+    settle().await;
+
+    // `alpha` finished before the due time, and the Waker meets the due time before that
+    // finish's Event: the finish it already holds fires the request as B42.
+    {
+        let mut nodes = state.nodes.lock();
+        let alpha = nodes.iter_mut().find(|node| node.id == "2").unwrap();
+        alpha.door_mut().unwrap().status.as_mut().unwrap().kind = Kind::Idle;
+    }
+    tokio::time::advance(Duration::from_secs(5 * 60)).await;
+    settle().await;
+    assert!(messages.wakes().unwrap().is_empty());
+    let notes: Vec<contracts::message::Message> = daemon
+        .reader()
+        .call(
+            "message",
+            "message.list",
+            serde_json::json!({"to": "1"}),
+            Actor::daemon(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(notes.len(), 1);
+    assert!(notes[0].body.starts_with("[wake]\n"), "{}", notes[0].body);
+    assert!(!notes[0].body.contains("deadline"), "{}", notes[0].body);
+
+    task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn b56b_one_timer_serves_the_earliest_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let origin = tokio::time::Instant::now();
+    let base_ms: i64 = 1_000_000;
+    let clock: messages::Clock = Arc::new(move || base_ms + origin.elapsed().as_millis() as i64);
+    let (daemon, _watchers, state, messages) =
+        crate::test_support::reply_daemon_with(dir.path(), false, clock, Arc::new(|_| Ok(())));
+    {
+        let mut nodes = state.nodes.lock();
+        nodes.clear();
+        nodes.push(working_node("1", "waiter", base_ms));
+        nodes.push(working_node("2", "alpha", base_ms));
+        nodes.push(working_node("3", "beta", base_ms));
+        nodes.push(working_node("4", "gamma", base_ms));
+    }
+    let waker = waker_of(&daemon, &messages);
+    let task = tokio::spawn(waker.clone().run(daemon.bus.subscribe()));
+    settle().await;
+    assert_eq!(
+        waker.armed_due().await,
+        None,
+        "no timer with no open request"
+    );
+
+    let waiter = Actor {
+        kind: ActorKind::Agent,
+        id: "1".into(),
+        parent: None,
+    };
+    // Three requests added out of due-time order: 10m, then earlier 3m, then middle 6m.
+    let r10 = waker
+        .ask(
+            &waiter,
+            WakeParams {
+                ids: vec!["2".into()],
+                any: None,
+                within: Some(10),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(!r10.fired);
+    settle().await;
+    assert_eq!(waker.armed_due().await, Some(base_ms + 10 * 60_000));
+
+    let r3 = waker
+        .ask(
+            &waiter,
+            WakeParams {
+                ids: vec!["3".into()],
+                any: None,
+                within: Some(3),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(!r3.fired);
+    settle().await;
+    assert_eq!(
+        waker.armed_due().await,
+        Some(base_ms + 3 * 60_000),
+        "earlier request re-arms the single timer"
+    );
+
+    let r6 = waker
+        .ask(
+            &waiter,
+            WakeParams {
+                ids: vec!["4".into()],
+                any: None,
+                within: Some(6),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(!r6.fired);
+    settle().await;
+    assert_eq!(
+        waker.armed_due().await,
+        Some(base_ms + 3 * 60_000),
+        "later request leaves the earliest timer intact"
+    );
+
+    // First deadline (3m) fires and re-arms for 6m.
+    tokio::time::advance(Duration::from_secs(3 * 60)).await;
+    settle().await;
+    assert_eq!(messages.wakes().unwrap().len(), 2);
+    assert_eq!(waker.armed_due().await, Some(base_ms + 6 * 60_000));
+
+    // Second deadline (6m) fires and re-arms for 10m.
+    tokio::time::advance(Duration::from_secs(3 * 60)).await;
+    settle().await;
+    assert_eq!(messages.wakes().unwrap().len(), 1);
+    assert_eq!(waker.armed_due().await, Some(base_ms + 10 * 60_000));
+
+    // Third deadline (10m) fires; no open requests remain, so no timer exists.
+    tokio::time::advance(Duration::from_secs(4 * 60)).await;
+    settle().await;
+    assert!(messages.wakes().unwrap().is_empty());
+    assert_eq!(waker.armed_due().await, None);
+
+    // Dropping a waiter re-arms the single timer back to None (B41(f)).
+    waker
+        .ask(
+            &waiter,
+            WakeParams {
+                ids: vec!["2".into()],
+                any: None,
+                within: Some(5),
+            },
+        )
+        .await
+        .unwrap();
+    settle().await;
+    assert!(waker.armed_due().await.is_some());
+    state.nodes.lock().retain(|n| n.id != "1");
+    daemon.bus.emit(Actor::daemon(), EventData::RailChanged);
+    settle().await;
+    assert!(messages.wakes().unwrap().is_empty());
+    assert_eq!(waker.armed_due().await, None);
+
+    task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn t9432c_one_timer_serves_wake_requests_and_kill_dates() {
+    let dir = tempfile::tempdir().unwrap();
+    let origin = tokio::time::Instant::now();
+    let day = crate::kill::starts_at("2030-01-02").unwrap();
+    let base_ms = day - 3_600_000;
+    let clock: messages::Clock = Arc::new(move || base_ms + origin.elapsed().as_millis() as i64);
+    let (daemon, _watchers, state, messages) =
+        crate::test_support::reply_daemon_with(dir.path(), false, clock, Arc::new(|_| Ok(())));
+    {
+        let mut nodes = state.nodes.lock();
+        nodes.clear();
+        nodes.push(working_node("1", "waiter", base_ms));
+        nodes.push(working_node("2", "alpha", base_ms));
+    }
+    let waker = waker_of(&daemon, &messages);
+    let task = tokio::spawn(waker.clone().run(daemon.bus.subscribe()));
+    settle().await;
+    assert_eq!(waker.armed_due().await, None, "nothing open, no timer");
+
+    let call = |method: &'static str, params: serde_json::Value| {
+        let reader = daemon.reader();
+        async move {
+            reader
+                .call::<serde_json::Value>("todo", method, params, Actor::daemon())
+                .await
+                .unwrap()
+        }
+    };
+    let later = call(
+        "todo.create",
+        serde_json::json!({"title": "later", "kill_on": "2030-01-04"}),
+    )
+    .await;
+    settle().await;
+    let jan4 = crate::kill::starts_at("2030-01-04").unwrap();
+    assert_eq!(waker.armed_due().await, Some(jan4));
+    let sooner = call(
+        "todo.create",
+        serde_json::json!({"title": "sooner", "kill_on": "2030-01-03"}),
+    )
+    .await;
+    settle().await;
+    let jan3 = crate::kill::starts_at("2030-01-03").unwrap();
+    assert_eq!(
+        waker.armed_due().await,
+        Some(jan3),
+        "an earlier date re-arms the one timer"
+    );
+
+    let waiter = Actor {
+        kind: ActorKind::Agent,
+        id: "1".into(),
+        parent: None,
+    };
+    waker
+        .ask(
+            &waiter,
+            WakeParams {
+                ids: vec!["2".into()],
+                any: None,
+                within: Some(10),
+            },
+        )
+        .await
+        .unwrap();
+    settle().await;
+    assert_eq!(
+        waker.armed_due().await,
+        Some(base_ms + 10 * 60_000),
+        "a request due before every date is the one timer"
+    );
+    tokio::time::advance(Duration::from_secs(11 * 60)).await;
+    settle().await;
+    assert!(messages.wakes().unwrap().is_empty());
+    assert_eq!(waker.armed_due().await, Some(jan3), "re-armed for the date");
+
+    call(
+        "todo.update",
+        serde_json::json!({"id": sooner["id"], "kill_on": "2030-01-05"}),
+    )
+    .await;
+    settle().await;
+    assert_eq!(
+        waker.armed_due().await,
+        Some(jan4),
+        "an update that moves the earliest date sets the timer again"
+    );
+    call("todo.complete", serde_json::json!({"id": later["id"]})).await;
+    settle().await;
+    assert_eq!(
+        waker.armed_due().await,
+        Some(crate::kill::starts_at("2030-01-05").unwrap()),
+        "completing the earliest Todo sets the timer again"
+    );
+    call(
+        "todo.delete",
+        serde_json::json!({"operation": "t9432c", "ids": [sooner["id"]]}),
+    )
+    .await;
+    settle().await;
+    assert_eq!(waker.armed_due().await, None, "no date left, no timer");
+
+    let last = call(
+        "todo.create",
+        serde_json::json!({"title": "last", "kill_on": "2030-01-03"}),
+    )
+    .await;
+    settle().await;
+    tokio::time::advance(Duration::from_secs(25 * 3_600)).await;
+    settle().await;
+    assert_eq!(waker.armed_due().await, None, "a firing leaves no timer");
+    assert!(daemon.todos.unfired_kills().unwrap().is_empty());
+    assert_eq!(last["kill_on"], "2030-01-03");
+
+    task.abort();
+}
