@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, screen, waitFor } from "@solidjs/testing-library";
 import { createElement } from "react";
+import { createActor, createMachine } from "xstate";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AGENT, openPad, openShelf, openWalk, padOf } from "./padsFixture";
 import { USER } from "../testing/nodes";
@@ -7,6 +8,7 @@ import type { CanvasApi, CanvasElement, CanvasProps } from "./drawingBlock";
 import { canvasColour, contrast, drawingTones, drawnByDarkCanvas, inkOn, mapSceneColours, padDrawingColour, unmapColours } from "./drawingColours";
 import type { ColourRecord, DrawingTheme } from "./drawingColours";
 import type { MermaidApi } from "./mermaidBlock";
+import type { Layout, StatechartApi } from "./statechartBlock";
 import { bundledRenderers, useRenderers } from "./visualKinds";
 
 const THEMES = {
@@ -25,6 +27,8 @@ const must = <T,>(value: T | null | undefined): T => {
 };
 
 const rgb = (colour: string): [number, number, number] => [parseInt(colour.slice(1, 3), 16), parseInt(colour.slice(3, 5), 16), parseInt(colour.slice(5, 7), 16)];
+
+const asCss = (colour: string) => Object.assign(document.createElement("i"), { style: { color: colour } }).style.color;
 
 const tones = (theme: DrawingTheme) => Object.entries<string>(THEMES[theme]).filter(([name]) => [...drawingTones, "--ground"].includes(name)).map(([, value]) => value);
 
@@ -82,11 +86,11 @@ describe("u9635a one mapping turns an Agent colour into a Pad tone and the ink o
       setTheme(theme);
       const hex: Record<string, string> = THEMES[theme];
 
-      expect(padDrawingColour("#d4f4dd", theme)).toMatchObject({ fill: hex["--pad-green"], tone: true });
-      expect(padDrawingColour("lightblue", theme)?.fill).toBe(hex["--pad-blue"]);
-      expect(padDrawingColour("#ffffff", theme)).toMatchObject({ fill: hex["--ground"], tone: false });
-      expect(padDrawingColour("#888888", theme)?.fill).toBe(hex["--ground"]);
-      expect(padDrawingColour("#d4f4dd", theme)).toEqual(padDrawingColour("#d4f4dd", theme));
+      expect(padDrawingColour("#d4f4dd")).toMatchObject({ fill: hex["--pad-green"], tone: true });
+      expect(padDrawingColour("lightblue")?.fill).toBe(hex["--pad-blue"]);
+      expect(padDrawingColour("#ffffff")).toMatchObject({ fill: hex["--ground"], tone: false });
+      expect(padDrawingColour("#888888")?.fill).toBe(hex["--ground"]);
+      expect(padDrawingColour("#d4f4dd")).toEqual(padDrawingColour("#d4f4dd"));
     }
   });
 
@@ -95,7 +99,7 @@ describe("u9635a one mapping turns an Agent colour into a Pad tone and the ink o
       setTheme(theme);
 
       for (const agent of ["#e53935", "#ff0000", "#00ff00", "#2196f3", "#ffeb3b", "#ffa000", "#9c27b0", "#ffe5d0", "#ffffff", "#000000", "#999999"]) {
-        const mapped = must(padDrawingColour(agent, theme));
+        const mapped = must(padDrawingColour(agent));
 
         expect(contrast(rgb(mapped.ink), rgb(mapped.fill))).toBeGreaterThanOrEqual(4.5);
         expect(tones(theme)).toContain(mapped.fill);
@@ -104,7 +108,7 @@ describe("u9635a one mapping turns an Agent colour into a Pad tone and the ink o
   });
 
   it("u9635a_an_unmappable_colour_keeps_todays_look", () => {
-    for (const agent of ["transparent", "not-a-colour", "", "#ffffff00", "var(--x)"]) expect(padDrawingColour(agent, "dark")).toBeNull();
+    for (const agent of ["transparent", "not-a-colour", "", "#ffffff00", "var(--x)"]) expect(padDrawingColour(agent)).toBeNull();
   });
 
   it("u9635a_the_dark_canvas_draws_each_tone_with_an_ink_that_meets_aa", () => {
@@ -128,9 +132,9 @@ describe("u9635b every block that draws an Agent colour draws it through that ma
 
     await waitFor(() => expect(rendered).toHaveLength(1));
     const drawn = must(rendered[0]);
-    const green = must(padDrawingColour("#d4f4dd", "dark"));
+    const green = must(padDrawingColour("#d4f4dd"));
 
-    expect(fills(drawn)).toEqual([green.fill, must(padDrawingColour("peachpuff", "dark")).fill]);
+    expect(fills(drawn)).toEqual([green.fill, must(padDrawingColour("peachpuff")).fill]);
     expect(drawn).toContain(`color:${green.ink}`);
     expect(drawn).not.toMatch(/d4f4dd|peachpuff|color:#000(?!\w)/);
     expect(drawn).toContain("stroke:#1e1e1e,stroke-width:2px");
@@ -144,12 +148,41 @@ describe("u9635b every block that draws an Agent colour draws it through that ma
     await openWalk("note");
     await screen.findByTestId("canvas");
     const [box, label, plain] = must(props).initialData.elements;
-    const green = must(padDrawingColour("#d4f4dd", "light"));
+    const green = must(padDrawingColour("#d4f4dd"));
 
     expect(box?.backgroundColor).toBe(green.fill);
     expect(contrast(rgb(must(must(label).strokeColor)), rgb(must(must(box).backgroundColor)))).toBeGreaterThanOrEqual(4.5);
     expect(plain).toMatchObject({ backgroundColor: "transparent", strokeColor: "#1e1e1e" });
     expect(must(props).initialData.elements.some((element) => element.backgroundColor === "#d4f4dd")).toBe(false);
+  });
+
+  it("u9635b_a_statechart_agent_fill_draws_as_a_pad_tone", async () => {
+    setTheme("dark");
+
+    const statechart: StatechartApi = {
+      // SAFETY: the config is a plain states map with string targets, which `createMachine` accepts.
+      createMachine: (config) => () => createActor(createMachine(config as never)),
+      layout: async (boxes): Promise<Layout> => ({ width: 100, height: 100, boxes: Object.fromEntries(boxes.map(([id], at) => [id, { x: at * 10, y: 0 }])), routes: {}, labels: {} }),
+      // SAFETY: the block calls only `update`, `setViewport`, `scaleBy` and `destroy` of the panner.
+      XYPanZoom: (() => ({ update: () => undefined, destroy: () => undefined, setViewport: async () => true, scaleBy: async () => true })) as never,
+      // SAFETY: the block reads only x, y and zoom from the viewport.
+      getViewportForBounds: (() => ({ x: 0, y: 0, zoom: 1 })) as never,
+      // SAFETY: "free" is a member of the panner's scroll modes.
+      panOnScrollMode: "free" as never,
+    };
+
+    useRenderers({ ...bundledRenderers, statechart: async () => statechart });
+    const chart = { summary: "s", writtenBy: "a", rules: [], states: [{ id: "a", label: "Green", colour: "#d4f4dd", values: {}, breaks: [] }, { id: "b", label: "Plain", values: {}, breaks: [] }], start: "a", steps: [{ from: "a", to: "b", label: "go" }], stopped: "" };
+
+    await openShelf([padOf("note", AGENT, `\`\`\`statechart\n${JSON.stringify(chart)}\n\`\`\`\n`)]);
+    await openPad("note");
+    await waitFor(() => expect(document.querySelector(".statechart-state[data-state=a]")).not.toBeNull());
+    const green = must(padDrawingColour("#d4f4dd"));
+    const box = must(document.querySelector<HTMLElement>(".statechart-state[data-state=a]"));
+
+    expect(box.style.backgroundColor).toBe(asCss(green.fill));
+    expect(box.style.color).toBe(asCss(green.ink));
+    expect(must(document.querySelector<HTMLElement>(".statechart-state[data-state=b]")).style.backgroundColor).toBe("");
   });
 
   it("u9635b_a_pick_option_draws_its_agent_fill_as_a_pad_tone", async () => {
@@ -160,7 +193,7 @@ describe("u9635b every block that draws an Agent colour draws it through that ma
 
     await waitFor(() => expect(rendered.length).toBeGreaterThan(0));
     expect(rendered[0]).not.toMatch(/d4f4dd|peachpuff/);
-    expect(rendered[0]).toContain(`fill:${must(padDrawingColour("#d4f4dd", "light")).fill}`);
+    expect(rendered[0]).toContain(`fill:${must(padDrawingColour("#d4f4dd")).fill}`);
   });
 });
 

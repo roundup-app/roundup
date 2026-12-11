@@ -130,13 +130,11 @@ export const drawnByDarkCanvas = (colour: string) => hex(through(parse(colour) ?
  * U9635a: the Pad tone, or the ground, an Agent's colour stands for, with the ink a label takes on it; null where the colour is no colour.
  * A hue near a tone's gives that tone; white, black and grey give the ground.
  */
-export const padDrawingColour = (agentColour: string, theme: DrawingTheme): DrawingColour | null => {
+export const padDrawingColour = (agentColour: string): DrawingColour | null => {
   const rgb = parse(agentColour);
 
   if (!rgb) return null;
   const { hue, chroma, light } = hsl(rgb);
-
-  void theme;
 
   if (chroma < 0.12 || light > 0.95 || light < 0.05) {
     const ground = token("--ground");
@@ -152,7 +150,7 @@ export const padDrawingColour = (agentColour: string, theme: DrawingTheme): Draw
 
 /** A stroke or text colour an Agent chose: the tone it stands for; a ground, black or grey one stays as written. */
 export const padDrawingStroke = (agentColour: string, theme: DrawingTheme): string | null => {
-  const mapped = padDrawingColour(agentColour, theme);
+  const mapped = padDrawingColour(agentColour);
 
   return mapped?.tone ? mapped.fill : null;
 };
@@ -177,7 +175,7 @@ export const mapMermaidColours = (text: string, theme: DrawingTheme) =>
       });
 
       const fill = pairs.find((pair) => pair.key === "fill");
-      const mapped = fill ? padDrawingColour(fill.value, theme) : null;
+      const mapped = fill ? padDrawingColour(fill.value) : null;
 
       const out = pairs.flatMap((pair) => {
         if (pair.key === "color") return mapped ? [] : [`color:${pair.value}`];
@@ -207,7 +205,7 @@ export const mapSceneColours = <E extends ColourElement>(elements: E[], theme: D
 
   const colourOf = (element: E): Colours => {
     const out: Colours = {};
-    const fill = element.backgroundColor ? padDrawingColour(element.backgroundColor, theme) : null;
+    const fill = element.backgroundColor ? padDrawingColour(element.backgroundColor) : null;
     const stroke = element.strokeColor ? padDrawingStroke(element.strokeColor, theme) : null;
 
     if (fill) {
