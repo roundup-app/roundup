@@ -1,4 +1,4 @@
-import { createSignal, onCleanup } from "solid-js";
+import { createSignal, onCleanup, untrack } from "solid-js";
 import type { CurrentPanel } from "@contracts/extension/CurrentPanel";
 import type { Panel } from "@contracts/extension/Panel";
 import type { Events } from "../app/events";
@@ -50,7 +50,7 @@ export const createPanels = (app: Pick<AppSeam, "rpc">, events: Pick<Events, "su
   };
 
   const stop = events.subscribe(event => {
-    if (event.name === "panel.changed" && asked.has(event.data.dir)) void read(event.data.dir);
+    if (event.name === "panel.changed" && asked.has(event.data.dir)) untrack(() => void read(event.data.dir));
   });
 
   onCleanup(stop);
