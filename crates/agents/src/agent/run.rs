@@ -349,6 +349,7 @@ pub(crate) struct Run {
     status_revision: Ordinal,
     /// A7498a: Signals folded so far; a prompt's Enter retry reads whether any came after it.
     signals: u64,
+    titles: u64,
     life: Life,
     fold: Fold,
     first: FirstSteer,
@@ -394,6 +395,7 @@ impl Run {
             attempt,
             status_revision: Ordinal::first(),
             signals: 0,
+            titles: 0,
             life: Life::Live,
             fold,
             first,
@@ -564,6 +566,9 @@ impl Run {
     pub(crate) fn observe(&mut self, observation: Observation) -> (Option<Status>, bool) {
         if matches!(observation, Observation::Signal(_)) {
             self.signals += 1;
+        }
+        if matches!(observation, Observation::Title(_)) {
+            self.titles += 1;
         }
         let signalled = matches!(observation, Observation::Exit { code: None });
         match &observation {
@@ -747,6 +752,12 @@ impl Run {
     /// A7498a: how many Signals this Run has folded.
     pub(crate) fn signals(&self) -> u64 {
         self.signals
+    }
+
+    /// U9571e: how many Terminal titles this Run has folded; a child still changing its title is
+    /// not yet idle at its input.
+    pub(crate) fn titles(&self) -> u64 {
+        self.titles
     }
 
     pub(crate) fn steer(&self) -> Option<&SteerWait> {
