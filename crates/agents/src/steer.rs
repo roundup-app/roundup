@@ -52,11 +52,12 @@ impl Shared {
                 shared.type_first_prompt(&id, &attempt, &prompt).await
             } else {
                 // U9571a: a note an idle Claude never reads is followed by the prompt typed.
-                let note = shared.coordinate_with_retries(&id, &attempt, &prompt, delivery.as_deref());
+                let note =
+                    shared.coordinate_with_retries(&id, &attempt, &prompt, delivery.as_deref());
                 let unread = shared.type_unread_first_prompt(&id, &attempt, &prompt);
                 tokio::pin!(note, unread);
                 tokio::select! {
-                    noted = &mut note => match { { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "note {noted:?}"); } noted } {
+                    noted = &mut note => match {{use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/tmp/dbg.log").unwrap(), "note {noted:?}");} noted} {
                         Ok(()) => unread.await.unwrap_or(Ok(())),
                         other => other,
                     },
@@ -314,43 +315,38 @@ impl Shared {
                 observed.await;
             }
         };
-        let r = tokio::time::timeout(self.first_prompt_bound, started).await;
-        { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "started {r:?} {:?}", state()); }
-        { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "after {:?} grace {:?} t {:?}", state(), self.first_note_grace, std::time::SystemTime::now()); }
+        let _ = tokio::time::timeout(self.first_prompt_bound, started).await;
+        {use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/tmp/dbg.log").unwrap(), "after {:?}", state());}
         let Some((true, finished)) = state() else {
             return None;
         };
         let taken = async {
             loop {
                 let observed = self.events.observed.notified();
-                { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "loop {:?}", state()); }
-                { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "pre2"); }
                 let done = state().is_none_or(|(_, now)| now != finished);
-                { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "post2"); }
+                {use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/tmp/dbg.log").unwrap(), "taken? {:?} {done}", state());}
                 if done {
                     return;
                 }
                 observed.await;
-                { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "woke"); }
             }
         };
-        tokio::spawn(async { tokio::time::sleep(Duration::from_millis(300)).await; { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "sleeper"); } });
-        let rr = tokio::time::timeout(self.first_note_grace, taken).await;
-        { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "rr {rr:?}"); }
-        if rr.is_ok()
-        {
-            { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "taken {:?} was {finished:?}", state()); }
+        {use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/tmp/dbg.log").unwrap(), "grace {:?} {:?}", self.first_note_grace, std::time::SystemTime::now());}
+        tokio::spawn(async { for i in 0..5 { tokio::time::sleep(Duration::from_millis(100)).await; {use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/tmp/dbg.log").unwrap(), "beat {i}");} } });
+        let g = tokio::time::timeout(self.first_note_grace, taken).await;
+        {use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/tmp/dbg.log").unwrap(), "g {g:?} {:?}", std::time::SystemTime::now());}
+        if g.is_ok() {
             return None;
         }
-        { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "typing"); }
         let record = PromptRecord {
             attempt: None,
             revision: None,
             written: None,
             retry_enter: true,
         };
+        {use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/tmp/dbg.log").unwrap(), "typing");}
         let r = self.prompt(id, text, Some(attempt), true, Some(record)).await;
-        { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "result {r:?} {:?}", state()); }
+        {use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/tmp/dbg.log").unwrap(), "typed {r:?}");}
         Some(r)
     }
 
@@ -646,7 +642,9 @@ impl Shared {
                             .as_ref()
                             .is_some_and(|s| s.kind == Kind::Working && s.label == "starting");
                     if ahead
-                        || !(matches!(kind, Kind::Idle | Kind::Error) || answers_text || waiting_input)
+                        || !(matches!(kind, Kind::Idle | Kind::Error)
+                            || answers_text
+                            || waiting_input)
                         || run
                             .steer()
                             .is_some_and(|steer| !steer.submitted.is_closed())

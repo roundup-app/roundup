@@ -77,9 +77,13 @@ async fn until_screen(run: &Run, node: &Value, wanted: &str) {
     .await
     .is_err()
     {
-        panic!("never showed {wanted}; screen: {:?}; status {}; delivery {}", screen(run, node).await, status(run, node).await, delivery(run, node).await);
+        panic!(
+            "never showed {wanted}; screen: {:?}; status {}; delivery {}",
+            screen(run, node).await,
+            status(run, node).await,
+            delivery(run, node).await
+        );
     }
-
 }
 
 async fn status(run: &Run, node: &Value) -> Value {

@@ -149,10 +149,7 @@ fn settings(spec: &Spec<'_>, facts: &Facts) -> Result<Value, RpcError> {
             .or_insert_with(|| json!({}))
             .as_object_mut()
             .ok_or_else(|| RpcError::internal("settings permissions are not an object"))?;
-        permissions.insert(
-            "additionalDirectories".into(),
-            json!(spec.facts.extra_dirs),
-        );
+        permissions.insert("additionalDirectories".into(), json!(spec.facts.extra_dirs));
     }
     if let Some(theirs) = &spec.facts.start_settings {
         // ST1: the starter's keys join roundup's; roundup's value wins on a shared key.
