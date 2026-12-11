@@ -56,7 +56,7 @@
 
 .ask-rows {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) fit-content(50%) fit-content(40%);
+  grid-template-columns: minmax(calc(var(--space-6) * 6), 1fr) fit-content(25%) fit-content(25%);
   column-gap: var(--space-3);
   margin: 0;
   padding: 0;
