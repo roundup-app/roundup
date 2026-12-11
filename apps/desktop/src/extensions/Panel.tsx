@@ -16,6 +16,7 @@ import { choiceIcon, icons, stepState } from "./icons";
 import type { Glyph } from "@contracts/extension/Glyph";
 import type { Shade } from "@contracts/extension/Shade";
 import { copy } from "./copy";
+import { drawStatechart } from "./Statechart";
 
 type Context = { panel: Panel; render: string; dir: string; down: boolean; focused: boolean; spent: boolean; chosen: string | undefined; choose: (id: string) => void; click: (element: string) => Promise<void>; ask: (item: string) => void; answer: (todo: number, choice: string) => void; open: (agent: string) => void };
 
@@ -265,7 +266,7 @@ const drawers: Drawers = {
   heading: drawLead, sentence: drawSentence,
   text: element => <p class="panel-text">{element.text}</p>,
   chip: element => <span class="panel-chip" data-tone={element.tone}>{element.text}</span>,
-  "step-track": drawStepTrack, "decision-head": drawDecision, "fact-row": drawFact, "choice-row": drawChoice, "error-excerpt": drawError, "action-bar": drawActions, "history-fold": drawHistory,
+  "step-track": drawStepTrack, statechart: (element, id, context) => drawStatechart(`${context.dir}/${id}`, element, context.open), "decision-head": drawDecision, "fact-row": drawFact, "choice-row": drawChoice, "error-excerpt": drawError, "action-bar": drawActions, "history-fold": drawHistory,
   "value-chip": element => <span class="panel-chip" data-tone={shadeTone(element.tone)}>{element.text}</span>,
   input: nothing,
 };
