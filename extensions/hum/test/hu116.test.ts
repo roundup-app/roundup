@@ -13,10 +13,10 @@ const intake = () => {
 	const issues = [114, 111, 107, 68].map((number) => ({ number, title: `Issue ${number}`, body: "x", url: url(number), author: { login: "owner", is_bot: false } }));
 
 	const todos = [
-		{ id: 107, body: `Kind: feature\n\nFrom ${url(114)}` },
-		{ id: 106, body: `Kind: feature\n\nissue #111` },
-		{ id: 105, body: `Kind: feature\n\n${url(107)}\n\nmore` },
-		{ id: 104, body: `Kind: feature\n\n${url(68)}` },
+		{ id: 107, body: `${url(114)}\n\nKind: feature` },
+		{ id: 106, body: `${url(111)}` },
+		{ id: 105, body: `${url(107)}\n\nmore` },
+		{ id: 104, body: `${url(68)}\n\nKind: feature` },
 	];
 
 	const built = createIntake({
