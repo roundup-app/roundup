@@ -74,7 +74,7 @@ const chipOf = (group: Group, row: Row) => {
 
 	if (group === "landed" && row.unlanded !== undefined && row.unlanded.length > 0) return { text: "unlanded files", tone: "waiting" } satisfies Chip;
 
-	return { text: row.chip, tone: group === "queued" || group === "waiting" ? "quiet" : group === "landed" ? "pass" : "neutral" };
+	return { text: row.chip, tone: group === "queued" || group === "waiting" ? "quiet" : group === "landed" ? "pass" : "neutral" } satisfies Chip;
 };
 
 const addRow = (elements: Panel["elements"], row: Row, group: Group, wait: Wait | undefined): void => {
