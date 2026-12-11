@@ -139,11 +139,19 @@ describe("HU66", () => {
 		await approvedReview(t);
 
 		const chips = (panel: Panel | undefined) => Object.values(panel?.elements ?? {}).flatMap((element) => (element.kind === "chip" ? [element.text] : []));
-		const heads = (panel: Panel | undefined) => Object.values(panel?.elements ?? {}).flatMap((element) => (element.kind === "heading" ? [element.text] : []));
 
 		expect(t.calls).toEqual(["land agent-1", "push-base main"]);
 		expect(t.asks.at(-1)?.choices).toEqual(["Push again", "Stop"]);
 		expect(chips(t.panels.at(-1))).toEqual(["landed locally, not pushed"]);
-		expect(heads(t.panels.at(-1))).toContain("hum · 0 of 1 landed");
+	});
+
+	it("hu90_the_head_counts_only_pushed_landings", async () => {
+		const t = setup({ push: "fails" });
+
+		await approvedReview(t);
+
+		const heads = Object.values(t.panels.at(-1)?.elements ?? {}).flatMap((element) => (element.kind === "heading" ? [element.text] : []));
+
+		expect(heads).toContain("hum · 0 of 1 landed");
 	});
 });
