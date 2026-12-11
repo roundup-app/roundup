@@ -45,7 +45,7 @@ describe("HU114", () => {
 
 	it("hu114_line_one_names_who_needs_the_user", () => {
 		expect(linesOf(panelOf([], [row(303, "stuck", "stuck: x")]))[0]).toBe("#303 needs you.");
-		expect(linesOf(panelOf([wait(270)], [row(303, "stuck", "stuck: x"), row(270, "queued", "queued")]))[0]).toBe("#270 and #303 need you.");
+		expect(linesOf(panelOf([wait(270)], [row(303, "stuck", "stuck: x"), row(270, "queued", "queued")]))[0]).toBe("#303 and #270 need you.");
 		expect(linesOf(panelOf([wait(306)], [row(303, "stuck", "stuck: x"), row(270, "stuck", "stuck: y"), row(306, "queued", "queued")]))[0]).toBe("#270, #303 and #306 need you.");
 		expect(at(panelOf([], [row(1, "stuck", "stuck: x")]), "lead")).toMatchObject({ tone: "amber" });
 	});
@@ -98,7 +98,7 @@ describe("HU114", () => {
 		const panel = mixed();
 
 		expect(rowsOf(panel).filter((each) => each.title === "#3 Todo 3")).toHaveLength(1);
-		expect(childrenOf(panel, "wait-3").map((child) => child.kind)).toEqual(["decision-head", "fact-row", "fact-row", "action-bar", "step-track"]);
+		expect(childrenOf(panel, "wait-3").map((child) => child.kind)).toEqual(["heading", "decision-head", "fact-row", "fact-row", "action-bar", "step-track"]);
 	});
 
 	it("hu114_each_row_has_its_icon_tone_and_chip", () => {
@@ -139,7 +139,7 @@ describe("HU114", () => {
 		const panel = panelOf([wait(3)], [row(3, "running", "checking", { track })]);
 
 		expect(at(panel, "wait-3")).toMatchObject({ title: "#3 Todo 3" });
-		expect(childrenOf(panel, "wait-3").map((child) => child.kind)).toEqual(["decision-head", "fact-row", "fact-row", "action-bar", "step-track"]);
+		expect(childrenOf(panel, "wait-3").map((child) => child.kind)).toEqual(["heading", "decision-head", "fact-row", "fact-row", "action-bar", "step-track"]);
 		expect(at(panel, "wait-3-kind")).toMatchObject({ label: "Kind", value: "docs", icon: "list-checks" });
 	});
 

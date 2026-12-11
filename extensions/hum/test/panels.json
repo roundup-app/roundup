@@ -51,6 +51,10 @@
           }
         ]
       },
+      "wait-1-title": {
+        "kind": "heading",
+        "text": "#1 Todo 1"
+      },
       "wait-1-state": {
         "kind": "fact-row",
         "icon": "circle-x",
@@ -90,9 +94,14 @@
         "title": "#1 Todo 1",
         "chip": "wait-1-chip",
         "children": [
+          "wait-1-title",
           "wait-1-state",
           "wait-1-actions"
         ]
+      },
+      "wait-2-title": {
+        "kind": "heading",
+        "text": "#2 Todo 2"
       },
       "wait-2-state": {
         "kind": "fact-row",
@@ -133,9 +142,14 @@
         "title": "#2 Todo 2",
         "chip": "wait-2-chip",
         "children": [
+          "wait-2-title",
           "wait-2-state",
           "wait-2-actions"
         ]
+      },
+      "wait-3-title": {
+        "kind": "heading",
+        "text": "#3 Todo 3"
       },
       "wait-3-state": {
         "kind": "fact-row",
@@ -167,7 +181,7 @@
       "wait-3-chip": {
         "kind": "chip",
         "text": "queued",
-        "tone": "quiet"
+        "tone": "neutral"
       },
       "wait-3": {
         "kind": "wait-row",
@@ -176,9 +190,14 @@
         "title": "#3 Todo 3",
         "chip": "wait-3-chip",
         "children": [
+          "wait-3-title",
           "wait-3-state",
           "wait-3-actions"
         ]
+      },
+      "wait-4-title": {
+        "kind": "heading",
+        "text": "#4 Todo 4"
       },
       "wait-4-state": {
         "kind": "fact-row",
@@ -210,7 +229,7 @@
       "wait-4-chip": {
         "kind": "chip",
         "text": "waits on #3",
-        "tone": "quiet"
+        "tone": "neutral"
       },
       "wait-4": {
         "kind": "wait-row",
@@ -219,9 +238,14 @@
         "title": "#4 Todo 4",
         "chip": "wait-4-chip",
         "children": [
+          "wait-4-title",
           "wait-4-state",
           "wait-4-actions"
         ]
+      },
+      "wait-5-title": {
+        "kind": "heading",
+        "text": "#5 Todo 5"
       },
       "wait-5-state": {
         "kind": "fact-row",
@@ -253,7 +277,7 @@
       "wait-5-chip": {
         "kind": "chip",
         "text": "landed",
-        "tone": "pass"
+        "tone": "neutral"
       },
       "wait-5": {
         "kind": "wait-row",
@@ -262,6 +286,7 @@
         "title": "#5 Todo 5",
         "chip": "wait-5-chip",
         "children": [
+          "wait-5-title",
           "wait-5-state",
           "wait-5-actions"
         ]
@@ -288,10 +313,13 @@
         "text": "#6 needs you.",
         "tone": "amber"
       },
+      "wait-6-title": {
+        "kind": "heading",
+        "text": "#6 Todo 6"
+      },
       "wait-6-head": {
         "kind": "decision-head",
-        "question": "Which kind of work is this?",
-        "reason": "#6 Todo 6"
+        "question": "Which kind of work is this?"
       },
       "wait-6-state": {
         "kind": "fact-row",
@@ -358,6 +386,7 @@
         "title": "#6 Todo 6",
         "chip": "wait-6-chip",
         "children": [
+          "wait-6-title",
           "wait-6-head",
           "wait-6-state",
           "wait-6-actions"
@@ -380,10 +409,13 @@
         "text": "#7 needs you.",
         "tone": "amber"
       },
+      "wait-7-title": {
+        "kind": "heading",
+        "text": "#7 Todo 7"
+      },
       "wait-7-head": {
         "kind": "decision-head",
-        "question": "Run cap reached",
-        "reason": "#7 Todo 7"
+        "question": "Run cap reached"
       },
       "wait-7-state": {
         "kind": "fact-row",
@@ -496,6 +528,7 @@
         "title": "#7 Todo 7",
         "chip": "wait-7-chip",
         "children": [
+          "wait-7-title",
           "wait-7-head",
           "wait-7-state",
           "wait-7-kind",
@@ -543,6 +576,10 @@
             "text": " (waits on #8) · 2 landed."
           }
         ]
+      },
+      "wait-8-title": {
+        "kind": "heading",
+        "text": "#8 Todo 8"
       },
       "wait-8-state": {
         "kind": "fact-row",
@@ -634,11 +671,16 @@
         "title": "#8 Todo 8",
         "chip": "wait-8-chip",
         "children": [
+          "wait-8-title",
           "wait-8-state",
           "wait-8-kind",
           "wait-8-actions",
           "wait-8-track"
         ]
+      },
+      "wait-11-title": {
+        "kind": "heading",
+        "text": "#11 Todo 11"
       },
       "wait-11-state": {
         "kind": "fact-row",
@@ -670,7 +712,7 @@
       "wait-11-chip": {
         "kind": "chip",
         "text": "waits on #8",
-        "tone": "quiet"
+        "tone": "neutral"
       },
       "wait-11": {
         "kind": "wait-row",
@@ -679,9 +721,14 @@
         "title": "#11 Todo 11",
         "chip": "wait-11-chip",
         "children": [
+          "wait-11-title",
           "wait-11-state",
           "wait-11-actions"
         ]
+      },
+      "wait-9-title": {
+        "kind": "heading",
+        "text": "#9 Todo 9"
       },
       "wait-9-state": {
         "kind": "fact-row",
@@ -773,11 +820,16 @@
         "title": "#9 Todo 9",
         "chip": "wait-9-chip",
         "children": [
+          "wait-9-title",
           "wait-9-state",
           "wait-9-kind",
           "wait-9-actions",
           "wait-9-track"
         ]
+      },
+      "wait-10-title": {
+        "kind": "heading",
+        "text": "#10 Todo 10"
       },
       "wait-10-state": {
         "kind": "fact-row",
@@ -809,7 +861,7 @@
       "wait-10-chip": {
         "kind": "chip",
         "text": "landed",
-        "tone": "pass"
+        "tone": "neutral"
       },
       "wait-10": {
         "kind": "wait-row",
@@ -818,6 +870,7 @@
         "title": "#10 Todo 10",
         "chip": "wait-10-chip",
         "children": [
+          "wait-10-title",
           "wait-10-state",
           "wait-10-actions"
         ]
@@ -843,10 +896,13 @@
         "text": "#12 needs you.",
         "tone": "amber"
       },
+      "wait-12-title": {
+        "kind": "heading",
+        "text": "#12 Todo 12"
+      },
       "wait-12-head": {
         "kind": "decision-head",
-        "question": "Which kind of work is this?",
-        "reason": "#12 Todo 12"
+        "question": "Which kind of work is this?"
       },
       "wait-12-state": {
         "kind": "fact-row",
@@ -921,6 +977,7 @@
         "title": "#12 Todo 12",
         "chip": "wait-12-chip",
         "children": [
+          "wait-12-title",
           "wait-12-head",
           "wait-12-state",
           "wait-12-kind",

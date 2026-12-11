@@ -63,21 +63,27 @@ const drawStack = (element: Of<"stack">, _id: string, context: Context): JSX.Ele
 
 const NUMBERED = /^(#\d+)\s+(.*)$/;
 
+/** A title that opens with `#<n> `, its number drawn quiet. */
+const numbered = (title: string): JSX.Element => {
+  const split = NUMBERED.exec(title);
+
+  return split ? <><span class="panel-meta">{split[1]}</span> {split[2]}</> : title;
+};
+
 const drawWait = (element: Of<"wait-row">, id: string, context: Context): JSX.Element => {
   const Icon = icons[element.icon];
   const named = element.chip ? context.panel.elements[element.chip] : undefined;
   const chip = named?.kind === "chip" ? named : undefined;
-  const split = NUMBERED.exec(element.title);
 
   return <ListboxItem class="panel-wait" value={id}>
     <span class="panel-icon" data-tone={element.tone ?? undefined}><Icon size={16} aria-hidden="true" /></span>
-    <span class="panel-wait-title">{split ? <><span class="panel-meta">{split[1]}</span> {split[2]}</> : element.title}</span>
+    <span class="panel-wait-title">{numbered(element.title)}</span>
     {chip ? <span class="panel-chip" data-tone={chip.tone}>{chip.text}</span> : null}
   </ListboxItem>;
 };
 
 const drawLead = (element: Of<"heading">): JSX.Element =>
-  element.tone ? <h2 class="panel-lead" data-shade={element.tone}>{element.text}</h2> : <h2 class="panel-title">{element.text}</h2>;
+  element.tone ? <h2 class="panel-lead" data-shade={element.tone}>{element.text}</h2> : <h2 class="panel-title">{numbered(element.text)}</h2>;
 
 const drawSentence = (element: Of<"sentence">, _id: string, context: Context): JSX.Element =>
   <p class="panel-sentence">

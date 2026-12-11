@@ -15,4 +15,8 @@ export const rowsOf = (panel: Panel | undefined) => {
 
 /** The text of the panel's two lines: the heading, then the sentence's parts joined. */
 export const linesOf = (panel: Panel | undefined): string[] =>
-	Object.values(panel?.elements ?? {}).flatMap((element) => (element.kind === "heading" ? [element.text] : element.kind === "sentence" ? [element.parts.map((part) => part.text).join("")] : []));
+	((root) => (root?.kind === "stack" ? root.children : []))(panel?.elements[panel.root]).flatMap((id) => {
+		const element = panel?.elements[id];
+
+		return element?.kind === "heading" ? [element.text] : element?.kind === "sentence" ? [element.parts.map((part) => part.text).join("")] : [];
+	});

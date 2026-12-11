@@ -74,7 +74,7 @@ const chipOf = (group: Group, row: Row) => {
 
 	if (group === "landed" && row.unlanded !== undefined && row.unlanded.length > 0) return { text: "unlanded files", tone: "waiting" } satisfies Chip;
 
-	return { text: row.chip, tone: group === "queued" || group === "waiting" ? "quiet" : group === "landed" ? "pass" : "neutral" } satisfies Chip;
+	return { text: row.chip, tone: "neutral" } satisfies Chip;
 };
 
 const addRow = (elements: Panel["elements"], row: Row, group: Group, wait: Wait | undefined): void => {
@@ -85,9 +85,12 @@ const addRow = (elements: Panel["elements"], row: Row, group: Group, wait: Wait 
 	const buttons: [string, Element][] = [];
 	const chip = chipOf(group, row);
 
+	children.push(`${id}-title`);
+	elements[`${id}-title`] = { kind: "heading", text: `#${row.todo} ${row.title}` };
+
 	if (wait !== undefined) {
 		children.push(`${id}-head`);
-		elements[`${id}-head`] = { kind: "decision-head", question: wait.text, reason: `#${row.todo} ${row.title}` };
+		elements[`${id}-head`] = { kind: "decision-head", question: wait.text };
 	}
 
 	children.push(`${id}-state`);
@@ -111,7 +114,7 @@ const addRow = (elements: Panel["elements"], row: Row, group: Group, wait: Wait 
 	} else if (wait !== undefined) {
 		wait.choices.forEach((choice, index) => buttons.push([`${id}-choice-${index}`, answer(row.todo, choice)]));
 		buttons.push([`${id}-note`, quiet(row.todo)]);
-	} else if (agent !== undefined && (group === "running" || group === "landed" || group === "stuck")) {
+	} else if (agent !== undefined && (group === "running" || group === "landed")) {
 		buttons.push([`${id}-open`, { kind: "button", label: "Open Agent", action: { name: "open", args: {}, open: { agent } } }], [`${id}-note`, quiet(row.todo)]);
 	} else {
 		buttons.push([`${id}-note`, quiet(row.todo)]);
@@ -183,7 +186,7 @@ export const panelOf = (waits: readonly Wait[], rows: readonly Row[]): Panel => 
 	const groupOf = (row: Row): Group => (row.state === "stuck" ? "stuck" : asked.has(row.todo) ? "asks" : row.state);
 	const sorted = all.map((row) => ({ row, group: groupOf(row) })).toSorted((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || a.row.todo - b.row.todo);
 	const of = (group: Group): Row[] => sorted.flatMap((each) => (each.group === group ? [each.row] : []));
-	const needing = sorted.flatMap((each) => (each.group === "stuck" || each.group === "asks" ? [each.row.todo] : [])).toSorted((a, b) => a - b);
+	const needing = sorted.flatMap((each) => (each.group === "stuck" || each.group === "asks" ? [each.row.todo] : []));
 	const landed = of("landed").length;
 	const elements: Panel["elements"] = {};
 
