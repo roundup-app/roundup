@@ -390,9 +390,9 @@ export const attachPictures = (terminal: Terminal) => {
 
     for (const [key, slice] of slices) if (!shown.has(key) && (!streaming || seen.has(key))) draw(slice);
 
-    const inView = new Set(Array.from(slices.values(), slice => slice.element));
+    const liveElements = new Set(Array.from(slices.values(), slice => slice.element));
 
-    for (const [element, image] of elements) if (!inView.has(element)) unload(element, image);
+    for (const [element, image] of elements) if (!liveElements.has(element)) unload(element, image);
   };
 
   const scheduler = streamScheduler(reconcile);
