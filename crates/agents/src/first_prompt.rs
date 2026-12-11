@@ -103,7 +103,6 @@ impl Shared {
         let Some((true, heard, mut titles)) = self.start_of(id, attempt) else {
             return None;
         };
-        let _ = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/dbg.log").map(|mut f| { use std::io::Write; writeln!(f, "{:?} {}", std::time::SystemTime::now(), format!("loop {:?}", self.start_of(id, attempt))) });
         loop {
             let read = self.until_start(id, attempt, |now| {
                 now.is_none_or(|(_, signals, now_titles)| signals != heard || now_titles != titles)
@@ -114,13 +113,11 @@ impl Shared {
             {
                 break;
             }
-            let _ = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/dbg.log").map(|mut f| { use std::io::Write; writeln!(f, "{:?} {}", std::time::SystemTime::now(), format!("woke {:?}", self.start_of(id, attempt))) });
             match self.start_of(id, attempt) {
                 Some((_, signals, now_titles)) if signals == heard => titles = now_titles,
                 _ => return None,
             }
         }
-        let _ = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/dbg.log").map(|mut f| { use std::io::Write; writeln!(f, "{:?} {}", std::time::SystemTime::now(), "typing") });
         // The note's `Delivered` read as a turn's start; none came, so the prompt is idle again.
         if let Err(err) = self.observe(Actor::daemon(), id, attempt, Observation::Silent) {
             log::warn!("agents: {id} kept its Message-started Status: {err}");
