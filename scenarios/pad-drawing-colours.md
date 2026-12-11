@@ -7,7 +7,7 @@ Work order: [#9635](https://github.com/saadshahd/roundup/issues/9635). Owner, 20
 Terms: Pad, Agent (`GLOSSARY.md`). A Pad tone is one of `--pad-blue`, `--pad-green`, `--pad-purple`, `--pad-red`, `--pad-amber` (the `padTones` of `apps/desktop/src/pads/mermaidBlock.ts`); the ground is `--ground`. An Agent colour is a colour an Agent wrote into a block: `style`, `classDef` or `fill` in Mermaid source, `backgroundColor` or `strokeColor` in a stored `excalidraw` scene, a `style` in a statechart.
 
 **U9635a one mapping turns an Agent colour into a Pad tone and the ink on it.** Given a function `padDrawingColour(agentColour, theme)` in `apps/desktop/src/pads/`, then:
-- a colour whose hue is near a Pad tone's maps to that tone; a near-white, near-black or low-chroma colour maps to the ground; an unparseable colour or `transparent` maps to no colour, so the shape keeps today's look;
+- a colour whose hue is near a Pad tone's maps to that tone; a near-white, near-black or low-chroma colour maps to the ground; an unparsable colour or `transparent` maps to no colour, so the shape keeps today's look;
 - the result holds the fill and the ink for a label on it, and the ink meets WCAG AA 4.5:1 on that fill in both the light and the dark theme;
 - the same input and theme give the same output, and the mapping reads and writes no block source.
 
