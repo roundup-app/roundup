@@ -457,20 +457,10 @@ impl From<SteerError> for PromptError {
 }
 
 impl Shared {
-    /// SPA2: `id` runs, its Status is still `starting` and no `SessionStart` has arrived.
-    fn session_pending(&self, id: &str) -> bool {
-        matches!(self.runs().slot(id), Some(Slot::Running(run))
-            if run.session_started().is_none()
-                && !run.ended()
-                && !run.closing()
-                && run.view().status.as_ref().is_some_and(|s| s.kind == Kind::Working && s.label == "starting"))
-    }
-
     /// H11, H16: the one place a prompt is written to a Terminal. `first` marks the H12 first
     /// Steer, which goes before any Message. `text` goes out once, as one
     /// bracketed paste and then `\r` as a write of its own, when `id` is `idle`.
-    /// User slash commands also accept post-write local-command Signals (A2698a). `first` binds the initial Steer to its Attempt.
-    /// Nothing is written again on any failure.
+    /// User slash commands also accept post-write local-command Signals (A2698a). `first` binds the initial Steer to its Attempt. Nothing is written again on any failure.
     pub(super) async fn prompt(
         &self,
         id: &str,
@@ -487,12 +477,8 @@ impl Shared {
             id: id.to_owned(),
             name: name.to_owned(),
         };
-        // SPA2: before `SessionStart` the Agent is `starting`, not busy; its inbox holds the text
-        // until the session reads it.
         if first.is_none() && record.is_none() && !verbatim && self.session_pending(id) {
-            return self
-                .coordinate(Actor::daemon(), id, None, text.to_owned())
-                .await;
+            return self.queue_before_session(id, text).await;
         }
         let (terminal_id, attempt, submitted, slash_written) = loop {
             let mut completion = {
