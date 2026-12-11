@@ -246,18 +246,22 @@ const extent = (terminal: Terminal, known: Map<string, Known>, id: string): { co
 /** A replay writes in every frame: after BUSY_FRAMES of them in a row the viewport is reconciled once per STREAM_MS, since pictures that scroll past within it would be drawn and released unseen. */
 const streamScheduler = (reconcile: () => void) => {
   let frame: number | null = null;
+  let timer = false;
   let busy = 0;
   let wrote = false;
 
   const run = () => {
     frame = null;
+    timer = false;
     busy = wrote ? busy + 1 : 0;
     wrote = false;
     reconcile();
   };
 
   const schedule = () => {
-    frame ??= busy > BUSY_FRAMES ? window.setTimeout(run, STREAM_MS) : requestAnimationFrame(run);
+    if (frame !== null) return;
+    timer = busy > BUSY_FRAMES;
+    frame = timer ? window.setTimeout(run, STREAM_MS) : requestAnimationFrame(run);
   };
 
   return {
@@ -268,11 +272,12 @@ const streamScheduler = (reconcile: () => void) => {
     },
     cancel: () => {
       if (frame !== null) {
-        cancelAnimationFrame(frame);
-        clearTimeout(frame);
+        if (timer) clearTimeout(frame);
+        else cancelAnimationFrame(frame);
       }
 
       frame = null;
+      timer = false;
     },
   };
 };
