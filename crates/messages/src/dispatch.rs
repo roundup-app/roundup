@@ -125,6 +125,11 @@ impl Messages {
 }
 
 impl Messages {
+    /// The Message stored under `id`, if any.
+    pub fn find(&self, id: u32) -> Result<Option<Message>, Error> {
+        self.store()?.get(id)
+    }
+
     pub(super) fn get_or_not_found(&self, id: u32) -> Result<Message, Error> {
         self.store()?
             .get(id)?

@@ -89,6 +89,8 @@ mod ssh_hosts;
 mod storage_tests;
 #[cfg(test)]
 mod u6243_tests;
+#[cfg(test)]
+mod u9569_tests;
 
 mod kill;
 mod resume_turn;

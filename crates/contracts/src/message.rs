@@ -170,11 +170,15 @@ pub struct ResultConfidence {
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReportParams {
+    /// The Project key every other tool and link uses; the Project folder path is also accepted.
     pub project: String,
+    /// The Agent whose instruction is reported: an Agent name, id or `me`, never a Message id.
     pub id: String,
     pub key: crate::Text<256>,
+    /// The delivered instruction revision this report answers.
     pub delivery: String,
     pub target: ResultTarget,
+    /// A Deliverable id returned by `deliverable_publish`, never a Pad name: publish the Pad's revision first.
     pub output: crate::deliverable::DeliverableId,
     pub result: crate::Text<8192>,
     pub next: crate::Text<8192, { crate::text::BLANK }>,
@@ -437,6 +441,24 @@ mod tests {
             parse(json!({"caveats": [" "]})).is_err(),
             "a blank caveat is refused"
         );
+    }
+
+    /// U9569a: the schema says what each field of a report takes.
+    #[test]
+    fn u9569a_the_report_schema_names_each_field() {
+        let schema = schemars::schema_for!(ReportParams).to_value();
+        let says = |field: &str, words: &[&str]| {
+            let text = schema["properties"][field]["description"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{field} has a description"));
+            for word in words {
+                assert!(text.contains(word), "{field}: {text}");
+            }
+        };
+        says("id", &["Agent", "never a Message id"]);
+        says("project", &["Project key", "folder path"]);
+        says("delivery", &["delivered instruction revision"]);
+        says("output", &["deliverable_publish", "never a Pad name"]);
     }
 
     /// U7287c: a report stored before U7287 reads and writes back its own bytes, so an equal
