@@ -51,7 +51,7 @@ async fn dv3_revoked_access_survives_recreation_and_restart() {
     );
     assert_eq!(
         source_state(&db, second.incarnation).unwrap(),
-        PadSourceState::Live(second)
+        PadSourceState::Live(Box::new(second))
     );
 }
 
@@ -89,7 +89,7 @@ async fn dv2_source_incarnation_survives_edits_home_and_restart() {
         .unwrap();
     assert_eq!(
         source_state(&snapshot, first.incarnation).unwrap(),
-        PadSourceState::Live(first.clone())
+        PadSourceState::Live(Box::new(first.clone()))
     );
     snapshot.commit().unwrap();
     project.restart(&[]);
@@ -146,7 +146,7 @@ async fn dv3_rejected_file_deletion_restarts_without_denial_then_retry_commits()
     project.restart(&[]);
     assert_eq!(
         source_state(&db, first.incarnation).unwrap(),
-        PadSourceState::Live(first.clone())
+        PadSourceState::Live(Box::new(first.clone()))
     );
     std::fs::remove_dir(&file).unwrap();
     std::fs::write(&file, "keep").unwrap();

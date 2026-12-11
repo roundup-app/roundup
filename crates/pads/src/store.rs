@@ -30,7 +30,7 @@ pub enum PadDeletion {
 /// Unknown is never permission to substitute a name or grant access.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PadSourceState {
-    Live(PadSource),
+    Live(Box<PadSource>),
     Deleted(PadDeletion),
     Unknown,
 }
@@ -65,10 +65,10 @@ pub fn source_state(db: &Connection, incarnation: i64) -> rusqlite::Result<PadSo
         |row| {
             let deletion: Option<String> = row.get(8)?;
             match deletion.as_deref() {
-                None => Ok(PadSourceState::Live(PadSource {
+                None => Ok(PadSourceState::Live(Box::new(PadSource {
                     incarnation: row.get(5)?,
                     pad: row_to_pad(row)?,
-                })),
+                }))),
                 Some("user") => Ok(PadSourceState::Deleted(PadDeletion::User)),
 
                 Some("cleanup") => Ok(PadSourceState::Deleted(PadDeletion::Cleanup)),

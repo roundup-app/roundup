@@ -82,7 +82,7 @@ async fn u3789a_rename_retains_creation_and_content_after_restart() {
         let source = pads::source(&db, "Plan").unwrap().unwrap();
         assert_eq!(
             pads::source_state(&db, source.incarnation).unwrap(),
-            pads::PadSourceState::Live(source)
+            pads::PadSourceState::Live(Box::new(source))
         );
     }
 }

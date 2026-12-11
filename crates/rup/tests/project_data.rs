@@ -232,7 +232,7 @@ async fn dv2_retained_revision_n2_with_worktrees_on_only_the_worktree_folders_ap
         .unwrap();
     assert_eq!(
         pads::source_state(&db, before.incarnation).unwrap(),
-        pads::PadSourceState::Live(before.clone())
+        pads::PadSourceState::Live(Box::new(before.clone()))
     );
     client
         .request("rail.remove", json!({"id":ids[0]}))
@@ -241,7 +241,7 @@ async fn dv2_retained_revision_n2_with_worktrees_on_only_the_worktree_folders_ap
     assert!(!worktree.exists());
     assert_eq!(
         pads::source_state(&db, before.incarnation).unwrap(),
-        pads::PadSourceState::Live(before)
+        pads::PadSourceState::Live(Box::new(before))
     );
     project.restart(&[]);
     let client = project.client().await;
