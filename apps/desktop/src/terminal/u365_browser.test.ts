@@ -175,3 +175,16 @@ it.skipIf(!captureDir("U365")).each(process.env.U500_BASE_ROOT ? [true, false] :
 
   await browser("record", "stop");
 }, 120_000);
+
+it("u365c_escaped_space_path_opens_from_each_wrapped_row", async () => {
+  await load();
+  await output("\x1b[2J\x1b[H" + "x ".repeat(30) + "/Users/me/Library/Application\\ Support/roundup/wt/row.png");
+  const want = [{ kind: "path", path: "/Users/me/Library/Application Support/roundup/wt/row.png", line: null }];
+
+  for (const row of [0, 1]) {
+    await read("window.__fake.app.openedTargets.length = 0");
+    await move(row === 0 ? 62 : 2, row); await click();
+    await wait("window.__fake.app.openedTargets.length === 1");
+    expect(await opened()).toEqual(want);
+  }
+}, 60_000);
