@@ -31,6 +31,51 @@ const advance = (terminal: Terminal, cols: number, rows: number) => {
 
 const ELEMENT_CAP = 512;
 
+type Blobs = { acquire: (path: string, owner: string) => Promise<string | null>; release: (owner: string) => void };
+
+/**
+ * WebKit keeps the decoded bitmap of an `asset:` image in its memory cache after the element is gone.
+ * A picture is read once per path into a blob URL that is revoked when its last element leaves the viewport, so nothing outlives the view.
+ */
+const blobStore = (): Blobs => {
+  const byPath = new Map<string, { url: Promise<string | null>; owners: Set<string> }>();
+  const pathOf = new Map<string, string>();
+
+  const fetchUrl = async (path: string) => {
+    try {
+      const response = await fetch(pictureUrl(path));
+
+      return response.ok ? URL.createObjectURL(await response.blob()) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  return {
+    acquire: (path, owner) => {
+      const entry = byPath.get(path) ?? { url: fetchUrl(path), owners: new Set<string>() };
+
+      byPath.set(path, entry);
+      entry.owners.add(owner);
+      pathOf.set(owner, path);
+
+      return entry.url;
+    },
+    release: (owner) => {
+      const path = pathOf.get(owner);
+      const entry = path === undefined ? undefined : byPath.get(path);
+
+      pathOf.delete(owner);
+      entry?.owners.delete(owner);
+
+      if (path === undefined || !entry || entry.owners.size > 0) return;
+
+      byPath.delete(path);
+      void entry.url.then((url) => { if (url) URL.revokeObjectURL(url); });
+    },
+  };
+};
+
 const BUSY_FRAMES = 3;
 
 const STREAM_MS = 100;
@@ -45,7 +90,7 @@ const sizeElement = (image: HTMLImageElement, slice: Slice) => {
 };
 
 /** The element for one slice: the whole picture, offset so the slice's cells show their part. */
-const pictureElement = (slice: Slice, cache: Map<string, HTMLImageElement>): HTMLImageElement => {
+const pictureElement = (slice: Slice, cache: Map<string, HTMLImageElement>, blobs: Blobs): HTMLImageElement => {
   const cached = cache.get(slice.element);
   const image = cached && !cached.parentElement?.isConnected ? cached : document.createElement("img");
 
@@ -69,7 +114,7 @@ const pictureElement = (slice: Slice, cache: Map<string, HTMLImageElement>): HTM
   image.addEventListener("load", () => { image.style.visibility = ""; });
   // listener-owner: the image lives only inside its decoration's element and goes with it.
   image.addEventListener("error", () => image.remove());
-  image.src = pictureUrl(slice.path);
+  void blobs.acquire(slice.path, slice.element).then((url) => { if (url && cache.get(slice.element) === image) image.src = url; });
 
   return image;
 };
@@ -241,6 +286,7 @@ export const attachPictures = (terminal: Terminal) => {
   let directs: Direct[] = [];
   let sequence = 0;
   const elements = new Map<string, HTMLImageElement>();
+  const blobs = blobStore();
   const cellSize = cellSizer(terminal);
   const shown = new Map<string, { decoration: IDecoration; marker: IMarker; cover: IDecoration | undefined }>();
 
@@ -293,7 +339,7 @@ export const attachPictures = (terminal: Terminal) => {
       if (element.firstChild) return;
 
       element.classList.add("terminal-picture-cells");
-      element.append(pictureElement(slice, elements));
+      element.append(pictureElement(slice, elements, blobs));
     });
 
     const cover = slice.spill ? terminal.registerDecoration({ marker, x: slice.x + slice.width, width: slice.spill, height: slice.height, layer: "top" }) : undefined;
@@ -314,11 +360,12 @@ export const attachPictures = (terminal: Terminal) => {
     shown.delete(key);
   };
 
-  /** A picture off the viewport keeps only its path: dropping `src` frees the decoded bitmap that the cached element would otherwise hold. */
+  /** A picture off the viewport keeps only its path: dropping `src` and revoking its blob frees the bitmap the cached element would otherwise hold. */
   const unload = (element: string, image: HTMLImageElement) => {
     image.removeAttribute("src");
     image.remove();
     elements.delete(element);
+    blobs.release(element);
   };
 
   const reconcile = () => {
