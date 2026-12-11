@@ -74,8 +74,13 @@
 .import-prompt:focus-visible,
 .note-form input:focus-visible,
 .note-form textarea:focus-visible,
+.app-combobox-input:focus-visible {
+  outline: var(--hairline-width) solid var(--form-border);
+  outline-offset: var(--stroke-width);
+}
+
+/* Controls with no caret keep the accent ring. */
 .app-select-trigger:focus-visible,
-.app-combobox-input:focus-visible,
 .app-checkbox-box:focus-visible,
 .app-switch-track:focus-visible,
 .app-radio-mark:focus-visible {
