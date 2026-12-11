@@ -7,11 +7,15 @@ import type * as message$ResultState from "./ResultState";
 import type * as message$ResultTarget from "./ResultTarget";
 /**  Agent and Attempt authorship comes from the authenticated connection and retained delivery. */
 export type ReportParams = {
+	/**  The Project key every other tool and link uses; the Project folder path is also accepted. */
 	project: string,
+	/**  The Agent whose instruction is reported: an Agent name, id or `me`, never a Message id. */
 	id: string,
 	key: string,
+	/**  The delivered instruction revision this report answers. */
 	delivery: string,
 	target: message$ResultTarget.ResultTarget,
+	/**  A Deliverable id returned by `deliverable_publish`, never a Pad name: publish the Pad's revision first. */
 	output: deliverable$DeliverableId.DeliverableId,
 	result: string,
 	next: string,

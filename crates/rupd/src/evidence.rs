@@ -19,12 +19,12 @@ fn unknown(cause: impl Into<String>) -> ResultObservation {
 }
 
 impl Daemon {
-    async fn result_instructions(
+    pub(crate) async fn result_instructions(
         &self,
         conn: &Conn,
         p: &ProgressParams,
     ) -> Result<Instructions, RpcError> {
-        if p.project != self.project.to_string_lossy() {
+        if !self.names_project(&p.project) {
             return Err(RpcError::forbidden("result belongs to another Project"));
         }
         let value = self
@@ -34,8 +34,66 @@ impl Daemon {
                 "agent.instructions",
                 json!({"id":p.id}),
             )
-            .await?;
+            .await;
+        let value = match value {
+            Err(error) => return Err(self.agent_not_message(&p.id, error).await),
+            Ok(value) => value,
+        };
         serde_json::from_value(value).map_err(RpcError::internal)
+    }
+
+    /// U9569b: a Project is named by its key or by its folder path.
+    pub(crate) fn names_project(&self, text: &str) -> bool {
+        text == self.project_key || text == self.project.to_string_lossy()
+    }
+
+    /// U9569c: a not-found Agent that is really a Message id names the Agent the Message went to.
+    pub(crate) async fn agent_not_message(&self, text: &str, error: RpcError) -> RpcError {
+        if error.code != rpc::code::NOT_FOUND {
+            return error;
+        }
+        let Some(message) = text
+            .parse::<u32>()
+            .ok()
+            .and_then(|id| self.holder().ok()?.find(id).ok()?)
+        else {
+            return error;
+        };
+        let agent = match self.rail().await {
+            Ok(nodes) => nodes.into_iter().find(|n| n.id == message.to),
+            Err(_) => None,
+        };
+        let hint = match agent {
+            Some(node) => format!("use the Agent `{}`, or `me`", node.name),
+            None => "use an Agent name or `me`".into(),
+        };
+        RpcError::new(
+            rpc::code::INVALID_PARAMS,
+            format!("`{text}` is a Message, but `id` takes an Agent; {hint}"),
+        )
+    }
+
+    /// U9569d: the Deliverable a report names; a Pad or an unknown id is no output.
+    pub(crate) async fn reported_output(
+        &self,
+        conn: &Conn,
+        p: &mut ReportParams,
+    ) -> Result<contracts::deliverable::Deliverable, RpcError> {
+        if self.names_project(&p.output.project) {
+            p.output.project = self.publications.project()?;
+        }
+        self.read_deliverable(conn, p.output.clone())
+            .map_err(|error| {
+                let foreign = matches!(error.data, Some(contracts::RpcErrorData::OtherProject));
+                if error.code == rpc::code::NOT_FOUND && !foreign {
+                    RpcError::new(
+                        rpc::code::INVALID_PARAMS,
+                        "output must be a Deliverable id from deliverable_publish; a Pad is not one: publish its revision, then report that id",
+                    )
+                } else {
+                    error
+                }
+            })
     }
 
     async fn result_availability(
@@ -224,7 +282,7 @@ impl Daemon {
         &self,
         conn: &Conn,
         messages: &Messages,
-        p: ReportParams,
+        mut p: ReportParams,
     ) -> Result<ResultReport, RpcError> {
         let progress = ProgressParams {
             project: p.project.clone(),
@@ -258,7 +316,7 @@ impl Daemon {
             .rev()
             .find(|r| matches!(r.instruction, contracts::agent::Instruction::Order { .. }))
             .map(|r| r.revision.clone());
-        let publication = self.read_deliverable(conn, p.output.clone())?;
+        let publication = self.reported_output(conn, &mut p).await?;
         if publication.maker != conn.actor {
             return Err(RpcError::forbidden("output belongs to another maker"));
         }
