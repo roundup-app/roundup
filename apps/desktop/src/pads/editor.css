@@ -50,14 +50,10 @@
     user-select: text;
   }
   .milkdown .ProseMirror-selectednode {
-    position: relative;
+    color: var(--accent);
   }
-  .milkdown .ProseMirror-selectednode::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border: var(--stroke-width) solid var(--accent);
-    pointer-events: none;
+  .milkdown hr.ProseMirror-selectednode {
+    border-color: currentColor;
   }
   .milkdown .ProseMirror-hideselection {
     caret-color: var(--transparent);

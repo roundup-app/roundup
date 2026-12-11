@@ -15,21 +15,22 @@ it("u9630a_a_selected_block_paints_no_fill_and_does_not_move", { retry: 0, timeo
   await wait("!!document.querySelector('.pad-name')");
   await openPad("!!document.querySelector('details[data-pad-agents] summary')");
 
-  const reports = await read<{ selector: string; found: boolean; same: boolean; ring: string; siblingSame: boolean }[]>(`(() => {
+  const reports = await read<{ selector: string; found: boolean; same: boolean; ring: string; plain: string; siblingSame: boolean }[]>(`(() => {
     const paint = el => { const all = [el, ...el.querySelectorAll('*')]; return all.map(e => { const s = getComputedStyle(e); return [s.backgroundColor, s.backgroundImage]; }); };
     const box = el => { const r = el?.getBoundingClientRect(); return r && [r.x, r.y, r.width, r.height]; };
     return ${JSON.stringify(blocks)}.map(selector => {
       const el = document.querySelector('.ProseMirror ' + selector);
       if (!el) return { selector, found: false };
       const next = el.nextElementSibling;
+      const plain = getComputedStyle(el).color;
       const before = { paint: paint(el), box: box(el) };
       const nextBefore = box(next);
       el.classList.add('ProseMirror-selectednode');
       const after = { paint: paint(el), box: box(el) };
-      const ring = getComputedStyle(el, '::after').borderTopStyle;
+      const ring = getComputedStyle(el).color;
       const nextAfter = box(next);
       el.classList.remove('ProseMirror-selectednode');
-      return { selector, found: true, same: JSON.stringify(after) === JSON.stringify(before), ring, siblingSame: JSON.stringify(nextAfter) === JSON.stringify(nextBefore) };
+      return { selector, found: true, plain, same: JSON.stringify(after) === JSON.stringify(before), ring, siblingSame: JSON.stringify(nextAfter) === JSON.stringify(nextBefore) };
     });
   })()`);
 
@@ -37,7 +38,7 @@ it("u9630a_a_selected_block_paints_no_fill_and_does_not_move", { retry: 0, timeo
     ...(report.found ? [] : ["missing"]),
     ...(report.same ? [] : ["paint or box changed"]),
     ...(report.siblingSame ? [] : ["sibling moved"]),
-    ...(report.ring === "none" ? ["no ring"] : []),
+    ...(report.ring === report.plain ? ["no cue"] : []),
   ].map(failure => `${report.selector}: ${failure}`));
 
   // U9630a explicitly commissions this one painting guard (#9630).
