@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 use agents::claude_code::ClaudeCode;
 use agents::claude_code::background::Process;
-use agents::{AgentAdapter, Observation};
+use agents::{AgentAdapter, Observation, cut_payload};
 use contracts::{Kind, Status};
 use serde_json::{Value, json};
 
@@ -29,7 +29,8 @@ struct Marks {
     stop: bool,
 }
 
-/// The Status after each recorded event, with the event.
+/// The Status after each recorded event, with the event. Each Signal is the line `rup signal`
+/// spools (A8473m's cut), the only form the Daemon's Adapter reads.
 fn replay() -> Vec<(Marks, Option<Status>)> {
     let now = Arc::new(AtomicI64::new(0));
     let clock = Arc::clone(&now);
@@ -42,6 +43,10 @@ fn replay() -> Vec<(Marks, Option<Status>)> {
             opening: is_opening(&observation),
             answer: is_answer(&observation),
             stop: matches!(&observation, Observation::Signal(p) if p["hook_event_name"] == "Stop"),
+        };
+        let observation = match observation {
+            Observation::Signal(payload) => Observation::Signal(cut_payload(&payload)),
+            other => other,
         };
         if let Some(status) = adapter.observe(observation).changed {
             current = Some(status);

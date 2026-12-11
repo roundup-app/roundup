@@ -243,8 +243,8 @@ const extent = (terminal: Terminal, known: Map<string, Known>, id: string): { co
   return { cols: entry.cols, rows: entry.rows };
 };
 
-/** A replay writes in every frame: after BUSY_FRAMES of them in a row the viewport is reconciled once per STREAM_MS, since pictures that scroll past within it would be drawn and released unseen. */
-const streamScheduler = (reconcile: () => void) => {
+/** A replay writes in every frame: after BUSY_FRAMES of them in a row the viewport is reconciled once per STREAM_MS, and a picture draws only once its slice stayed in view across two of those reconciles, since pictures that scroll past within one would be drawn and released unseen. */
+const streamScheduler = (reconcile: (streaming: boolean) => void) => {
   let frame: number | null = null;
   let timer = false;
   let busy = 0;
@@ -255,7 +255,12 @@ const streamScheduler = (reconcile: () => void) => {
     timer = false;
     busy = wrote ? busy + 1 : 0;
     wrote = false;
-    reconcile();
+
+    const streaming = busy > BUSY_FRAMES;
+
+    reconcile(streaming);
+
+    if (streaming) schedule();
   };
 
   const schedule = () => {
@@ -373,16 +378,21 @@ export const attachPictures = (terminal: Terminal) => {
     blobs.release(element);
   };
 
-  const reconcile = () => {
+  let inView = new Set<string>();
+
+  const reconcile = (streaming: boolean) => {
     const slices = new Map(wanted().map(slice => [slice.key, slice]));
+    const seen = inView;
+
+    inView = streaming ? new Set(slices.keys()) : new Set();
 
     for (const key of [...shown.keys()]) if (!slices.has(key)) release(key);
 
-    for (const [key, slice] of slices) if (!shown.has(key)) draw(slice);
+    for (const [key, slice] of slices) if (!shown.has(key) && (!streaming || seen.has(key))) draw(slice);
 
-    const inView = new Set(Array.from(slices.values(), slice => slice.element));
+    const liveElements = new Set(Array.from(slices.values(), slice => slice.element));
 
-    for (const [element, image] of elements) if (!inView.has(element)) unload(element, image);
+    for (const [element, image] of elements) if (!liveElements.has(element)) unload(element, image);
   };
 
   const scheduler = streamScheduler(reconcile);

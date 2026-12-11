@@ -202,6 +202,8 @@ impl Shared {
                     runs.agent(id).is_some_and(|agent| {
                         agent.slot.attempt() == attempt
                             && channel_in(Some(agent)) == Some(Channel::Pending)
+                            && !matches!(&agent.slot, Slot::Running(run)
+                                if run.view().status.as_ref().is_some_and(|s| s.kind == Kind::Idle))
                     })
                 };
                 if !pending {
@@ -228,13 +230,8 @@ impl Shared {
                     Some(Slot::Running(run))
                         if run.attempt() == attempt && !run.ended() && !run.closing() =>
                     {
-                        if run.session_started().is_some()
-                            && run
-                                .view()
-                                .status
-                                .as_ref()
-                                .is_some_and(|status| status.kind == Kind::Idle)
-                        {
+                        let idle = matches!(&run.view().status, Some(s) if s.kind == Kind::Idle);
+                        if run.session_started().is_some() && idle {
                             return;
                         }
                     }
@@ -460,8 +457,7 @@ impl Shared {
     /// H11, H16: the one place a prompt is written to a Terminal. `first` marks the H12 first
     /// Steer, which goes before any Message. `text` goes out once, as one
     /// bracketed paste and then `\r` as a write of its own, when `id` is `idle`.
-    /// User slash commands also accept post-write local-command Signals (A2698a). `first` binds the initial Steer to its Attempt.
-    /// Nothing is written again on any failure.
+    /// User slash commands also accept post-write local-command Signals (A2698a). `first` binds the initial Steer to its Attempt. Nothing is written again on any failure.
     pub(super) async fn prompt(
         &self,
         id: &str,
@@ -478,6 +474,9 @@ impl Shared {
             id: id.to_owned(),
             name: name.to_owned(),
         };
+        if first.is_none() && record.is_none() && !verbatim && self.session_pending(id) {
+            return self.queue_before_session(id, text).await;
+        }
         let (terminal_id, attempt, submitted, slash_written) = loop {
             let mut completion = {
                 let mut runs = self.runs();
@@ -976,7 +975,7 @@ mod tests {
 
     #[tokio::test]
     async fn a2703a_prompt_errors_use_rail_names() {
-        let watched = Watched::named();
+        let watched = Watched::named().working();
         let agents = owner_agents(watched.shared.clone(), watched._dir.path());
         let busy = agents.prompt("7013", "hello").await.unwrap_err();
         assert!(matches!(busy, crate::PromptError::Busy { .. }));

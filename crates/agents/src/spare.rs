@@ -157,7 +157,7 @@ impl Shared {
             .unwrap_or_else(|| self.rail_view.data_dir.join("spares"))
     }
 
-    fn idle_spares(&self) -> Vec<PathBuf> {
+    fn spare_folders(&self) -> Vec<PathBuf> {
         let mut found: Vec<PathBuf> = std::fs::read_dir(self.spare_folder())
             .into_iter()
             .flatten()
@@ -166,6 +166,26 @@ impl Shared {
             .filter(|path| path.is_dir() && is_spare(path))
             .collect();
         found.sort();
+        found
+    }
+
+    /// SPA1: the `spare-<n>` folders an Agent holds as its Worktree, never a free Spare whatever
+    /// their `HEAD` reads.
+    fn owned_spares(&self) -> HashSet<PathBuf> {
+        let rail = self.rail();
+        self.spare_folders()
+            .into_iter()
+            .filter(|path| {
+                rail.worktree_owner_of(&path.to_string_lossy())
+                    .is_ok_and(|owner| owner.is_some())
+            })
+            .collect()
+    }
+
+    fn idle_spares(&self) -> Vec<PathBuf> {
+        let owned = self.owned_spares();
+        let mut found = self.spare_folders();
+        found.retain(|path| !owned.contains(path));
         found
     }
 
@@ -238,7 +258,8 @@ impl Shared {
             return;
         }
         let _one = self.spares.gate.lock().await;
-        self.read_git(|git, project| git.retire_old_spares(project))
+        let owned = self.owned_spares();
+        self.read_git(move |git, project| git.retire_old_spares(project, &owned))
             .await;
         let settings = self.spare_settings();
         self.refresh_spares(&settings).await;

@@ -146,6 +146,41 @@ fn schema_of<P: JsonSchema>() -> JsonObject {
     schemars::schema_for!(P).ensure_object().clone()
 }
 
+/// M9570: the tool with its description ending in the schema's property names, for a client that lists no schemas.
+fn with_arguments(tool: &Tool) -> Tool {
+    let mut tool = tool.clone();
+    let Some(properties) = tool
+        .input_schema
+        .get("properties")
+        .and_then(Value::as_object)
+    else {
+        return tool;
+    };
+    if properties.is_empty() {
+        return tool;
+    }
+    let required: Vec<&str> = tool
+        .input_schema
+        .get("required")
+        .and_then(Value::as_array)
+        .map(|names| names.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let names: Vec<String> = properties
+        .keys()
+        .map(|name| {
+            let mark = if required.contains(&name.as_str()) {
+                ""
+            } else {
+                "?"
+            };
+            format!("{name}{mark}")
+        })
+        .collect();
+    let description = tool.description.as_deref().unwrap_or_default();
+    tool.description = Some(format!("{description} Arguments: {}", names.join(", ")).into());
+    tool
+}
+
 fn offered<P: JsonSchema>(method: &'static str, description: &'static str) -> Offered {
     offer(method, description, schema_of::<P>(), Input::Arguments)
 }
@@ -764,7 +799,11 @@ impl ServerHandler for Shim {
         // whatever comes after that page, which is nothing.
         let tools = match request.and_then(|r| r.cursor) {
             Some(_) => Vec::new(),
-            None => self.tools.iter().map(|offer| offer.tool.clone()).collect(),
+            None => self
+                .tools
+                .iter()
+                .map(|offer| with_arguments(&offer.tool))
+                .collect(),
         };
         Ok(ListToolsResult::with_all_items(tools)
             .with_ttl_ms(TOOLS_TTL_MS)

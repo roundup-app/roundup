@@ -90,7 +90,10 @@ describe.each(kinds)("vf1 full screen: $language", (kind) => {
 
     for (const close of [() => fireEvent.keyDown(must(layer()), { key: "Escape" }), () => fireEvent.click(must(must(layer()).querySelector("button"))), () => { const backdrop = must(document.querySelector(".app-dialog-backdrop"));
 
- for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) fireEvent(backdrop, new MouseEvent(type, { bubbles: true, button: 0 })); }]) {
+ for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) fireEvent(backdrop, new MouseEvent(type, { bubbles: true, button: 0 }));
+
+ // ui-sdk swallows the click that follows an outside press; the layer is gone by then, so the click is sent to what lies beneath, or the next test's first click is the one swallowed.
+ fireEvent.click(document.body); }]) {
       fireEvent.click(control);
       await waitFor(() => expect(layer()?.querySelector(kind.ready)).not.toBeNull());
       close();
@@ -101,6 +104,29 @@ describe.each(kinds)("vf1 full screen: $language", (kind) => {
   });
 
   it("vf1_opening_and_leaving_write_no_text", async () => {
+    const { app, control, layer } = await open(kind);
+
+    fireEvent.click(control);
+    await waitFor(() => expect(layer()).not.toBeNull());
+    fireEvent.click(must(must(layer()).querySelector("button")));
+    await waitFor(() => expect(layer()).toBeNull());
+    expect(app.calls.filter((call) => call.method === "pad.write")).toHaveLength(0);
+  });
+});
+
+describe("vf2 the full-screen tests do not depend on each other", () => {
+  it("vf2_opening_and_leaving_write_no_text_passes_after_the_close_test", async () => {
+    const kind = must(kinds[0]);
+    const first = await open(kind);
+
+    fireEvent.click(first.control);
+    await waitFor(() => expect(first.layer()).not.toBeNull());
+    const backdrop = must(document.querySelector(".app-dialog-backdrop"));
+
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) fireEvent(backdrop, new MouseEvent(type, { bubbles: true, button: 0 }));
+    fireEvent.click(document.body);
+    await waitFor(() => expect(first.layer()).toBeNull());
+
     const { app, control, layer } = await open(kind);
 
     fireEvent.click(control);

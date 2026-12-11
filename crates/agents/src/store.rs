@@ -576,6 +576,15 @@ pub(super) mod tests {
             watched
         }
 
+        /// `named()`'s Agent past `SessionStart` and mid-turn, so a prompt to it is Busy.
+        pub(crate) fn working(self) -> Self {
+            let payload = json!({"hook_event_name": "UserPromptSubmit"});
+            self.shared
+                .observe(Actor::daemon(), "7013", "1", Observation::Signal(payload))
+                .unwrap();
+            self
+        }
+
         pub(crate) fn signal(&self, event: &str) {
             let payload = json!({"hook_event_name": event, "tool_name": "Bash"});
             self.shared
