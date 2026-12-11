@@ -59,7 +59,7 @@ impl Shared {
                 tokio::select! {
                     noted = &mut note => match noted {
                         Ok(()) => unread.await.unwrap_or(Ok(())),
-                        other => other,
+                        Err(err) => unread.await.unwrap_or(Err(err)),
                     },
                     typed = &mut unread => match typed {
                         Some(typed) => typed,
@@ -290,16 +290,12 @@ impl Shared {
         attempt: &str,
         text: &str,
     ) -> Option<Result<(), SteerError>> {
-        // `None`: the Attempt is gone; else whether its session started, and its finish count.
+        // `None`: the Attempt is gone; else whether its session started, and its Signal count.
         let state = || match self.runs().slot(id) {
             Some(Slot::Running(run))
                 if run.attempt() == attempt && !run.ended() && !run.closing() =>
             {
-                let status = run.view().status.clone();
-                Some((
-                    run.session_started().is_some(),
-                    status.as_ref().map(|s| s.finished.clone()),
-                ))
+                Some((run.session_started().is_some(), run.signals()))
             }
             _ => None,
         };
@@ -313,13 +309,13 @@ impl Shared {
             }
         };
         let _ = tokio::time::timeout(self.first_prompt_bound, started).await;
-        let Some((true, finished)) = state() else {
+        let Some((true, heard)) = state() else {
             return None;
         };
         let taken = async {
             loop {
                 let observed = self.events.observed.notified();
-                let done = state().is_none_or(|(_, now)| now != finished);
+                let done = state().is_none_or(|(_, now)| now != heard);
                 if done {
                     return;
                 }
@@ -578,7 +574,9 @@ impl Shared {
                         _ => not_found(&name),
                     }));
                 };
+                // U9571b: a first prompt whose bound passed is written no more.
                 if first.is_some_and(|attempt| attempt != run.attempt())
+                    || (first.is_some() && !run.first().pending())
                     || run.ended()
                     || run.closing()
                     || run.view().ended
@@ -627,14 +625,13 @@ impl Shared {
                 {
                     completion
                 } else {
-                    // U9571a: a started session still `starting` takes its first prompt typed.
+                    // U9571a: a started session that heard only its `SessionStart` is at an empty
+                    // input, whatever a note it never read made its Status; it takes its first
+                    // prompt typed.
                     let waiting_input = first.is_some()
                         && run.session_started().is_some()
-                        && run
-                            .view()
-                            .status
-                            .as_ref()
-                            .is_some_and(|s| s.kind == Kind::Working && s.label == "starting");
+                        && run.signals() <= 1
+                        && kind == Kind::Working;
                     if ahead
                         || !(matches!(kind, Kind::Idle | Kind::Error)
                             || answers_text

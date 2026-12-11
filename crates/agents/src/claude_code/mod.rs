@@ -798,7 +798,7 @@ impl ClaudeCode {
                 let ended = self.clear_stall();
                 self.retitle(&title).or(ended)
             }
-            Observation::Program { .. } if self.waiting.is_some() => None,
+            Observation::Program { .. } if self.waiting.is_some() || self.silent => None,
             Observation::Program { status, .. } => self.settle(status.kind, status.label),
             Observation::Delivered => self.delivered(),
             Observation::Silent

@@ -32,12 +32,20 @@ fn idle_claude(project: &Path) {
         )
         .replace("hook('Stop', {})\nprint('READY', flush=True)", "print('READY', flush=True)")
         .replace(
+            "    if data == b'\\r' and (os.path.isfile('order-submit')):",
+            "    if os.path.isfile('swallow'): pending = b''\n    if data == b'\\r' and (os.path.isfile('order-submit')):",
+        )
+        .replace(
             "        print('SUBMITTED', flush=True)",
             "        open('submitted-' + agent + '.log', 'a').write(text.replace('\\n', ' ') + '\\n')\n        print('SUBMITTED', flush=True)",
         )
         .replace(
             "if not os.path.isfile('missing-session-start'):",
             "if os.path.isfile('question'):\n    print('Do you trust this directory? (y/n)', flush=True)\n    while os.path.isfile('question'): time.sleep(0.02)\nif not os.path.isfile('missing-session-start'):",
+        )
+        .replace(
+            "print('\\033]0;✳ Ready\\007', flush=True)\nsettings",
+            "if not os.path.isfile('missing-session-start'): print('\\033]0;✳ Ready\\007', flush=True)\nsettings",
         );
     std::fs::write(path, fake).unwrap();
     std::fs::write(project.join("order-submit"), "").unwrap();
@@ -176,6 +184,7 @@ async fn u9571b_a_silent_starting_child_becomes_idle_after_the_bound() {
     })
     .await;
     std::fs::write(run.dir.path().join("missing-session-start"), "").unwrap();
+    std::fs::write(run.dir.path().join("swallow"), "").unwrap();
     let node = spawn(&run, "silent", "Do the thing").await;
     assert_eq!(status(&run, &node).await["label"], "starting");
     tokio::time::timeout(BOUND, async {
@@ -196,15 +205,10 @@ async fn u9571b_agent_prompt_reaches_a_child_that_was_silent() {
     })
     .await;
     std::fs::write(run.dir.path().join("missing-session-start"), "").unwrap();
+    std::fs::write(run.dir.path().join("swallow"), "").unwrap();
     let node = spawn(&run, "silent", "Do the thing").await;
-    let mut last = String::new();
-    for _ in 0..150 {
-        let now = format!("{} {}", status(&run, &node).await, delivery(&run, &node).await["state"]);
-        if now != last { eprintln!("DBG {now}"); last = now; }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
     until_delivery_leaves_prepared(&run, &node).await;
-    eprintln!("DBG {} {}", status(&run, &node).await, delivery(&run, &node).await);
+    std::fs::remove_file(run.dir.path().join("swallow")).unwrap();
     run.user
         .request(
             "agent.prompt",
@@ -212,8 +216,8 @@ async fn u9571b_agent_prompt_reaches_a_child_that_was_silent() {
         )
         .await
         .unwrap();
-    until_submitted(&run, &node, 2).await;
-    assert!(submitted(&run, &node)[1].contains("again please"));
+    until_submitted(&run, &node, 1).await;
+    assert!(submitted(&run, &node)[0].contains("again please"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
