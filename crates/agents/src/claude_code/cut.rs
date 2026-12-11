@@ -6,6 +6,7 @@
 
 use serde_json::{Map, Value, json};
 
+use super::status_label::answered;
 use super::toolcall::{SUMMARY_MAX, preview};
 
 /// Identifiers and event words: a UUID is 36 characters, a tool name is cut at 64 by its reader.
@@ -21,6 +22,9 @@ const SUMMARY_FIELDS: [&str; 3] = ["pattern", "query", "url"];
 /// What a spooled `PreToolUse` carries for `tool_input`'s whole `arguments`: the preview, which
 /// states how many bytes it cut, so the cut line shows the same ToolCall as the whole payload.
 pub const ARGUMENTS: &str = "roundup_arguments";
+/// What a spooled `PostToolUse` carries, `true`, when its `tool_response` has the user's answers:
+/// the response is cut to a preview string, from which no answer can be read (RQ3).
+pub const ANSWERED: &str = "roundup_answered";
 
 /// The sum of a `usage` object's input, cache-read and cache-creation tokens, as `overview_cache`
 /// reads it.
@@ -154,6 +158,7 @@ pub fn payload(payload: &Value) -> Value {
                 "tool_response"
             };
             keep(key, result.map(|v| Value::from(preview(v))));
+            keep(ANSWERED, answered(payload).then_some(Value::Bool(true)));
         }
         _ => keep("error", error.and_then(|v| head(v, SHORT))),
     }
