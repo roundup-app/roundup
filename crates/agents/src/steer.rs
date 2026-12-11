@@ -978,7 +978,7 @@ mod tests {
 
     #[tokio::test]
     async fn a2703a_prompt_errors_use_rail_names() {
-        let watched = Watched::named();
+        let watched = Watched::named().working();
         let agents = owner_agents(watched.shared.clone(), watched._dir.path());
         let busy = agents.prompt("7013", "hello").await.unwrap_err();
         assert!(matches!(busy, crate::PromptError::Busy { .. }));

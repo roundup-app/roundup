@@ -160,13 +160,11 @@ async fn h11_an_agent_that_is_not_idle_is_busy_and_nothing_is_written() {
     let f = Arc::new(frozen(Fixture::running(RECORD), BOUND));
     let node = f.spawn(None, None).await.unwrap();
 
-    let err = steer(&f, &node.id, "early").await.unwrap().unwrap_err();
-    assert_eq!(err.code, code::BUSY);
-    assert!(err.message.contains("Working"), "{}", err.message);
-
+    signal(&f, &node.id, "SessionStart").await;
     signal(&f, &node.id, "UserPromptSubmit").await;
     let err = steer(&f, &node.id, "mid-turn").await.unwrap().unwrap_err();
     assert_eq!(err.code, code::BUSY);
+    assert!(err.message.contains("Working"), "{}", err.message);
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(read(&typed(&f)), "");
 }
