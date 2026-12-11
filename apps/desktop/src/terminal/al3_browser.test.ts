@@ -77,7 +77,7 @@ it.each(["agent", "door", "shell"])("u365c_a_wrapped_roundup_link_opens_the_obje
 it("u365c_a_wrapped_roundup_link_never_reaches_the_browser", async () => {
   await load();
   const id = await readsAgent();
-  await output(`\x1b[2J\x1b[Hhttps://roundup://agent/${id}?project=${KEY}`);
+  await output(`\x1b[2J\x1b[H\x1b[0mhttps://roundup://agent/${id}?project=${KEY}`);
   await move(3); await click();
   await wait("window.__fake.app.calls.some(c => c.method === 'link.read')");
   await settled();
