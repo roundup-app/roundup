@@ -8,7 +8,7 @@ type Chart = Extract<Element, { kind: "statechart" }>;
 
 const HEIGHT = 24;
 
-/** The ×N count's size; the label's is `--text-small`, read where it is drawn. */
+/** The ×N count's size, as `.panel-chart-visits` draws it; the label's is `--text-small`, read where it is drawn. */
 const VISITS = "10px";
 
 /** The current state's label weight, as `.panel-chart-label[data-state="now"]` draws it. */
@@ -95,24 +95,27 @@ const layoutOf = async (chart: Chart, sized: Sized[], load: () => Promise<Layout
 
 const pathOf = (points: readonly { x: number; y: number }[]): string => points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.y}`).join(" ");
 
+/** How a state draws: the current one, one the run passed, or one it has not reached. */
+const stageOf = (id: string, mark: boolean, current: string | null | undefined): "now" | "past" | "later" => id === current ? "now" : mark ? "past" : "later";
+
 const Drawn = (props: { chart: Chart; sized: Sized[]; layout: Layout; open: (agent: string) => void }) => {
   const at = (id: string) => props.layout.boxes[id] ?? { x: 0, y: 0 };
   const tone = () => props.chart.tone ?? "accent";
 
-  return <svg class="panel-chart-drawing" role="group" aria-label="Statechart" viewBox={`-2 -2 ${props.layout.width + 4} ${props.layout.height + 4}`} style={{ "max-width": `${props.layout.width + 4}px` }}>
+  return <svg class="panel-chart-drawing" role="group" aria-label={copy.chart} viewBox={`-2 -2 ${props.layout.width + 4} ${props.layout.height + 4}`} style={{ "max-width": `${props.layout.width + 4}px` }}>
     <defs>
       <marker id="panel-chart-head" class="panel-chart-head" data-taken="" viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L8 4 L0 8 Z" /></marker>
       <marker id="panel-chart-head-idle" class="panel-chart-head" viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L8 4 L0 8 Z" /></marker>
     </defs>
     <For each={props.chart.arrows}>{arrow => <path class="panel-chart-arrow" data-taken={arrow.taken ? "" : undefined} d={pathOf(props.layout.routes[`${arrow.from}>${arrow.to}`] ?? [])} marker-end={`url(#panel-chart-head${arrow.taken ? "" : "-idle"})`} />}</For>
     <For each={props.sized}>{box => {
-      const state = () => box.id === props.chart.current ? "now" : box.mark ? "past" : "later";
+      const state = () => stageOf(box.id, box.mark, props.chart.current);
 
       const body = <>
         <rect class="panel-chart-box" data-state={state()} data-tone={state() === "now" ? tone() : undefined} width={box.width} height={HEIGHT} rx={HEIGHT / 2} />
         <Show when={box.mark}><path class="panel-chart-tick" d="M12 12.5 L15 15.5 L20 9" /></Show>
         <text class="panel-chart-label" data-state={state()} x={12 + (box.mark ? MARK : 0)} y={HEIGHT / 2}>{box.label}</text>
-        <Show when={box.times > 0}><text class="panel-chart-visits" font-size={VISITS} x={12 + (box.mark ? MARK : 0) + box.text + 4} y={HEIGHT / 2}>{`×${box.visits}`}</text></Show>
+        <Show when={box.times > 0}><text class="panel-chart-visits" x={12 + (box.mark ? MARK : 0) + box.text + 4} y={HEIGHT / 2}>{`×${box.visits}`}</text></Show>
       </>;
 
       return <g class="panel-chart-state" transform={`translate(${at(box.id).x} ${at(box.id).y})`}>

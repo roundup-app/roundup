@@ -209,7 +209,7 @@
 .panel-chart-label { fill: var(--disabled); font-size: var(--text-small); }
 .panel-chart-label[data-state="past"] { fill: var(--grey); }
 .panel-chart-label[data-state="now"] { fill: var(--text); font-weight: 600; }
-.panel-chart-visits { fill: var(--meta); }
+.panel-chart-visits { fill: var(--meta); font-size: 10px; }
 .panel-chart-open { cursor: default; }
 .panel-chart-open:focus-visible { outline: none; }
 .panel-chart-open:focus-visible .panel-chart-box { stroke: var(--text); }

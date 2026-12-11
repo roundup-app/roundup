@@ -15,6 +15,7 @@ export const copy = {
   moreLines: (lines: number, characters: number) => `${lines} more lines · ${characters} characters`,
   showEarlier: (count: number) => `Show ${count} earlier`,
   beat: (option: string) => `beat ${option}`,
+  chart: "Statechart",
   chartFailed: "This Todo's chart did not draw.",
   refused: (message: string) => `Not allowed: ${message}`,
 } as const;

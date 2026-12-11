@@ -192,6 +192,8 @@
  "src/extensions/u8069_panel.test.tsx": 2,
  "src/extensions/u8070_detail.test.tsx": 4,
  "src/extensions/u8071_approval.test.ts": 1,
+ "src/extensions/u8083_statechart.test.tsx": 2,
+ "src/extensions/u8083_statechart_shift.test.tsx": 1,
  "src/feedback/u7210_feedback.test.tsx": 3,
  "src/fork/fs5979_fork_sheet.test.tsx": 8,
  "src/header/pu10_day_menu.test.tsx": 3,
