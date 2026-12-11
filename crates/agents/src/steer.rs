@@ -33,7 +33,9 @@ impl Shared {
                     Err(_) => log::warn!("agents: startup Context for {id} timed out"),
                 }
             }
+            eprintln!("DBG waiting");
             shared.wait_for_channel(&id, &attempt).await;
+            eprintln!("DBG waited");
             // U7946c: this task is the spawn's only write of its first prompt, so it lands once,
             // however late `SessionStart` arrives.
             let delivery = crate::rail::agent_id(&id)
@@ -199,9 +201,12 @@ impl Shared {
                 let observed = self.events.observed.notified();
                 let pending = {
                     let runs = self.runs();
+                    // TS14: a Terminal at its prompt has no use for the Channel to take its text.
                     runs.agent(id).is_some_and(|agent| {
                         agent.slot.attempt() == attempt
                             && channel_in(Some(agent)) == Some(Channel::Pending)
+                            && !matches!(&agent.slot, Slot::Running(run)
+                                if run.view().status.as_ref().is_some_and(|s| s.kind == Kind::Idle))
                     })
                 };
                 if !pending {

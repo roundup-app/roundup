@@ -34,10 +34,9 @@ pub(crate) fn hookless(
 }
 
 impl ClaudeCode {
-    /// TS13: still `starting`, with no Signal yet and no first prompt owed by a later typing.
+    /// TS13, TS15: still `starting`, with no Signal yet; an Agent owing a first prompt included.
     pub(super) fn starting_unsignalled(&self) -> bool {
         self.hooked
-            && !self.awaiting_prompt
             && self.ending == Ending::Running
             && self
                 .status
