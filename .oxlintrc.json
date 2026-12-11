@@ -26,7 +26,8 @@
     {
       "name": "solid",
       "specifier": "eslint-plugin-solid"
-    }
+    },
+    "./.claude/sound/plugin.mjs"
   ],
   "settings": {
     "solid": {
@@ -97,7 +98,17 @@
       }
     ],
     "typescript/switch-exhaustiveness-check": "error",
-    "typescript/no-non-null-assertion": "error"
+    "typescript/no-non-null-assertion": "error",
+    "sound/generics-only-for-a-real-relationship-between-inputs-and-output": "warn",
+    "sound/lookup-table-over-conditional-chain": "warn",
+    "sound/single-expression-construction": "warn",
+    "sound/side-effects-visible-at-the-call-site": "warn",
+    "sound/predicate-names-ask-a-question": "warn",
+    "sound/external-call-timeout": "warn",
+    "sound/steady-state-not-growth-state": "warn",
+    "sound/parse-dont-validate-at-every-untyped-boundary": "warn",
+    "sound/static-domain-tables-use-as-const-satisfies": "warn",
+    "sound/import-points-toward-stabler-code": "error"
   },
   "overrides": [
     {
