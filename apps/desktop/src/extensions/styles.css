@@ -29,8 +29,7 @@
 
 .panel-title { margin: 0; font-size: var(--text-title); font-weight: 600; }
 
-.panel-stack { display: flex; flex-direction: column; gap: 0; min-height: 0; }
-.panel-stack > * + * { margin-top: var(--space-5); }
+.panel-stack { display: flex; flex-direction: column; gap: var(--space-5); min-height: 0; }
 
 .panel-stack:has(> .panel-split) { flex: 1; }
 
@@ -44,7 +43,7 @@
 
 .panel-sentence { margin: 0; color: var(--grey); font-size: var(--text-row); }
 
-.panel-stack > .panel-lead + .panel-sentence { margin-top: var(--space-2); }
+.panel-head { display: flex; flex-direction: column; gap: var(--space-2); }
 
 .panel-link { display: inline; min-height: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-decoration: underline dotted var(--hairline); text-underline-offset: 0.2em; cursor: default; position: relative; }
 .panel-link::after { content: ""; position: absolute; inset: calc(var(--space-1) * -1) 0; }

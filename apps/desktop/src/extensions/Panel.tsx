@@ -35,6 +35,8 @@ const drawStack = (element: Of<"stack">, _id: string, context: Context): JSX.Ele
   const waits = element.children.filter(child => context.panel.elements[child]?.kind === "wait-row");
   const others = element.children.filter(child => !waits.includes(child));
 
+  const headed = context.panel.elements[others[0] ?? ""]?.kind === "heading" && context.panel.elements[others[1] ?? ""]?.kind === "sentence";
+
   const open = () => {
     const chosen = context.chosen === undefined ? undefined : context.panel.elements[context.chosen];
 
@@ -48,7 +50,8 @@ const drawStack = (element: Of<"stack">, _id: string, context: Context): JSX.Ele
   };
 
   return <div class="panel-stack">
-    {drawAll(others, context)}
+    {headed ? <div class="panel-head">{drawAll(others.slice(0, 2), context)}</div> : null}
+    {drawAll(headed ? others.slice(2) : others, context)}
     <Show when={waits.length > 0}>
       <div class="panel-split">
         <div class="panel-list">
