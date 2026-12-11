@@ -26,7 +26,7 @@ it("u9630a_a_selected_block_paints_no_fill_and_does_not_move", { retry: 0, timeo
       const nextBefore = box(next);
       el.classList.add('ProseMirror-selectednode');
       const after = { paint: paint(el), box: box(el) };
-      const ring = getComputedStyle(el).outlineStyle;
+      const ring = getComputedStyle(el, '::after').borderTopStyle;
       const nextAfter = box(next);
       el.classList.remove('ProseMirror-selectednode');
       return { selector, found: true, same: JSON.stringify(after) === JSON.stringify(before), ring, siblingSame: JSON.stringify(nextAfter) === JSON.stringify(nextBefore) };
