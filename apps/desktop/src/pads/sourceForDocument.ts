@@ -19,6 +19,34 @@ const comparable = (node: DocumentNode): DocumentNode => {
   return node.type.create(attrs, content, node.marks);
 };
 
+/** P9640b: kept blocks whose table was resized take the new delimiter row; the text before the first such block is carried over from `cursor`. */
+const resizeKept = (source: string, blocks: { from: number; to: number }[], nodes: DocumentNode[], cursor: number) => {
+  let text = "";
+
+  blocks.forEach((block, i) => {
+    const kept = source.slice(block.from, block.to);
+    const resized = withWidths(kept, nodes[i]!);
+
+    if (resized === kept) return;
+    text += source.slice(cursor, block.from) + resized;
+    cursor = block.to;
+  });
+
+  return { text, cursor };
+};
+
+const afterStartsOf = (changes: { added?: boolean; removed?: boolean; count: number }[]) => {
+  let at = 0;
+
+  return changes.map((change) => {
+    const start = at;
+
+    if (!change.removed) at += change.count;
+
+    return start;
+  });
+};
+
 const equal = (left: DocumentNode, right: DocumentNode) => comparable(left).eq(comparable(right));
 
 const children = (doc: DocumentNode, caretNodes: WeakSet<DocumentNode>) => {
@@ -117,7 +145,7 @@ export const sourceForDocument = (
 
   const removed = new Set<DocumentNode>();
   let index = 0;
-  let afterIndex = 0;
+  const afterStarts = afterStartsOf(changes);
 
   for (const change of changes) {
     if (change.removed) change.value.forEach((node) => removed.add(node));
@@ -152,19 +180,11 @@ export const sourceForDocument = (
     const change = changes[c]!;
 
     if (!change.added && !change.removed) {
-      for (let k = 0; k < change.count; k++) {
-        const block = blocks[index + k]!;
-        const kept = originalSource.slice(block.from, block.to);
-        const resized = withWidths(kept, after[afterIndex + k]!);
-
-        if (resized !== kept) {
-          result += originalSource.slice(cursor, block.from) + resized;
-          cursor = block.to;
-        }
-      }
+      const resized = resizeKept(originalSource, blocks.slice(index, index + change.count), after.slice(afterStarts[c], afterStarts[c]! + change.count), cursor);
+      result += resized.text;
+      cursor = resized.cursor;
 
       index += change.count;
-      afterIndex += change.count;
       continue;
     }
 
@@ -172,7 +192,6 @@ export const sourceForDocument = (
     const deleted = change.removed ? change.count : 0;
     const addition = change.added ? change : changes[c + 1]?.added ? changes[++c] : undefined;
     index += deleted;
-    afterIndex += addition?.count ?? 0;
     const from = blocks[start]?.from ?? previousEnd;
     const end = deleted ? blocks[index - 1]!.to : from;
     result += originalSource.slice(cursor, from);
