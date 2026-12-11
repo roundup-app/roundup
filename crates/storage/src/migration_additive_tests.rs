@@ -73,6 +73,7 @@ fn rejected(sql: &str, existing: &HashSet<String>) -> Vec<String> {
                 "CREATE VIEW ",
                 "CREATE VIRTUAL TABLE ",
                 "CREATE TRIGGER ",
+                "DROP TRIGGER ",
             ]
             .iter()
             .any(|p| upper.starts_with(p));
