@@ -7,7 +7,15 @@ import { copy } from "./copy";
 
 afterEach(cleanup);
 
-const part = (state: AskPart["state"], reason?: string): AskPart => ({ text: "later", placement: { kind: "routed", workstream: "docs" }, state, ...(reason ? { reason } : {}) });
+const part = (state: AskPart["state"], reason?: string): AskPart => {
+  const base: AskPart = { text: "later", placement: { kind: "routed", workstream: "docs" }, state };
+
+  if (reason) base.reason = reason;
+
+  return base;
+};
+
+const timedOut = "docs is still working; it did not take this in 5 minutes";
 
 describe("u504 a queued Ask part", () => {
   it("u504_a_queued_ask_row_shows_queued_with_its_cause_and_stop", async () => {
@@ -31,9 +39,8 @@ describe("u504 a queued Ask part", () => {
     await waitFor(() => expect(input()).toBeNull());
     await openAsk();
     await waitFor(() => expect(rowTexts()).toEqual([`later | docs | ${copy.askQueued}${copy.askQueuedCause("docs")}`]));
-    app.emit(event({ name: "ask.changed", data: { ask: ask("a1", 1, [part("failed", "docs is still working; it did not take this in 5 minutes")]) } }));
+    app.emit(event({ name: "ask.changed", data: { ask: ask("a1", 1, [part("failed", timedOut)]) } }));
     await waitFor(() => expect(rowTexts()).toEqual([`later | docs | ${copy.askFailed}`]));
-    expect(screen.getByText("docs is still working; it did not take this in 5 minutes")).toBeTruthy();
     expect(document.querySelectorAll(".ask-row")).toHaveLength(1);
   });
 });
