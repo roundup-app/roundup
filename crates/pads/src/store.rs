@@ -83,14 +83,42 @@ pub fn source_state(db: &Connection, incarnation: i64) -> rusqlite::Result<PadSo
 const FILES_SETTING: &str = "files";
 
 /// HU12b: `Store::set_text` on the caller's connection, so a coordinator's transaction holds it.
-pub fn set_text_in(db: &Connection, name: &str, text: &str, at: i64) -> rusqlite::Result<bool> {
-    let changed = db.execute(
-        "UPDATE pads SET revision = revision + (text <> ?2),
-             updated_at = CASE WHEN text = ?2 THEN updated_at ELSE ?3 END,
-             text = ?2 WHERE key = ?1",
-        params![key(name), text, at],
-    )?;
-    Ok(changed == 1)
+/// P18: a changed text first retains the one it replaces, with its Revision and writer, in the same savepoint.
+pub fn set_text_in(
+    db: &Connection,
+    name: &str,
+    text: &str,
+    at: i64,
+    writer: &Actor,
+) -> rusqlite::Result<bool> {
+    let writer = serde_json::to_string(writer)
+        .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
+    db.execute_batch("SAVEPOINT pad_text")?;
+    let changed = (|| {
+        db.execute(
+            "INSERT INTO pad_rounds (incarnation, revision, text, written_by, updated_at)
+             SELECT s.incarnation, p.revision, p.text, COALESCE(p.written_by, p.creator), p.updated_at
+             FROM pads p JOIN pad_sources s ON s.pad_key = p.key WHERE p.key = ?1 AND p.text <> ?2",
+            params![key(name), text],
+        )?;
+        db.execute(
+            "UPDATE pads SET revision = revision + (text <> ?2),
+                 updated_at = CASE WHEN text = ?2 THEN updated_at ELSE ?3 END,
+                 written_by = CASE WHEN text = ?2 THEN written_by ELSE ?4 END,
+                 text = ?2 WHERE key = ?1",
+            params![key(name), text, at, writer],
+        )
+    })();
+    match changed {
+        Ok(changed) => {
+            db.execute_batch("RELEASE pad_text")?;
+            Ok(changed == 1)
+        }
+        Err(err) => {
+            db.execute_batch("ROLLBACK TO pad_text; RELEASE pad_text")?;
+            Err(err)
+        }
+    }
 }
 
 /// HU12b: whether Pads are stored as files, read on the caller's connection.
@@ -200,8 +228,51 @@ impl Store {
         Ok(())
     }
 
-    pub fn set_text(&self, name: &str, text: &str, at: i64) -> rusqlite::Result<bool> {
-        set_text_in(&self.db, name, text, at)
+    pub fn set_text(
+        &self,
+        name: &str,
+        text: &str,
+        at: i64,
+        writer: &Actor,
+    ) -> rusqlite::Result<bool> {
+        set_text_in(&self.db, name, text, at, writer)
+    }
+
+    /// P18: the Pad as it read at `revision`, `None` when no such Revision exists. Loads one row.
+    pub fn at_revision(&self, pad: &Pad, revision: u64) -> rusqlite::Result<Option<Pad>> {
+        let writer = |text: Option<String>| {
+            text.and_then(|text| serde_json::from_str(&text).ok())
+                .unwrap_or_else(|| pad.creator.clone())
+        };
+        if revision == pad.revision {
+            let written: Option<String> = self.db.query_row(
+                "SELECT written_by FROM pads WHERE key = ?1",
+                [key(&pad.name)],
+                |row| row.get(0),
+            )?;
+            return Ok(Some(Pad {
+                written_by: Some(writer(written)),
+                current: Some(true),
+                ..pad.clone()
+            }));
+        }
+        let incarnation: i64 = pad.incarnation.parse().unwrap_or(0);
+        self.db
+            .query_row(
+                "SELECT text, written_by, updated_at FROM pad_rounds WHERE incarnation = ?1 AND revision = ?2",
+                params![incarnation, i64::try_from(revision).unwrap_or(i64::MAX)],
+                |row| {
+                    Ok(Pad {
+                        text: row.get(0)?,
+                        written_by: Some(writer(row.get(1)?)),
+                        updated_at: row.get(2)?,
+                        revision,
+                        current: Some(false),
+                        ..pad.clone()
+                    })
+                },
+            )
+            .optional()
     }
 
     /// Leaves Revision and `updated_at` alone: a visibility is not an edit of the text.
@@ -290,6 +361,8 @@ fn row_to_pad(row: &rusqlite::Row<'_>) -> rusqlite::Result<Pad> {
             .get::<_, Option<String>>(7)?
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_else(Actor::user),
+        written_by: None,
+        current: None,
     })
 }
 
@@ -321,11 +394,13 @@ mod tests {
             home: None,
             visibility: RailVisibility::Shown,
             creator: Actor::user(),
+            written_by: None,
+            current: None,
         };
         one.insert(&pad).unwrap();
         other.delete("notes").unwrap();
 
-        assert!(!one.set_text("notes", "x", 1).unwrap());
+        assert!(!one.set_text("notes", "x", 1, &Actor::user()).unwrap());
         assert!(!one.delete("notes").unwrap());
     }
 }

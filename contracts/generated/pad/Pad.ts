@@ -16,4 +16,8 @@ export type Pad = {
 	visibility: agent$RailVisibility.RailVisibility,
 	/**  LH19: who made the Pad. A Pad from before the Daemon kept it reads as the user's. */
 	creator: Actor.Actor,
+	/**  P18: on `pad.read {revision}` only, the Actor of the call that produced that Revision's text. */
+	writtenBy?: Actor.Actor,
+	/**  P18: on `pad.read {revision}` only, whether that Revision is the live one. */
+	current?: boolean,
 };

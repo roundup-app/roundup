@@ -70,6 +70,8 @@ impl Pads {
                 ActorKind::Agent => RailVisibility::Internal,
                 _ => RailVisibility::Shown,
             }),
+            written_by: None,
+            current: None,
         };
         let store = self.store()?;
         let pad = store.atomically(|_tx| {
@@ -100,6 +102,18 @@ impl Pads {
     pub(super) async fn read(&self, ctx: &Ctx, p: PadReadParams) -> Result<Pad, Error> {
         let store = self.store()?;
         let pad = get(&store, &p.name)?;
+        let pad = match p.revision {
+            None => pad,
+            Some(revision) => store
+                .at_revision(&pad, revision)
+                .map_err(Error::internal)?
+                .ok_or_else(|| {
+                    Error::not_found(format!(
+                        "pad {} has no revision {revision}; it is at revision {}",
+                        pad.name, pad.revision
+                    ))
+                })?,
+        };
         if p.touch != Some(false) {
             ctx.touch(Verb::Read, &item(&pad.name))?;
         }
@@ -142,7 +156,7 @@ impl Pads {
                 )));
             }
             found(
-                store.set_text(&pad.name, &p.text, now_ms().max(0)),
+                store.set_text(&pad.name, &p.text, now_ms().max(0), &ctx.actor),
                 &pad.name,
             )?;
             self.mirror(&store, &pad.name, &p.text)?;
@@ -158,7 +172,10 @@ impl Pads {
         let pad = get(&store, &p.name)?;
         let text = pad.text + &p.text;
         store.atomically(|_tx| {
-            found(store.set_text(&pad.name, &text, now_ms().max(0)), &pad.name)?;
+            found(
+                store.set_text(&pad.name, &text, now_ms().max(0), &ctx.actor),
+                &pad.name,
+            )?;
             self.mirror(&store, &pad.name, &text)
         })?;
         wrote(ctx, &pad.name)?;
@@ -202,7 +219,10 @@ impl Pads {
                     format!("no heading \"{}\" in pad {}; {listed}", p.heading, pad.name),
                 )
             })?;
-            found(store.set_text(&pad.name, &text, now_ms().max(0)), &pad.name)?;
+            found(
+                store.set_text(&pad.name, &text, now_ms().max(0), &ctx.actor),
+                &pad.name,
+            )?;
             self.mirror(&store, &pad.name, &text)?;
             get(&store, &pad.name)
         })?;
@@ -359,7 +379,10 @@ impl Pads {
                 } else if let Some(text) = files::read(&self.files_dir, &pad.name)?
                     && text != pad.text
                 {
-                    found(store.set_text(&pad.name, &text, now_ms().max(0)), &pad.name)?;
+                    found(
+                        store.set_text(&pad.name, &text, now_ms().max(0), &ctx.actor),
+                        &pad.name,
+                    )?;
                     imported.push(pad.name.clone());
                 }
             }
