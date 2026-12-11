@@ -1,6 +1,6 @@
 //! HU83: the git side of a Spare Worktree, a detached checkout kept apart from every Agent's branch.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rpc::RpcError;
 
@@ -92,7 +92,11 @@ impl Git {
 
     /// WL8847d: remove each clean Spare Worktree a build before WL8847a left in
     /// `<project>/.roundup/spares`, and keep every other one; then the emptied folders.
-    pub(crate) fn retire_old_spares(&self, project: &Path) {
+    pub(crate) fn retire_old_spares(
+        &self,
+        project: &Path,
+        owned: &std::collections::HashSet<PathBuf>,
+    ) {
         let roundup = project.join(".roundup");
         let folder = roundup.join("spares");
         let Ok(entries) = std::fs::read_dir(&folder) else {
@@ -102,7 +106,10 @@ impl Git {
             return;
         };
         for path in entries.flatten().map(|entry| entry.path()) {
-            if !path.is_dir() || !self.is_detached(&path) || !self.old_spare_is_clean(&path, &head)
+            if !path.is_dir()
+                || owned.contains(&path)
+                || !self.is_detached(&path)
+                || !self.old_spare_is_clean(&path, &head)
             {
                 continue;
             }
