@@ -824,13 +824,7 @@ export const createXtermEmulators = (
       prepare,
       bind: next => { id = next; element.dataset.terminal = next; },
       ready,
-      write: (bytes, parsed) => {
-        atlas.wrote();
-        terminal.write(bytes, () => {
-          probe?.written(bytes, id);
-          parsed?.();
-        });
-      },
+      write: (bytes, parsed) => { atlas.wrote(); terminal.write(bytes, () => { probe?.written(bytes, id); parsed?.(); }); },
       setSize: ({ cols, rows }) => {
         if (opened && renderer.kind === "webgl" && (terminal.cols !== cols || terminal.rows !== rows)) {
           releaseWebgl(terminal, renderer.addon);
