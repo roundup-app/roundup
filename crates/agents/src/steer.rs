@@ -230,13 +230,8 @@ impl Shared {
                     Some(Slot::Running(run))
                         if run.attempt() == attempt && !run.ended() && !run.closing() =>
                     {
-                        if run.session_started().is_some()
-                            && run
-                                .view()
-                                .status
-                                .as_ref()
-                                .is_some_and(|status| status.kind == Kind::Idle)
-                        {
+                        let idle = matches!(&run.view().status, Some(s) if s.kind == Kind::Idle);
+                        if run.session_started().is_some() && idle {
                             return;
                         }
                     }
