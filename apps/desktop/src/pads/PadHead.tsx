@@ -1,4 +1,4 @@
-import { Show, type Accessor } from "solid-js";
+import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Icon } from "../ink/Icon";
 import { IconButton } from "../ui/IconButton";
@@ -6,10 +6,9 @@ import { copy } from "./copy";
 import { wholeWord } from "./nameLine";
 import { PadChangesAction, type Changes } from "./PadChanges";
 
-/** PV1, PV2: the title, the Pad's icon-only actions with Edit at the end, and the touch line 4 px under it. */
+/** PV1: the title and the Pad's icon-only actions with Edit at the end. */
 export const PadHead = (props: {
   heading: JSX.Element;
-  touch: Accessor<string | null>;
   reading: boolean;
   deleted: boolean;
   changes: Changes;
@@ -34,6 +33,5 @@ export const PadHead = (props: {
         </Show>
       </div>
     </div>
-    <Show when={props.touch()}>{line => <p class="pad-touch">{line()}</p>}</Show>
   </header>
 );

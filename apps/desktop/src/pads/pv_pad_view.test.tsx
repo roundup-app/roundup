@@ -2,7 +2,6 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-li
 import { afterEach, describe, expect, it } from "vitest";
 import { copy } from "./copy";
 import { AGENT, openShelf, openWalk, padOf } from "./padsFixture";
-import type { Touch } from "@contracts/Touch";
 
 afterEach(cleanup);
 
@@ -47,19 +46,6 @@ describe("pv the Pad view's header", () => {
     fireEvent.keyDown(walk, { key: "e" });
     await waitFor(() => expect(named(copy.done)).not.toBeNull());
     expect(named(copy.edit)).toBeNull();
-  });
-
-  it("pv2_the_touch_line_sits_in_the_header", async () => {
-    const shelf = await openShelf([padOf("notes", AGENT, "word")]);
-    const wrote: Touch = { actor: AGENT, verb: "wrote", item: "pad:notes", at: Date.now() };
-    shelf.state.history.push(wrote);
-    await openWalk("notes");
-
-    const line = await waitFor(() => header().querySelector<HTMLElement>(".pad-touch") ?? Promise.reject(new Error("no touch line")));
-
-    expect(line.textContent).toMatch(/wrote/);
-    expect(header().firstElementChild?.compareDocumentPosition(line) ?? 0).toBeGreaterThan(0);
-    expect(document.querySelector(".item-drawer-footer")).toBeNull();
   });
 
   it("pv3_the_fold_body_renders_markdown_in_the_walk", async () => {

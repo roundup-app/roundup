@@ -65,17 +65,6 @@ it("u461_delete_failure_is_retryable", async () => {
   expect(todoCallsTo(app, "todo.delete")).toHaveLength(2);
 });
 
-it("u461_pad_drawer_keeps_its_touch_line", async () => {
-  const { openShelf, openPad, padOf } = await import("../pads/padsFixture");
-  const { USER } = await import("../testing/nodes");
-  const { state } = await openShelf([padOf("Notes", USER, "Read me")]);
-  state.history = [{ actor: USER, verb: "wrote", item: "pad:Notes", at: new Date(2026, 0, 5, 14, 22).getTime() }];
-
-  await openPad("Notes");
-
-  expect(await screen.findByText(/You wrote · /)).toBeTruthy();
-});
-
 const doneSurface = async (surface: "fold" | "drawer" | "agent", input: "pointer" | "space") => {
   const creator = { kind: "agent", id: "a", parent: null } as const;
   const initial = todo(1, { done: true });

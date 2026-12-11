@@ -5,7 +5,7 @@
   flex-direction: column;
 }
 
-/* U4698b, PV1: the head is the document title with the Pad's actions on its row at the right, the touch line 4 px under; the Drawer's close row sits above it. */
+/* U4698b, PV1: the head is the document title with the Pad's actions on its row at the right; the Drawer's close row sits above it. */
 .pad-head {
   font-size: var(--pad-text-body);
   box-sizing: border-box;
@@ -77,14 +77,6 @@
 .pad-actions .pad-done[data-button="icon"] { color: var(--accent); }
 
 .pad-actions-divider { inline-size: var(--hairline-width); block-size: var(--space-4); margin-inline: var(--space-1); background: var(--hairline); }
-
-/* PV2: the touch line 4 px under the title. */
-.pad-touch {
-  margin: var(--space-1) 0 0;
-  font-family: var(--font-ui);
-  font-size: var(--text-small);
-  color: var(--grey);
-}
 
 .pad-editor {
   flex: 1;
