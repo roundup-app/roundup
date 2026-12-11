@@ -774,10 +774,17 @@ impl Run {
         self.interrupt = None;
     }
 
-    /// The first prompt, once the first `SessionStart` has released it.
+    /// The first prompt, once the first `SessionStart` has released it, or (TS14) once the Terminal
+    /// reports its idle prompt with no Signal yet.
     pub(crate) fn release_prompt(&mut self) -> Option<String> {
-        let started = self.session_started.is_some();
-        self.first.prompt.take_if(|_| started)
+        let ready = self.session_started.is_some()
+            || (!self.ended()
+                && self
+                    .view()
+                    .status
+                    .as_ref()
+                    .is_some_and(|status| status.kind == Kind::Idle));
+        self.first.prompt.take_if(|_| ready)
     }
 
     /// Announce `status` as this Run's next Status revision. The caller holds `runs`, so

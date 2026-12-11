@@ -1,0 +1,158 @@
+//! U9569: a report names what each field takes.
+
+use super::*;
+use crate::auto_tests::call;
+use crate::tests::{ask, daemon_in};
+use contracts::message::{ProgressParams, ReportParams};
+
+fn fixture(dir: &Path) -> Daemon {
+    let db = storage::connect(dir).unwrap();
+    db.execute(
+        "INSERT OR IGNORE INTO nodes(id,kind,name,parent,ord) VALUES(1,'agent','Direct',NULL,0)",
+        [],
+    )
+    .unwrap();
+    let daemon = daemon_in(dir);
+    daemon.agents.start_for_test("1", None).unwrap();
+    daemon
+}
+
+fn conn() -> Conn {
+    let (events, _) = mpsc::unbounded_channel();
+    Conn {
+        attested: false,
+        settings_granted: false,
+        actor: Actor::user(),
+        peer: None,
+        events,
+        output: None,
+    }
+}
+
+fn report_of(project: &str, output: &str) -> ReportParams {
+    serde_json::from_value(json!({
+        "project": project, "id": "1", "key": "k", "delivery": "d",
+        "target": {"id": "t", "revision": "1"},
+        "output": {"project": project, "id": output},
+        "result": "done", "next": "", "state": "reported",
+        "check": {"kind": "unsupported", "source": "none"},
+    }))
+    .unwrap()
+}
+
+async fn refusal(daemon: &Daemon, method: &str, params: Value) -> String {
+    let line = json!({"id":1,"method":method,"params":params}).to_string();
+    ask(daemon, &line).await["error"]["message"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+#[tokio::test]
+async fn u9569b_a_project_key_names_the_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = fixture(dir.path());
+    let read = |project: String| {
+        let daemon = &daemon;
+        async move {
+            daemon
+                .result_instructions(
+                    &conn(),
+                    &ProgressParams {
+                        project,
+                        id: "1".into(),
+                    },
+                )
+                .await
+        }
+    };
+    let by_key = read(daemon.project_key.clone()).await.unwrap();
+    let by_path = read(daemon.project.to_string_lossy().into_owned())
+        .await
+        .unwrap();
+    assert_eq!(by_key.revisions.len(), by_path.revisions.len());
+    let other = read("another-project".into()).await.unwrap_err();
+    assert!(
+        other.message.contains("another Project"),
+        "{}",
+        other.message
+    );
+}
+
+#[tokio::test]
+async fn u9569c_a_message_id_in_the_agent_field_names_the_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = fixture(dir.path());
+    let mut last = Value::Null;
+    for _ in 0..3 {
+        last = call(
+            &daemon,
+            "message.send",
+            json!({"to":"1","kind":"note","body":"hi"}),
+        )
+        .await;
+    }
+    let id = last["id"].to_string();
+    let said = refusal(&daemon, "message.report", json!({"id":id})).await;
+    assert!(said.contains("is a Message"), "{said}");
+    assert!(said.contains("takes an Agent"), "{said}");
+    assert!(said.contains("`Direct`"), "{said}");
+}
+
+#[tokio::test]
+async fn u9569d_a_pad_as_output_names_deliverable_publish() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = fixture(dir.path());
+    let mut request_params = report_of(&daemon.project_key, "Plan");
+    let said = daemon
+        .reported_output(&conn(), &mut request_params)
+        .await
+        .unwrap_err();
+    assert!(
+        said.message
+            .contains("a Pad is not one: publish its revision, then report that id"),
+        "{}",
+        said.message
+    );
+    assert!(!said.message.contains("another Project"));
+    let mut foreign = report_of("some-other-project", "Plan");
+    let said = daemon
+        .reported_output(&conn(), &mut foreign)
+        .await
+        .unwrap_err();
+    assert!(said.message.contains("another Project"), "{}", said.message);
+}
+
+#[tokio::test]
+async fn u9569d_a_published_pad_revision_is_reportable() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = fixture(dir.path());
+    let mut conn = conn();
+    let pad = daemon
+        .route(
+            &mut conn,
+            "pad.create",
+            json!({"name":"plan","text":"steps"}),
+        )
+        .await
+        .unwrap();
+    let record = daemon
+        .route(
+            &mut conn,
+            "deliverable.publish",
+            json!({"key":"plan","title":"Plan","target":{"kind":"pad","name":"plan","incarnation":pad["incarnation"],"revision":1}}),
+        )
+        .await
+        .unwrap();
+    for project in [
+        daemon.project_key.clone(),
+        daemon.project.to_string_lossy().into_owned(),
+    ] {
+        let mut request_params = report_of(&project, record["id"].as_str().unwrap());
+        let found = daemon
+            .reported_output(&conn, &mut request_params)
+            .await
+            .unwrap();
+        assert_eq!(found.id, record["id"]);
+    }
+}

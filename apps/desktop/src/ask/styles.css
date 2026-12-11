@@ -56,7 +56,7 @@
 
 .ask-rows {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) fit-content(50%) max-content;
+  grid-template-columns: minmax(calc(var(--space-6) * 6), 1fr) fit-content(25%) fit-content(25%);
   column-gap: var(--space-3);
   margin: 0;
   padding: 0;
@@ -90,9 +90,21 @@
 }
 
 .ask-state:has(.ask-stop) {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: var(--space-3);
+  min-width: 0;
+}
+
+.ask-cause {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ask-stop {
+  flex: none;
+  margin-inline-start: auto;
 }
 
 .ask-where {

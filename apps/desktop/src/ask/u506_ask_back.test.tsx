@@ -24,7 +24,7 @@ describe("u506 an unclear row asks back", () => {
 
     fireEvent.click([...document.querySelectorAll<HTMLButtonElement>(".ask-choices button")].find((button) => button.textContent === "ops")!);
 
-    await waitFor(() => expect(document.querySelector(".ask-state")?.textContent).toBe(copy.askQueued));
+    await waitFor(() => expect(document.querySelector(".ask-state")?.textContent).toContain(copy.askQueued));
     expect(picks(app)).toEqual([{ id: "a1", part: 0, target: { kind: "workstream", id: "ops" } }]);
     expect(document.querySelector(".ask-back")).toBeNull();
   });

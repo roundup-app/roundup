@@ -59,7 +59,7 @@ describe("u505 an Ask row shows progress from Agent state", () => {
       typed,
     ]);
 
-    await waitFor(() => expect(rowTexts()).toEqual([`ship it | ops | ${copy.askSent}`, `later | lead | ${copy.askQueued}`]));
+    await waitFor(() => expect(rowTexts()).toEqual([`ship it | ops | ${copy.askSent}`, `later | lead | ${copy.askQueued}${copy.askQueuedCause("lead")}`]));
 
     app.emit(event({ name: "ask.changed", data: { ask: ask("a0", 1, [{ text: "later", placement: { kind: "routed", workstream: "lead" }, state: "typed" }]) } }));
     await waitFor(() => expect(rowTexts()[1]).toBe(`later | lead | ${copy.askSent}`));
@@ -200,7 +200,7 @@ it("u505_only_sent_parts_viewed_in_their_target_fold", async () => {
   connected.rail.select("ops");
   await waitFor(() => expect(connected.rail.selected()).toBe("ops"));
   connected.rail.select(null);
-  expect(rowTexts()).toEqual([`second | lead | ${copy.askQueued}`]);
+  expect(rowTexts()).toEqual([`second | lead | ${copy.askQueued}${copy.askQueuedCause("lead")}`]);
   setViewing(false);
   connected.rail.select("lead");
   app.emit(event({ name: "ask.changed", data: { ask: { ...split, parts: split.parts.map(part => ({ ...part, state: "typed" })) } } }));

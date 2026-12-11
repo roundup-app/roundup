@@ -258,7 +258,15 @@ impl Daemon {
         }
         for (field, user) in fields {
             if let Some(value) = params.get_mut(field) {
-                string(&nodes, actor, last_id, value, user)?;
+                let typed = value.as_str().map(str::to_owned);
+                if let Err(error) = string(&nodes, actor, last_id, value, user) {
+                    return Err(match typed {
+                        Some(text) if method.starts_with("message.") && field == "id" => {
+                            self.agent_not_message(&text, error).await
+                        }
+                        _ => error,
+                    });
+                }
             }
         }
         let list = if inputs == Inputs::Wake {
