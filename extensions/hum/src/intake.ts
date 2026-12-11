@@ -32,8 +32,8 @@ export type IntakeHost = {
 	readonly earlier: () => Promise<readonly { readonly id: number; readonly body: string }[]>;
 };
 
-/** HU116: whether a Todo's body links the issue, by its URL's path or as "issue #<number>". */
-const links = (body: string, issue: Listed): boolean => new RegExp(`\\bissues?[ /]#?${issue.number}\\b`, "i").test(body);
+/** HU116, HU118: whether a Todo's body opens with the issue's own URL, the one link hum writes (HU101). */
+const links = (body: string, issue: Listed): boolean => body.split("\n", 1)[0]?.trim() === issue.url;
 
 const Listed = z.object({ number: z.number(), title: z.string(), body: z.string(), url: z.string(), author: z.object({ login: z.string(), is_bot: z.boolean().optional() }) });
 
