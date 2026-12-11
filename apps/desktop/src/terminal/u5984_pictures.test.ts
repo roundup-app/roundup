@@ -253,6 +253,42 @@ it("u5984p_a_stream_of_writes_draws_its_pictures_once_it_settles", async () => {
   expect(live()).toHaveLength(5);
 });
 
+it("u5984s_closing_a_terminal_cancels_only_its_own_pending_redraw", async () => {
+  const raf = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(7);
+
+  const frames = open();
+  const clear = vi.spyOn(window, "clearTimeout");
+  const cancel = vi.spyOn(window, "cancelAnimationFrame");
+
+  await new Promise<void>(resolve => frames.emulator.write(text("x"), resolve));
+  frames.emulator.dispose();
+  expect(cancel).toHaveBeenCalledWith(7);
+  expect(clear).not.toHaveBeenCalledWith(7);
+  raf.mockRestore();
+  clear.mockRestore();
+  cancel.mockRestore();
+
+  const real = window.setTimeout.bind(window);
+
+  // SAFETY: the stand-in forwards each call to the real `setTimeout` and reports the shared id 7.
+  vi.spyOn(window, "setTimeout").mockImplementation(((...args: Parameters<typeof setTimeout>) => {
+    real(...args);
+
+    return 7;
+  }) as never);
+
+  const timers = open();
+
+  for (let n = 0; n < 8; n += 1) await timers.write(text("x\r\n"));
+
+  const cancelled = vi.spyOn(window, "cancelAnimationFrame");
+  const cleared = vi.spyOn(window, "clearTimeout");
+
+  timers.emulator.dispose();
+  expect(cleared).toHaveBeenCalledWith(7);
+  expect(cancelled).not.toHaveBeenCalledWith(7);
+});
+
 const [tauriConf = "{}"] = Object.values(import.meta.glob<string>("../../../../crates/desktop/tauri.conf.json", { query: "?raw", import: "default", eager: true }));
 
 it("u5984q_the_picture_url_is_one_the_csp_allows", () => {
