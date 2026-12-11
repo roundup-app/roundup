@@ -11,12 +11,14 @@ mod rupd_harness;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use contracts::EventData;
 use contracts::agent::{RailNode, SignalParams};
 use rpc::{Client, code};
 use serde_json::{Value, json};
 
 const BOUND: Duration = Duration::from_secs(30);
 const MINUTE_MS: i64 = 60_000;
+const WAITER_PROMPT: &str = "Wait for updates";
 
 struct Scene {
     // Drop Daemon before its temp folders.
@@ -58,6 +60,8 @@ impl Scene {
                 .env("FAKE_CLAUDE_PROMPT_LOG", &prompts);
         });
         let user = Client::connect(&daemon.socket).await.unwrap();
+        let mut sub = Client::connect(&daemon.socket).await.unwrap();
+        sub.request("events.subscribe", Value::Null).await.unwrap();
         let ws = user
             .request(
                 "rail.createWorkstream",
@@ -77,7 +81,7 @@ impl Scene {
                 json!({
                     "cwd": dir.path(),
                     "name": "waiter",
-                    "prompt": "Wait for updates"
+                    "prompt": WAITER_PROMPT
                 }),
             )
             .await
@@ -85,6 +89,8 @@ impl Scene {
             .as_str()
             .unwrap()
             .to_owned();
+        started(&user, &mut sub, &[&a, &b, &w]).await;
+        took_prompt(&user, &mut sub, &w, WAITER_PROMPT).await;
         for id in [&a, &b] {
             drive(&user, id, "UserPromptSubmit").await;
         }
@@ -171,6 +177,67 @@ async fn spawn_named(user: &Client, dir: &Path, name: &str, parent: Option<&str>
         .await
         .unwrap();
     serde_json::from_value::<RailNode>(node).unwrap().base.id
+}
+
+/// Returns once each of `ids` has folded both startup observations of its fake `claude`: the
+/// `SessionStart` Signal (its conversation is saved) and the star title. Either one ends a turn, so
+/// one still in flight would end the turn a test drives next.
+async fn started(user: &Client, sub: &mut Client, ids: &[&String]) {
+    let mut starred = std::collections::HashSet::new();
+    tokio::time::timeout(BOUND, async {
+        loop {
+            let nodes: Vec<RailNode> =
+                serde_json::from_value(user.request("rail.tree", Value::Null).await.unwrap())
+                    .unwrap();
+            let ready = |id: &&String| {
+                nodes.iter().find(|n| n.id == **id).is_some_and(|n| {
+                    n.has_conversation() && n.terminal_id().is_some_and(|t| starred.contains(&t))
+                })
+            };
+            if ids.iter().all(ready) {
+                return;
+            }
+            let event = sub.next_event().await.expect("event stream stayed open");
+            if let EventData::TerminalTitle(title) = event.data
+                && title.title.starts_with('✳')
+            {
+                starred.insert(title.id);
+            }
+        }
+    })
+    .await
+    .expect("each Agent's fake claude finished starting");
+}
+
+/// Returns once `id`'s spawn prompt, the Message whose body starts with `prompt`, was delivered and
+/// the turn it started ended. The prompt log is written before that turn's Signals, so it shows
+/// neither; that turn's own Stop would end the turn a test drives next.
+async fn took_prompt(user: &Client, sub: &mut Client, id: &str, prompt: &str) {
+    tokio::time::timeout(BOUND, async {
+        loop {
+            let listed = user
+                .request("message.list", json!({ "to": id }))
+                .await
+                .unwrap();
+            let delivered = listed.as_array().unwrap().iter().any(|m| {
+                m["body"].as_str().unwrap().starts_with(prompt) && m["status"] == "delivered"
+            });
+            let nodes: Vec<RailNode> =
+                serde_json::from_value(user.request("rail.tree", Value::Null).await.unwrap())
+                    .unwrap();
+            let idle = nodes
+                .iter()
+                .find(|n| n.id == id)
+                .and_then(|n| n.status())
+                .is_some_and(|st| st.kind == contracts::Kind::Idle);
+            if delivered && idle {
+                return;
+            }
+            sub.next_event().await.expect("event stream stayed open");
+        }
+    })
+    .await
+    .expect("the spawn prompt's turn ended");
 }
 
 async fn drive(user: &Client, id: &str, event: &str) {
@@ -382,29 +449,6 @@ async fn b56b_a_fired_deadline_never_fires_again() {
 #[tokio::test]
 async fn b56b_the_deadline_note_is_outside_b22_and_b1s_32() {
     let s = Scene::start(10_000).await;
-    // Wait for `w`'s startup prompt turn to finish before holding it mid-turn, so no startup Stop delivers fills.
-    let mut sub = Client::connect(&s.daemon.socket).await.unwrap();
-    sub.request("events.subscribe", Value::Null).await.unwrap();
-    tokio::time::timeout(BOUND, async {
-        loop {
-            let nodes: Vec<RailNode> =
-                serde_json::from_value(s.user.request("rail.tree", Value::Null).await.unwrap())
-                    .unwrap();
-            if nodes
-                .iter()
-                .find(|n| n.id == s.w)
-                .and_then(|n| n.status())
-                .is_some_and(|st| st.kind == contracts::Kind::Idle)
-                && std::fs::read_to_string(&s.prompts)
-                    .is_ok_and(|log| log.contains("Wait for updates"))
-            {
-                return;
-            }
-            sub.next_event().await.expect("event stream stayed open");
-        }
-    })
-    .await
-    .expect("waiter finished startup turn");
     // Keep waiter mid-turn so ordinary pending Messages stay queued and hit B1's 32 bound.
     drive(&s.user, &s.w, "UserPromptSubmit").await;
     let as_a = s.as_agent(&s.a).await;
