@@ -195,6 +195,24 @@ const svgNode = <Tag extends keyof SVGElementTagNameMap>(tag: Tag, attributes: R
   return node;
 };
 
+/** A glyph button drawn as an icon. */
+const iconGlyph = (icon: SVGElement, name: string, onClick: () => void) => {
+  const node = glyph("", name, onClick);
+
+  node.append(icon);
+
+  return node;
+};
+
+/** SC15: lucide `scan`, the fit control's icon. */
+const scanIcon = () => {
+  const icon = svgNode("svg", { viewBox: "0 0 24 24", width: "16", height: "16", fill: "none", stroke: "currentColor", "stroke-width": "1.75", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
+
+  for (const d of ["M3 7V5a2 2 0 0 1 2-2h2", "M17 3h2a2 2 0 0 1 2 2v2", "M21 17v2a2 2 0 0 1-2 2h-2", "M7 21H5a2 2 0 0 1-2-2v-2"]) icon.append(svgNode("path", { d }));
+
+  return icon;
+};
+
 const arrowhead = (id: string, className: string) => {
   const marker = svgNode("marker", { id, viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "8", markerHeight: "8", orient: "auto-start-reverse" });
 
@@ -434,6 +452,35 @@ type Stage = {
   setCamera: (camera: Camera) => void;
 };
 
+/** VF1: the block grows into the full-window layer and leaves it; the camera refits to the room it has and returns to where it was. */
+const fullScreenResize = (api: StatechartApi, frame: HTMLElement, cameraOf: () => Camera | undefined) => {
+  let inline: { viewport: Viewport; fit: Viewport; size: Size; height: string } | undefined;
+
+  const resize = (camera: Camera, open: boolean) => {
+    if (open && !inline) {
+      inline = { viewport: camera.panZoom.getViewport(), fit: camera.fit, size: camera.size, height: frame.style.height };
+      frame.style.height = "";
+      const size = { width: frame.clientWidth || camera.size.width, height: frame.clientHeight || camera.size.height };
+
+      camera.size = size;
+      camera.fit = api.getViewportForBounds(union([...camera.rects.values()]), size.width, size.height, ZOOM.min, ZOOM.aim, PAD);
+      void camera.panZoom.setViewport(camera.fit, { duration: 0 });
+    } else if (!open && inline) {
+      frame.style.height = inline.height;
+      camera.size = inline.size;
+      camera.fit = inline.fit;
+      void camera.panZoom.setViewport(inline.viewport, { duration: 0 });
+      inline = undefined;
+    }
+  };
+
+  return (event: Event) => {
+    const camera = cameraOf();
+
+    if (camera && event instanceof CustomEvent) resize(camera, event.detail?.open === true);
+  };
+};
+
 const machineOf = (chart: Statechart, moves: Move[]): MachineConfig => ({
   id: "statechart",
   initial: chart.start,
@@ -551,11 +598,13 @@ const drawChart = ({ api, chart, lines, view, frame, paint, setCamera }: Stage, 
 
   const panZoom = startPanZoom(api, pane, fit, place);
 
-  setCamera({ panZoom, rects, fit, size });
+  const camera: Camera = { panZoom, rects, fit, size };
+
+  setCamera(camera);
   zoom.append(
     glyph("+", copy.statechartZoomIn, () => void panZoom.scaleBy(ZOOM.button, { duration: ms(200) })),
     glyph("−", copy.statechartZoomOut, () => void panZoom.scaleBy(1 / ZOOM.button, { duration: ms(200) })),
-    glyph("⤢", copy.statechartFit, () => void panZoom.setViewport(fit, { duration: ms(CAMERA_MS) })),
+    iconGlyph(scanIcon(), copy.statechartFit, () => void panZoom.setViewport(camera.fit, { duration: ms(CAMERA_MS) })),
   );
   void panZoom.setViewport(fit, { duration: 0 });
   paint();
@@ -768,6 +817,9 @@ export const mountStatechart = (api: StatechartApi, draw: Controls = wordControl
 
   host.replaceChildren(summary, credit, rules, frame, toggle, details);
   paint();
+
+  // listener-owner: the host belongs to this block, which the Pad drops with it.
+  host.addEventListener("visual-full", fullScreenResize(api, frame, () => camera));
 
   layOut(stage);
 
