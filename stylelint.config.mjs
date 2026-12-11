@@ -20,6 +20,12 @@ const noFocusRing = stylelint.createPlugin(focusRingRule, () => (root, result) =
         ((declaration.prop === 'outline' && declaration.value === 'var(--stroke-width) solid var(--accent)') ||
          (declaration.prop === 'outline-offset' && declaration.value === 'var(--stroke-width)'))) return;
 
+    // U9634a: a selected Pad block holds an inset accent ring (selection paint, not a control focus ring).
+    if (root.source?.input.file?.endsWith('/apps/desktop/src/pads/styles.css') &&
+        declaration.parent?.type === 'rule' && declaration.parent.selector === '.pad-rich-editor [class].ProseMirror-selectednode:not(hr)' &&
+        ((declaration.prop === 'outline' && declaration.value === 'var(--hairline-width) solid var(--accent)') ||
+         (declaration.prop === 'outline-offset' && declaration.value === 'calc(-1 * var(--hairline-width))'))) return;
+
     // U4685 allows paint on these region owners only; descendants keep U3528.
     if (root.source?.input.file?.endsWith('/apps/desktop/src/tokens.css') &&
         declaration.parent?.type === 'rule' && ['.drawer:focus-within',
