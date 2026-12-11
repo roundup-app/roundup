@@ -31,6 +31,9 @@ const TodoHost = lazy(() => import("../todos/TodoDrawer").then(module => ({ defa
 // `todo.updated` carries a finished Todo, whose comments leave Needs you, and a new title (U3742).
 const STALE = new Set(["todo.restored", "todo.commented", "todo.commentsRead", "todo.deleted", "todo.updated"]);
 
+/** The Needs you key of a Todo's comment thread: one row per Todo (U3742). */
+const threadKey = (thread: CommentThread) => `c:${thread.latest.id}`;
+
 /** Read comments before Overview chooses its initial section, including comment-only attention. */
 export const createInbox = () => {
   const { app, events, rail } = useConnectedProject();
@@ -111,7 +114,7 @@ export const Inbox = (props: { state?: ReturnType<typeof createInbox> }) => {
   const content = createRowCollection(() => groups().flatMap(group => [
     ...group.node ? [{ value: `a:${group.node.id}`, label: group.node.name }] : [],
     ...group.terminal ? [{ value: `a:${group.id}`, label: nameOf(group.terminal) }] : [],
-    ...group.threads.map(thread => ({ value: `c:${thread.latest.id}`, label: copy.inboxRow(authorName(thread.latest.author), thread.title) })),
+    ...group.threads.map(thread => ({ value: threadKey(thread), label: copy.inboxRow(authorName(thread.latest.author), thread.title) })),
   ]).concat(userTodos().map(row => ({ value: `t:${row.id}`, label: row.title }))).filter(row => {
     const head = heads.get(row.value);
 
@@ -119,7 +122,7 @@ export const Inbox = (props: { state?: ReturnType<typeof createInbox> }) => {
   }), {
     onActivate: key => {
       const agent = byKey().get(key);
-      const comment = threads().find(thread => `c:${thread.latest.id}` === key);
+      const comment = threads().find(thread => threadKey(thread) === key);
       const owned = userTodos().find(row => `t:${row.id}` === key);
 
       if (owned) drawer.open(() => <TodoHost id={owned.id} />, "key", { kind: "todo", project: project.path });
@@ -130,7 +133,7 @@ export const Inbox = (props: { state?: ReturnType<typeof createInbox> }) => {
 
   const selectedText = () => content.collection().items.filter(row => content.selection.isSelected(row.value)).map(row => {
     const agent = byKey().get(row.value);
-    const comment = threads().find(thread => `c:${thread.latest.id}` === row.value);
+    const comment = threads().find(thread => threadKey(thread) === row.value);
 
     if (row.value.startsWith("t:")) return row.label;
 
@@ -214,7 +217,7 @@ export const Inbox = (props: { state?: ReturnType<typeof createInbox> }) => {
   }}</Show>;
 
   const commentRow = (thread: CommentThread) => {
-    const key = `c:${thread.latest.id}`;
+    const key = threadKey(thread);
     onCleanup(() => heads.delete(key));
 
     return <li class="inbox-item"><button type="button" data-button="quiet" class="inbox-row inbox-comment" data-comment={thread.latest.id} data-overview-item={key}
