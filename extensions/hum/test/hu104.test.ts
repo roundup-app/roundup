@@ -68,9 +68,9 @@ describe("HU105", () => {
 
 		const [track] = tracks(panels.at(-1));
 
-		expect(track?.steps.slice(0, 3)).toEqual(["building", "checking", "fixing"]);
-		expect(track?.at).toBe(2);
-		expect(track?.passed).toEqual([0, 1]);
+		expect(track?.steps.slice(0, 4)).toEqual(["queued", "building", "checking", "fixing"]);
+		expect(track?.at).toBe(3);
+		expect(track?.passed).toEqual([0, 1, 2]);
 	});
 
 	it("hu105_a_click_on_a_reached_state_opens_that_steps_agent", async () => {
@@ -81,8 +81,8 @@ describe("HU105", () => {
 
 		const [track] = tracks(panels.at(-1));
 
-		expect(track?.actions?.[0]?.open?.agent).toBe("agent-1");
-		expect(track?.actions?.[2]?.open?.agent).toBe("agent-2");
+		expect(track?.actions?.[1]?.open?.agent).toBe("agent-1");
+		expect(track?.actions?.[3]?.open?.agent).toBe("agent-2");
 	});
 
 	it("hu105_an_unreached_state_has_no_action", async () => {
@@ -92,7 +92,7 @@ describe("HU105", () => {
 
 		const [track] = tracks(panels.at(-1));
 
-		expect(track?.actions?.slice(1).every((action) => action === null)).toBe(true);
+		expect(track?.actions?.slice(2).every((action) => action === null)).toBe(true);
 	});
 
 	it("hu105_a_state_without_an_agent_has_no_action", async () => {
@@ -103,6 +103,55 @@ describe("HU105", () => {
 
 		const [track] = tracks(panels.at(-1));
 
-		expect(track?.actions?.[1]).toBeNull();
+		expect(track?.actions?.[2]).toBeNull();
+	});
+
+	it("hu105_the_track_starts_at_queued", async () => {
+		const { panels, runs } = setup();
+
+		await runs.owned(106);
+
+		const [track] = tracks(panels.at(-1));
+
+		expect(track?.steps[0]).toBe("queued");
+		expect(track?.actions?.[0]).toBeNull();
+	});
+
+	it("hu105_a_landed_or_stopped_row_keeps_its_track", async () => {
+		const done = structuredClone(docs);
+
+		done.machine.states.building.invoke.onDone = { target: "done" };
+
+		const panels: Panel[] = [];
+		let n = 0;
+
+		const runs = createRuns(
+			{
+				todo: async (id) => ({ id, title: `Todo ${id}`, body: "Kind: docs", refs: [] }),
+				pad: async () => "",
+				comments: async () => [],
+				settings: async () => ({ todosAtOnce: 2, runCap: 99 }),
+				spawn: async () => ({ id: `agent-${++n}` }),
+				ask: async () => undefined,
+				send: async () => undefined,
+				show: async (panel) => void panels.push(panel),
+				complete: async () => undefined,
+				handToUser: async () => undefined,
+				openPr: async () => ({ number: 1 }),
+				armAutoMerge: async () => undefined,
+				has: async () => true,
+			},
+			{ kinds: { docs: Kind.parse(done) }, roles: {} },
+		);
+
+		await runs.owned(106);
+		await runs.ended("agent-1", "done");
+
+		const [track] = tracks(panels.at(-1));
+
+		expect(track?.steps.slice(0, 2)).toEqual(["queued", "building"]);
+		expect(track?.at).toBe(1);
+		expect(track?.passed).toEqual([0]);
+		expect(track?.actions?.[1]?.open?.agent).toBe("agent-1");
 	});
 });

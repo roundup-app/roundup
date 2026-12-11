@@ -75,6 +75,17 @@ describe("HU88", () => {
 		expect(rowsOf(panels.at(-1)).find((row) => row.title === "#1 Todo 1")?.chip).toBe("landed");
 	});
 
+	it("hu88_the_drawn_chip_equals_the_row_chip", async () => {
+		const { panels, runs } = setup();
+
+		await runs.owned(1);
+
+		const row = Object.values(panels.at(-1)?.elements ?? {}).find((element) => element.kind === "row");
+
+		expect(row?.kind === "row" ? rowsOf(panels.at(-1))[0]?.chip : undefined).toBe("building");
+		expect(rowsOf(panels.at(-1))[0]?.chip).not.toMatch(/^row-/);
+	});
+
 	it("hu88_rows_run_stuck_running_queued_waiting_landed", async () => {
 		const { panels, runs } = setup({ todosAtOnce: 2, blockers: { 5: [4] } });
 

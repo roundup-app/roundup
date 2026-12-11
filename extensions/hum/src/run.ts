@@ -146,14 +146,14 @@ export const createRuns = (host: Host, library: Library) => {
 	const waiting = new Set<number>();
 	const chosen = new Map<number, Kind>();
 	const onCi = new Map<number, { step: string; branch: string }>();
-	const landed = new Set<number>(), unmoved = new Map<number, Run>();
+	const landed = new Set<number>(), through = new Map<number, Run>(), unmoved = new Map<number, Run>();
 	let starting = 0;
 
 	const redraw = async (): Promise<void> => {
 		if (host.show === undefined) return;
 
-		const ids = new Set([...landed, ...runs.keys(), ...parked.keys(), ...unmoved.keys(), ...onCi.keys(), ...kindAsked, ...waiting, ...queue]);
-		const rows = await Promise.all([...ids].map((id) => rowOf(id, { landed, runs, parked, unmoved, waiting, onCi }, host.todo)));
+		const ids = new Set([...landed, ...through.keys(), ...runs.keys(), ...parked.keys(), ...unmoved.keys(), ...onCi.keys(), ...kindAsked, ...waiting, ...queue]);
+		const rows = await Promise.all([...ids].map((id) => rowOf(id, { landed, runs, parked, unmoved, ended: through, waiting, onCi }, host.todo)));
 		await host.show(panelOf([...open.values()], rows));
 	};
 
@@ -161,14 +161,14 @@ export const createRuns = (host: Host, library: Library) => {
 
 	/** HU70: keeps the Todo's run as it is now, or drops the record where hum holds nothing for it. Runs on the runner are its job's, never kept. */
 	const persist = async (id: number): Promise<void> => {
-		const run = runs.get(id) ?? parked.get(id);
+		const run = runs.get(id) ?? parked.get(id) ?? through.get(id);
 		const wait = open.get(id);
 		const ask = wait === undefined ? undefined : { text: wait.text, choices: wait.choices, cap: wait.cap };
 		const ci = onCi.get(id);
 
 		if (run?.talks === false) return;
 
-		if (run !== undefined) await host.save?.(id, { run: { ...run, kind: nameOf(run.kind) }, ask });
+		if (run !== undefined) await host.save?.(id, { run: { ...run, kind: nameOf(run.kind) }, ask, landed: landed.has(id) ? true : undefined });
 		else if (ci !== undefined) await host.save?.(id, { ci });
 		else if (kindAsked.has(id)) await host.save?.(id, { kindAsked: true, ask });
 		else await host.save?.(id, landed.has(id) ? { landed: true } : undefined);
@@ -559,6 +559,7 @@ export const createRuns = (host: Host, library: Library) => {
 
 		if (node?.type === "final" && run.talks) {
 			landed.add(id);
+			through.set(id, run);
 			await host.complete(id);
 
 			if (waiting.size > 0) await release();
@@ -726,7 +727,14 @@ export const createRuns = (host: Host, library: Library) => {
 			const ids = (await host.owned?.()) ?? [];
 			const fresh: number[] = [];
 
-			for (const id of (await host.landed?.()) ?? []) landed.add(id);
+			for (const id of (await host.landed?.()) ?? []) {
+				const saved = await host.load?.(id);
+				const kind = saved?.run === undefined ? undefined : library.kinds[saved.run.kind];
+
+				landed.add(id);
+
+				if (saved?.run !== undefined && kind !== undefined) through.set(id, { ...saved.run, kind, log: saved.run.log.slice(), fixRuns: saved.run.fixRuns.slice() });
+			}
 
 			for (const id of ids) if (!tracked(id) && !(await take(id, await host.load?.(id)))) fresh.push(id);
 
@@ -941,6 +949,7 @@ export const createRuns = (host: Host, library: Library) => {
 			kindAsked.delete(id);
 			chosen.delete(id);
 			parked.delete(id);
+			through.delete(id);
 			unmoved.delete(id);
 
 			await close(id);

@@ -48,5 +48,5 @@ export type Saved = {
 	readonly ci?: { readonly step: string; readonly branch: string };
 	/** The Todo has no run yet, and the kind question is open. */
 	readonly kindAsked?: true;
-	readonly landed?: true;
+	readonly landed?: true | undefined;
 };
