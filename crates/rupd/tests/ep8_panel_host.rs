@@ -709,7 +709,7 @@ async fn epc8068d_hello_components_lists_the_first_set_and_the_nine() {
         .map(|kind| kind.as_str().unwrap())
         .collect();
     assert_eq!(
-        components,
+        components[..16],
         [
             "stack",
             "heading",
@@ -728,5 +728,107 @@ async fn epc8068d_hello_components_lists_the_first_set_and_the_nine() {
             "action-bar",
             "history-fold",
         ]
+    );
+}
+
+/// EP24: a list row with a chip and a tone, a sentence with a link, a toned heading and an `open` button.
+fn sentence_panel() -> Value {
+    json!({
+        "root": "page",
+        "elements": {
+            "page": {"kind": "stack", "children": ["one", "two", "list"]},
+            "one": {"kind": "heading", "text": "#3 needs you.", "tone": "amber"},
+            "two": {"kind": "sentence", "parts": [
+                {"text": "Running "},
+                {"text": "#4", "link": "wait-4"},
+                {"text": " at checking", "tone": "amber"},
+            ]},
+            "list": {"kind": "stack", "children": ["wait-4"]},
+            "wait-4": {"kind": "wait-row", "icon": "loader-circle", "title": "#4 Title", "chip": "chip-4", "tone": "quiet", "children": ["bar"]},
+            "chip-4": {"kind": "chip", "text": "checking", "tone": "pass"},
+            "bar": {"kind": "action-bar", "default": "open", "children": ["open"]},
+            "open": {"kind": "button", "label": "Open Agent", "action": {"name": "open", "args": {}, "open": {"agent": "a1"}}},
+        },
+    })
+}
+
+#[tokio::test]
+async fn ep24_a_chip_a_sentence_and_a_tone_are_shown() {
+    let fx = Fx::start().await;
+    let shown = fx.show(&sentence_panel()).await;
+    assert!(shown["render"].is_string(), "{shown}");
+    let read = fx
+        .plain()
+        .await
+        .request("panel.read", json!({"dir": "hum"}))
+        .await
+        .unwrap();
+    assert_eq!(read["panel"], sentence_panel());
+}
+
+#[tokio::test]
+async fn ep24_the_new_icons_are_shown_and_an_unknown_one_is_refused() {
+    let fx = Fx::start().await;
+    for icon in ["loader-circle", "clock", "hourglass"] {
+        let mut panel = sentence_panel();
+        panel["elements"]["wait-4"]["icon"] = json!(icon);
+        let shown = fx.show(&panel).await;
+        assert!(shown["render"].is_string(), "{icon}: {shown}");
+    }
+    let mut panel = sentence_panel();
+    panel["elements"]["wait-4"]["icon"] = json!("skull");
+    let shown = fx.show(&panel).await;
+    assert!(
+        shown["refused"]["cause"]
+            .as_str()
+            .unwrap()
+            .contains("skull")
+    );
+}
+
+#[tokio::test]
+async fn ep24_a_button_open_action_is_shown() {
+    let fx = Fx::start().await;
+    assert!(fx.show(&sentence_panel()).await["render"].is_string());
+    let mut panel = sentence_panel();
+    panel["elements"]["open"]["action"]["open"]["agent"] = json!("");
+    let shown = fx.show(&panel).await;
+    assert!(shown["render"].is_null(), "{shown}");
+    assert!(shown["refused"]["cause"].as_str().unwrap().contains("open"));
+}
+
+#[tokio::test]
+async fn ep24_a_chip_naming_no_chip_is_refused() {
+    let fx = Fx::start().await;
+    let mut panel = sentence_panel();
+    panel["elements"]["wait-4"]["chip"] = json!("nowhere");
+    let shown = fx.show(&panel).await;
+    let said = shown["refused"]["cause"].as_str().unwrap();
+    assert!(
+        said.contains("wait-4") && said.contains("nowhere"),
+        "{said}"
+    );
+}
+
+#[tokio::test]
+async fn ep24_a_link_naming_no_row_is_refused() {
+    let fx = Fx::start().await;
+    let mut panel = sentence_panel();
+    panel["elements"]["two"]["parts"][1]["link"] = json!("nowhere");
+    let shown = fx.show(&panel).await;
+    let said = shown["refused"]["cause"].as_str().unwrap();
+    assert!(said.contains("two") && said.contains("nowhere"), "{said}");
+}
+
+#[tokio::test]
+async fn ep24_hello_components_lists_sentence() {
+    let fx = Fx::start().await;
+    let hello = fx.until_lines("hello.log", 1).await.remove(0);
+    assert!(
+        hello["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|kind| kind == "sentence")
     );
 }

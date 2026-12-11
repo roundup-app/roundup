@@ -1,14 +1,18 @@
 import type { Panel } from "../../../contracts/generated/extension/Panel";
 
-/** The rows of a panel, each with the text of the Chip element its `chip` names. */
+/** The rows of a panel, each with its State fact's value: HU88's full state text. */
 export const rowsOf = (panel: Panel | undefined) => {
 	const root = panel?.elements.root;
 	const ids = root?.kind === "stack" ? root.children : [];
 
 	return ids.flatMap((id) => {
 		const element = panel?.elements[id];
-		const chip = element?.kind === "row" && element.chip != null ? panel?.elements[element.chip] : undefined;
+		const state = panel?.elements[`${id}-state`];
 
-		return element?.kind === "row" ? [{ title: element.title, chip: chip?.kind === "chip" ? chip.text : undefined }] : [];
+		return element?.kind === "wait-row" ? [{ title: element.title, chip: state?.kind === "fact-row" ? state.value : undefined }] : [];
 	});
 };
+
+/** The text of the panel's two lines: the heading, then the sentence's parts joined. */
+export const linesOf = (panel: Panel | undefined): string[] =>
+	Object.values(panel?.elements ?? {}).flatMap((element) => (element.kind === "heading" ? [element.text] : element.kind === "sentence" ? [element.parts.map((part) => part.text).join("")] : []));

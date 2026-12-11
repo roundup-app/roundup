@@ -227,6 +227,7 @@
   --text-terminal-min: 9px;
   --text-terminal-max: 21px;
   --text-title: calc(15px * var(--interface-scale));
+  --text-lead: calc(20px * var(--interface-scale));
   --text-pad-subheading: 20px;
   --text-pad-heading: 24px;
   --line: 24px;

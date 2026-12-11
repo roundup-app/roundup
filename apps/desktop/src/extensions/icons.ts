@@ -3,6 +3,7 @@ import type { Icon } from "@contracts/extension/Icon";
 import type { Settling } from "@contracts/extension/Settling";
 import CircleCheck from "@lucide/solid/icons/circle-check";
 import CircleX from "@lucide/solid/icons/circle-x";
+import Clock from "@lucide/solid/icons/clock";
 import ClockArrowLeft from "@lucide/solid/icons/clock-arrow-left";
 import Contrast from "@lucide/solid/icons/contrast";
 import File from "@lucide/solid/icons/file";
@@ -10,7 +11,9 @@ import FileDiff from "@lucide/solid/icons/file-diff";
 import FlaskConical from "@lucide/solid/icons/flask-conical";
 import Gauge from "@lucide/solid/icons/gauge";
 import GitPullRequest from "@lucide/solid/icons/git-pull-request";
+import Hourglass from "@lucide/solid/icons/hourglass";
 import ListChecks from "@lucide/solid/icons/list-checks";
+import LoaderCircle from "@lucide/solid/icons/loader-circle";
 import MessageCircleQuestionMark from "@lucide/solid/icons/message-circle-question-mark";
 import MessageSquareDiff from "@lucide/solid/icons/message-square-diff";
 import MessageSquareText from "@lucide/solid/icons/message-square-text";
@@ -34,6 +37,7 @@ export const icons: Record<Icon, Drawing> = {
   "message-circle-question": MessageCircleQuestionMark, split: Split, search: Search, "flask-conical": FlaskConical, "circle-check": CircleCheck,
   "circle-x": CircleX, contrast: Contrast, "rotate-ccw": RotateCcw, "message-square-diff": MessageSquareDiff, "square-pen": SquarePen,
   "square-stop": SquareStop, "git-pull-request": GitPullRequest, wrench: Wrench,
+  "loader-circle": LoaderCircle, clock: Clock, hourglass: Hourglass,
 };
 
 /** The icon of a `choice-row`: the run that settled it, else a plain pick. */

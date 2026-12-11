@@ -157,7 +157,7 @@ export const createRuns = (host: Host, library: Library) => {
 		if (host.show === undefined) return;
 
 		const ids = new Set([...landed, ...through.keys(), ...runs.keys(), ...parked.keys(), ...unmoved.keys(), ...onCi.keys(), ...kindAsked, ...waiting, ...queue]);
-		const rows = await Promise.all([...ids].map((id) => rowOf(id, { landed, runs, parked, unmoved, ended: through, waiting, onCi }, host.todo)));
+		const rows = await Promise.all([...ids].map((id) => rowOf(id, { landed, runs, parked, unmoved, ended: through, waiting, onCi }, host.todo, nameOf)));
 		await host.show(panelOf([...open.values()], rows));
 	};
 

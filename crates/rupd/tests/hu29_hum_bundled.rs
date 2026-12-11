@@ -394,13 +394,13 @@ async fn hu95_a_real_daemon_draws_the_panel_and_one_answer_starts_the_kind() {
             .request("panel.read", json!({"dir": "hum"}))
             .await
             .ok()?;
-        read["panel"]["elements"][format!("row-{id}")]
+        read["panel"]["elements"][format!("wait-{id}")]
             .is_object()
             .then_some(read)
     })
     .await;
     assert_eq!(
-        panel["panel"]["elements"][format!("row-{id}-chip")]["kind"],
+        panel["panel"]["elements"][format!("wait-{id}-chip")]["kind"],
         "chip"
     );
     assert!(

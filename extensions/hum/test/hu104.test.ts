@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Panel } from "../../../contracts/generated/extension/Panel";
 import { createRuns, type Host, type StepSpawn } from "../src/run.ts";
+import { rowsOf } from "./panel.ts";
 import { Kind } from "../src/schema.ts";
 
 const docs = JSON.parse(readFileSync(new URL("../defaults/kinds/docs.json", import.meta.url), "utf8"));
@@ -91,9 +92,7 @@ describe("HU104 unlanded changes", () => {
 		await runs.owned(106);
 		await runs.ended("agent-1", "done");
 
-		const chips = Object.values(panels.at(-1)?.elements ?? {}).flatMap((element) => (element.kind === "chip" ? [element.text] : []));
-
-		expect(chips).toEqual(["worktree holds unlanded changes: docs/a.md, docs/b.md"]);
+		expect(rowsOf(panels.at(-1)).map((row) => row.chip)).toEqual(["worktree holds unlanded changes: docs/a.md, docs/b.md"]);
 	});
 });
 

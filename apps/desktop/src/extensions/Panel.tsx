@@ -61,13 +61,30 @@ const drawStack = (element: Of<"stack">, _id: string, context: Context): JSX.Ele
   </div>;
 };
 
-const drawWait = (element: Of<"wait-row">, id: string, _context: Context): JSX.Element => {
+const NUMBERED = /^(#\d+)\s+(.*)$/;
+
+const drawWait = (element: Of<"wait-row">, id: string, context: Context): JSX.Element => {
   const Icon = icons[element.icon];
+  const named = element.chip ? context.panel.elements[element.chip] : undefined;
+  const chip = named?.kind === "chip" ? named : undefined;
+  const split = NUMBERED.exec(element.title);
 
   return <ListboxItem class="panel-wait" value={id}>
-    <span class="panel-icon"><Icon size={16} aria-hidden="true" /></span><span class="panel-wait-title">{element.title}</span>
+    <span class="panel-icon" data-tone={element.tone ?? undefined}><Icon size={16} aria-hidden="true" /></span>
+    <span class="panel-wait-title">{split ? <><span class="panel-meta">{split[1]}</span> {split[2]}</> : element.title}</span>
+    {chip ? <span class="panel-chip" data-tone={chip.tone}>{chip.text}</span> : null}
   </ListboxItem>;
 };
+
+const drawLead = (element: Of<"heading">): JSX.Element =>
+  element.tone ? <h2 class="panel-lead" data-shade={element.tone}>{element.text}</h2> : <h2 class="panel-title">{element.text}</h2>;
+
+const drawSentence = (element: Of<"sentence">, _id: string, context: Context): JSX.Element =>
+  <p class="panel-sentence">
+    <For each={element.parts}>{part => part.link
+      ? <button type="button" class="panel-link" onClick={() => context.choose(part.link ?? "")}>{part.text}</button>
+      : <span data-shade={part.tone ?? undefined}>{part.text}</span>}</For>
+  </p>;
 
 const drawRow = (element: Of<"row">, _id: string, context: Context): JSX.Element => {
   const named = element.chip ? context.panel.elements[element.chip] : undefined;
@@ -80,6 +97,12 @@ const asking = (element: Of<"button">): boolean => element.action.name === "ask"
 
 /** EP20, HU7: an ask button opens the Ask bar on its item and an answer button calls `todo.answer`; neither calls `panel.click`. */
 const press = (element: Of<"button">, id: string, context: Context): void => {
+  if (element.action.open) {
+    context.open(element.action.open.agent);
+
+    return;
+  }
+
   if (element.action.answer) {
     context.answer(element.action.answer.todo, element.action.answer.choice);
 
@@ -97,15 +120,20 @@ const press = (element: Of<"button">, id: string, context: Context): void => {
 
 const off = (context: Context): boolean => context.down || context.spent;
 
+const opens = (element: Of<"button">): boolean => element.action.open != null;
+
+/** EP24: an `open` press runs in the App and spends no render, so only the panel being down stops it. */
+const blocked = (element: Of<"button">, context: Context): boolean => opens(element) ? false : off(context);
+
 const drawButton = (element: Of<"button">, id: string, context: Context): JSX.Element =>
-  <BusyButton kind="quiet" busyLabel={copy.sending} aria-disabled={off(context) ? "true" : undefined} onClick={() => press(element, id, context)}>{element.label}</BusyButton>;
+  <BusyButton kind="quiet" busyLabel={copy.sending} aria-disabled={blocked(element, context) ? "true" : undefined} onClick={() => blocked(element, context) ? undefined : press(element, id, context)}>{element.label}</BusyButton>;
 
 const drawQuiet = (element: Of<"button">, id: string, context: Context): JSX.Element => {
   const Icon = element.icon ? icons[element.icon] : undefined;
 
   if (!Icon) return drawButton(element, id, context);
 
-  const disabled = () => !asking(element) && off(context);
+  const disabled = () => !asking(element) && blocked(element, context);
 
   return <IconButton class="panel-quiet" aria-label={element.label} aria-disabled={disabled() ? "true" : undefined} onClick={() => press(element, id, context)}>
     <Icon size={16} aria-hidden="true" />
@@ -113,8 +141,8 @@ const drawQuiet = (element: Of<"button">, id: string, context: Context): JSX.Ele
 };
 
 const drawDefault = (element: Of<"button">, id: string, context: Context): JSX.Element =>
-  <BusyButton kind="primary" class="panel-default" busyLabel={copy.sending} aria-disabled={off(context) ? "true" : undefined} onClick={() => off(context) ? undefined : press(element, id, context)}>
-    {element.label}<Show when={context.focused && !off(context) && !element.action.answer}><KeyChip keys={PANEL_KEYS.act} /></Show>
+  <BusyButton kind="primary" class="panel-default" busyLabel={copy.sending} aria-disabled={blocked(element, context) ? "true" : undefined} onClick={() => blocked(element, context) ? undefined : press(element, id, context)}>
+    {element.label}<Show when={context.focused && !blocked(element, context) && !element.action.answer}><KeyChip keys={PANEL_KEYS.act} /></Show>
   </BusyButton>;
 
 const shadeTone = (shade: Shade | null | undefined) => shade === "amber" ? "waiting" : shade === "red" ? "fault" : "neutral";
@@ -225,7 +253,7 @@ type Drawers = { [K in Element["kind"]]: (element: Of<K>, id: string, context: C
 /** U8070: the panel has no text field (P16), so `input` draws nothing. */
 const drawers: Drawers = {
   stack: drawStack, "wait-row": drawWait, row: drawRow, button: drawButton,
-  heading: element => <h2 class="panel-title">{element.text}</h2>,
+  heading: drawLead, sentence: drawSentence,
   text: element => <p class="panel-text">{element.text}</p>,
   chip: element => <span class="panel-chip" data-tone={element.tone}>{element.text}</span>,
   "step-track": drawStepTrack, "decision-head": drawDecision, "fact-row": drawFact, "choice-row": drawChoice, "error-excerpt": drawError, "action-bar": drawActions, "history-fold": drawHistory,
@@ -293,14 +321,22 @@ const ExtensionPanel = (props: { id: string; name: string; down: boolean; health
       event.preventDefault(); panels.move(dir(), event.key === "ArrowDown" ? 1 : -1); },
   }, {
     chords: ["Enter"],
-    when: event => !props.down && focused() && !spent() && !(event.target instanceof Element && event.target.closest("button, [role=listbox]")),
+    when: event => !props.down && focused() && !(event.target instanceof Element && event.target.closest("button, [role=listbox]")),
     run: event => {
       const now = drawing();
       const element = now ? defaultOf(now.panel, panels.chosen(dir())) : undefined;
+      const button = element === undefined ? undefined : now?.panel.elements[element];
 
-      if (!now || element === undefined) return;
+      if (!now || element === undefined || button?.kind !== "button") return;
 
       event.preventDefault();
+
+      if (button.action.open) {
+        open(button.action.open.agent);
+
+        return;
+      }
+
       void click(now.render, element);
     },
   }]);

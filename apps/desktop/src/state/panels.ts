@@ -40,6 +40,10 @@ export const createPanels = (app: Pick<AppSeam, "rpc">, events: Pick<Events, "su
       const current = await app.rpc("panel.read", { dir });
 
       setPanels(all => ({ ...all, [dir]: current.panel || !all[dir] ? current : { ...current, panel: all[dir].panel ?? null, render: all[dir].render ?? null } }));
+
+      const fallback = chosen(dir);
+
+      if (fallback !== undefined && picked()[dir] !== fallback) setPicked(all => ({ ...all, [dir]: fallback }));
     } catch {
       // The panel already drawn stays; the next `panel.changed` reads again.
     }

@@ -75,15 +75,13 @@ describe("HU88", () => {
 		expect(rowsOf(panels.at(-1)).find((row) => row.title === "#1 Todo 1")?.chip).toBe("landed");
 	});
 
-	it("hu88_the_drawn_chip_equals_the_row_chip", async () => {
+	it("hu88_the_row_chip_names_the_state_in_a_word", async () => {
 		const { panels, runs } = setup();
 
 		await runs.owned(1);
 
-		const row = Object.values(panels.at(-1)?.elements ?? {}).find((element) => element.kind === "row");
-
-		expect(row?.kind === "row" ? rowsOf(panels.at(-1))[0]?.chip : undefined).toBe("building");
-		expect(rowsOf(panels.at(-1))[0]?.chip).not.toMatch(/^row-/);
+		expect(panels.at(-1)?.elements["wait-1-chip"]).toMatchObject({ kind: "chip", text: "building" });
+		expect(rowsOf(panels.at(-1))[0]?.chip).toBe("building");
 	});
 
 	it("hu88_rows_run_stuck_running_queued_waiting_landed", async () => {
@@ -165,43 +163,12 @@ describe("HU89", () => {
 });
 
 describe("HU90", () => {
-	it("hu90_the_head_counts_landed_of_owned", async () => {
-		const { panels, runs } = setup();
-
-		await runs.owned(1);
-		await runs.ended("agent-1", "done");
-		await runs.owned(2);
-
-		expect(textsOf(panels.at(-1))).toContain("hum · 1 of 2 landed");
-	});
-
-	it("hu90_no_wait_no_needs_you_section", async () => {
-		const { panels, runs } = setup();
-
-		await runs.owned(1);
-
-		expect(textsOf(panels.at(-1)).some((text) => /NEEDS YOU|nothing needs/i.test(text))).toBe(false);
-	});
-
 	it("hu90_no_todo_shows_one_line", async () => {
 		const { panels, runs } = setup();
 
 		await runs.restore();
 
 		expect(textsOf(panels.at(-1))).toEqual(["hum builds the Todos you give it, one step at a time."]);
-	});
-
-	it("hu90_waits_come_above_the_rows", async () => {
-		const { panels, runs } = setup({ next: "asking" });
-
-		await runs.owned(1);
-		await runs.ended("agent-1", "done");
-
-		const root = panels.at(-1)?.elements.root;
-		const kinds = root?.kind === "stack" ? root.children.map((id) => panels.at(-1)?.elements[id]?.kind) : [];
-
-		expect(kinds).toEqual(["heading", "heading", "wait-row", "row"]);
-		expect(textsOf(panels.at(-1))).toContain("NEEDS YOU");
 	});
 
 	it("hu90_prose_is_short_and_nothing_leaves_the_panel", async () => {
