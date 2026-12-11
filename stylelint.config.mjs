@@ -8,7 +8,7 @@ const noFocusRing = stylelint.createPlugin(focusRingRule, () => (root, result) =
 
     if (root.source?.input.file?.endsWith('/apps/desktop/src/ui/Field.css') &&
         declaration.prop === 'outline' &&
-        ['var(--stroke-width) solid var(--accent)', 'var(--hairline-width) solid var(--form-border)'].includes(declaration.value) &&
+        ['var(--stroke-width) solid var(--accent)', 'var(--stroke-width) solid var(--disabled)'].includes(declaration.value) &&
         declaration.parent?.type === 'rule' && declaration.parent.selector.split(/,\s*\n/).every(selector =>
           /(?:\[data-slot="field"\]|\.app-(?:select-trigger|combobox-input|checkbox|switch|radio|dialog-form)|\.(?:import-prompt|note-form|field-frame|field-inline))/.test(selector))) return;
 

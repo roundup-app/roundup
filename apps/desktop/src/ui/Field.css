@@ -75,11 +75,11 @@
 .note-form input:focus-visible,
 .note-form textarea:focus-visible,
 .app-combobox-input:focus-visible {
-  outline: var(--hairline-width) solid var(--form-border);
+  outline: var(--stroke-width) solid var(--disabled);
   outline-offset: var(--stroke-width);
 }
 
-/* Controls with no caret keep the accent ring. */
+/* U4382a: the grey ring is for text carets only (--disabled keeps 3:1 on the ground); the Select trigger and marks keep the accent ring. */
 .app-select-trigger:focus-visible,
 .app-checkbox-box:focus-visible,
 .app-switch-track:focus-visible,
