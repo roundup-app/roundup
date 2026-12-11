@@ -1,7 +1,10 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Element } from "../../../contracts/generated/extension/Element";
 import type { Panel } from "../../../contracts/generated/extension/Panel";
 import { panelOf, type Row, type Wait } from "../src/panel.ts";
+import { createRuns, type Host } from "../src/run.ts";
+import { Kind } from "../src/schema.ts";
 import { linesOf, rowsOf } from "./panel.ts";
 
 const track = { steps: ["queued", "building", "checking"], at: 2, agents: { building: "agent-1", checking: "agent-2" } };
@@ -177,5 +180,46 @@ describe("HU114", () => {
 
 		expect(at(panel, "wait-5-actions")).toMatchObject({ children: ["wait-5-note"] });
 		expect(at(panel, "wait-6-actions")).toMatchObject({ children: ["wait-6-note"] });
+	});
+
+	it("hu114_a_handed_back_todo_is_not_listed", async () => {
+		const panels: Panel[] = [];
+		const fix = Kind.parse(JSON.parse(readFileSync(new URL("../defaults/kinds/fix.json", import.meta.url), "utf8")));
+
+		const kind = Kind.parse({
+			...fix,
+			machine: { id: "short", version: "1", initial: "working", states: { working: { invoke: { src: "work", onDone: { target: "done" }, onError: { target: "stuck" } } }, stuck: { tags: ["stuck"] }, done: { type: "final" } } },
+		});
+
+		const host: Host = {
+			todo: async (id) => ({ id, title: `Todo ${id}`, body: "Kind: fix", refs: [] }),
+			pad: async () => "",
+			comments: async () => [],
+			settings: async () => ({ todosAtOnce: 5, runCap: 8 }),
+			spawn: async () => ({ id: "agent-1" }),
+			ask: async () => undefined,
+			send: async () => undefined,
+			show: async (panel) => void panels.push(panel),
+			has: async () => false,
+			complete: async () => undefined,
+			handToUser: async () => undefined,
+			openPr: async () => ({ number: 0 }),
+			armAutoMerge: async () => undefined,
+		};
+
+		const runs = createRuns(host, { kinds: { fix: kind }, roles: {} });
+
+		await runs.owned(7);
+		await runs.owned(8);
+		await runs.ended("agent-1", "error");
+
+		expect(rowsOf(panels.at(-1)).map((row) => row.title)).toContain("#7 Todo 7");
+
+		await runs.answered(7, { choice: "Stop" });
+
+		const last = panels.at(-1);
+
+		expect(rowsOf(last).map((row) => row.title)).not.toContain("#7 Todo 7");
+		expect(linesOf(last).join(" ")).not.toContain("#7");
 	});
 });
