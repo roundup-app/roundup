@@ -650,11 +650,8 @@ impl Agents {
         {
             let RenameParams { id, name } = p;
             shared.guard_reach(&ctx.actor, &id, true)?;
-            if name.chars().count() > name::MAX_CHARS {
-                return Err(RpcError::new(
-                    code::INVALID_PARAMS,
-                    format!("name is longer than {} characters", name::MAX_CHARS),
-                ));
+            if let Some(too_long) = name::too_long(&name) {
+                return Err(RpcError::new(code::INVALID_PARAMS, too_long));
             }
             let node = {
                 let mut rail = shared.rail();
