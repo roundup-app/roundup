@@ -352,6 +352,11 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 				return id;
 			},
 			answer: async (id, text) => void (await $.todos.answer({ id, text })),
+			earlier: async () => {
+				const owned = (await $.todos.list()).filter((todo) => todo.owner?.id === SELF);
+
+				return Promise.all(owned.map(async ({ id }) => ({ id, body: (await $.todos.get({ id })).body })));
+			},
 		});
 
 		const runs = createRuns(hostOf(on, $, mirror), live);

@@ -49,12 +49,13 @@ fn saved_tree_files(project: &Path) -> (String, String) {
 
 async fn settle(run: &Run, id: &str, present: bool) {
     let started = Instant::now();
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
     while rail_ids(run).await.contains(&id.to_owned()) != present {
         assert!(
             started.elapsed() < Duration::from_secs(10),
             "row never settled"
         );
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tick.tick().await;
     }
 }
 
