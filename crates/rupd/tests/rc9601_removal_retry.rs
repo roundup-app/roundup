@@ -142,12 +142,14 @@ async fn failure(
     .unwrap_or(None)
 }
 
-async fn until_off_rail(run: &Run, id: &str, folder: &Path) {
-    let started = std::time::Instant::now();
-    while on_rail(run, id).await || folder.exists() {
-        assert!(started.elapsed() < Duration::from_secs(10), "{id} stays");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+async fn until_off_rail(run: &Run, events: &mut Client, id: &str, folder: &Path) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while on_rail(run, id).await || folder.exists() {
+            let _ = tokio::time::timeout(Duration::from_millis(50), events.next_event()).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{id} stays"));
 }
 
 async fn subscribed(run: &Run) -> Client {
@@ -177,7 +179,7 @@ async fn rc9601a_a_removal_that_failed_once_succeeds_on_retry() {
     assert!(on_rail(&run, id).await);
 
     remove(&run, id, "rc9601a-2").await;
-    until_off_rail(&run, id, &folder).await;
+    until_off_rail(&run, &mut events, id, &folder).await;
     assert_eq!(
         failure(&mut events, "rc9601a-2", Duration::from_millis(500)).await,
         None
