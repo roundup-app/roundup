@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { createRuns, type Host, type Library, type Saved, type StepSpawn } from "../src/run.ts";
+import { createRuns, type Host, type Library, type StepSpawn } from "../src/run.ts";
+import type { Saved } from "../src/saved.ts";
 import { Kind } from "../src/schema.ts";
 
 const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");

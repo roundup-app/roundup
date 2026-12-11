@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { createRuns, type Host, type Library, type Saved, type StepSpawn } from "../src/run.ts";
+import { createRuns, type Host, type Library, type StepSpawn } from "../src/run.ts";
+import type { Saved } from "../src/saved.ts";
 import { Kind } from "../src/schema.ts";
 
 const library: Library = { kinds: { fix: Kind.parse(JSON.parse(readFileSync(new URL("../defaults/kinds/fix.json", import.meta.url), "utf8"))) }, roles: {} };
