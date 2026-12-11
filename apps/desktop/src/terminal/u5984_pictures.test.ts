@@ -319,3 +319,30 @@ it("u5984q_the_picture_url_is_one_the_csp_allows", () => {
   expect(imgSrc).toContain(url.protocol);
   expect(imgSrc).toContain("http://asset.localhost");
 });
+
+it("u5984o_a_stream_loads_no_picture_that_scrolls_past_before_it_settles", async () => {
+  const { live, write } = open();
+
+  for (let n = 0; n < 6; n += 1) await write(text("x\r\n"));
+
+  await write(bytes(cutFixture));
+  await write(text("\r\n".repeat(200)));
+  await new Promise(resolve => setTimeout(resolve, 350));
+  expect(live()).toHaveLength(0);
+});
+
+it("u5984o_a_picture_in_view_draws_while_small_writes_continue", async () => {
+  const { live, write } = open();
+
+  for (let n = 0; n < 6; n += 1) await write(text("x\r\n"));
+
+  await write(bytes(cutFixture));
+
+  const spin = setInterval(() => void write(text("\x1b[1;1H.")), 20);
+
+  try {
+    await vi.waitFor(() => expect(live()).toHaveLength(5), { timeout: 2000 });
+  } finally {
+    clearInterval(spin);
+  }
+});

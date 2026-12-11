@@ -96,7 +96,7 @@ const STRUCTURE = new Set([
   // U3794: tool names the Agent runtime sends and a selector for text fields are executable structure, not prose.
   "Edit", "MultiEdit", "Write", "NotebookEdit", "textarea, select, [contenteditable]:not([contenteditable=false]), input:not([type=radio]):not([type=checkbox]):not([type=button])",
   // ELK layout option values, SVG path data and a class name for the statechart Pad, never shown.
-  "DOWN", "RIGHT", "POLYLINE", "SPLINES", "M0 0L10 5L0 10z", "M  ", "L ", "C ", "statechart-rule is- ",
+  "DOWN", "RIGHT", "POLYLINE", "SPLINES", "M  ", "L ", "C ", "statechart-rule is- ",
   // U3517a: a console-only font fallback diagnostic, never rendered by the App.
   "Terminal font unavailable; using the fallback face",
   // U8069b: a console-only refusal diagnostic, never rendered by the App.
@@ -217,7 +217,7 @@ const candidates = (source: string): { line: number; text: string }[] => {
       if (text.endsWith('px') || /^(alt\+Digit|<a href=|no (row|node)|WebGL renderer)/.test(text)) return;
     } else return;
 
-    if (!text.trim() || STRUCTURE.has(text) && !uiAttribute && !inContent && !textBinding || /^(--|\.|\[|#|var\(|translate|calc\(|rgba|https|url\(|@|\.\.\/|\/)/.test(text)) return;
+    if (!text.trim() || STRUCTURE.has(text) && !uiAttribute && !inContent && !textBinding || /^(--|\.|\[|#|var\(|translate|calc\(|rgba|https|url\(|@|\.\.\/|\/|[Mm]-?[\d.])/.test(text)) return;
 
     if (node.type === "JSXText" || uiAttribute || uiSetter || inContent || textBinding || parent?.type === "NewExpression" && parent.callee.type === "Identifier" && parent.callee.name.endsWith("Error") || /^[A-Z]/.test(text) || /\s[a-zA-Z]/.test(text) || parent?.type === "ReturnStatement") {
       found.push({ line: node.loc?.start.line ?? 0, text });

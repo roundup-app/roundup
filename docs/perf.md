@@ -681,6 +681,8 @@ Re-measured 2026-12-11 in the Atlas helper on a debug-identifier bundle built fr
 
 Both U5984g memory rows still fail: +143 MB against +20 MB, and 140 MB above the start after close against 10 MB, on RSS and on the footprint (+90 and +76 MB). #9496 stays open.
 
+After that run `pictures.ts` loads no picture while a stream of writes is running: its reconcile releases rows that left the viewport but draws a row only once the writes settle, so a replay's 200 pictures no longer each load and decode in passing (peak WebKit Malloc, which RSS keeps). Not yet re-measured on the Mac.
+
 Before (build `0887e7f1a7`, #9441): WebView CPU 0.78 s; memory +168 MB at once, +259 MB after 60 s; no picture drew; reopen 0 drawn.
 
 U5984i, a real Claude Code 2.1.341 (signed in) in the helper's Terminal, driven by `atlas` clicks and keys:
