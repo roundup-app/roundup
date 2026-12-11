@@ -199,3 +199,17 @@ fn sd2_claude_code_launch_adds_each_dir() {
         .collect();
     assert_eq!(added, ["/tmp/a", "/tmp/b"]);
 }
+
+#[test]
+fn u9571d_extra_dirs_are_trusted_in_the_claude_launch() {
+    let s = setup();
+    let facts = LaunchFacts {
+        extra_dirs: vec!["/tmp/a".into(), "/tmp/b".into()],
+        ..LaunchFacts::default()
+    };
+    let (file, _) = launch(&s, &facts, None);
+    assert_eq!(
+        file["permissions"]["additionalDirectories"],
+        json!(["/tmp/a", "/tmp/b"])
+    );
+}

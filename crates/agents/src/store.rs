@@ -162,6 +162,10 @@ impl Agents {
                 ),
                 order_pause: crate::ORDER_PAUSE,
                 ready_bound: crate::MODE_READY_BOUND,
+                first_note_grace: events::bound_from_env(
+                    "ROUNDUP_FIRST_NOTE_GRACE_MS",
+                    crate::FIRST_NOTE_GRACE,
+                ),
                 steer: crate::SteerSettings {
                     before_steer: None,
                     interrupt_bound: interrupt_bound_from_env(),
@@ -707,6 +711,7 @@ pub(super) mod tests {
             first_prompt_bound: crate::FIRST_PROMPT_BOUND,
             order_pause: crate::ORDER_PAUSE,
             ready_bound: crate::MODE_READY_BOUND,
+            first_note_grace: crate::FIRST_NOTE_GRACE,
             steer: crate::SteerSettings {
                 before_steer: None,
                 interrupt_bound: crate::INTERRUPT_BOUND,
@@ -823,6 +828,7 @@ pub(super) mod tests {
             first_prompt_bound: crate::FIRST_PROMPT_BOUND,
             order_pause: crate::ORDER_PAUSE,
             ready_bound: crate::MODE_READY_BOUND,
+            first_note_grace: crate::FIRST_NOTE_GRACE,
             steer: crate::SteerSettings {
                 before_steer: None,
                 interrupt_bound: crate::INTERRUPT_BOUND,
@@ -931,6 +937,7 @@ pub(super) mod tests {
             first_prompt_bound: crate::FIRST_PROMPT_BOUND,
             order_pause: crate::ORDER_PAUSE,
             ready_bound: crate::MODE_READY_BOUND,
+            first_note_grace: crate::FIRST_NOTE_GRACE,
             steer: crate::SteerSettings {
                 before_steer: None,
                 interrupt_bound: crate::INTERRUPT_BOUND,

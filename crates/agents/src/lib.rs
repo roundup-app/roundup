@@ -151,6 +151,10 @@ pub enum Observation {
     /// TS1: a Message reached the Agent's inbox as its next prompt: a turn starts, though the
     /// vendor fires no prompt Signal for it.
     Delivered,
+    /// U9571a, U9571b: no Signal followed what the Daemon took for a turn's start (a spawn, or a
+    /// Message `Delivered` to an idle prompt), so a Status `starting` or Message-started settles to
+    /// `idle`.
+    Silent,
     /// TS1: roundup wrote an Interrupt, so the next idle title ends the turn that has no Stop.
     Interrupted,
     /// A7180b: the model read the Stop of `turn` that began at `started` and found it asks
@@ -292,6 +296,8 @@ struct Shared {
     order_pause: Duration,
     /// A7498a: how long a Mode waits to take its first prompt before anything is typed.
     ready_bound: Duration,
+    /// U9571a: how long an Agent's first-prompt note may start no turn before the prompt is typed.
+    first_note_grace: Duration,
     steer: SteerSettings,
     events: events::State,
     rail_view: rail_view::State,
@@ -367,6 +373,9 @@ pub const ORDER_RETRIES: u32 = 5;
 
 /// R8883a: the pause between those tries.
 pub const ORDER_PAUSE: Duration = Duration::from_secs(2);
+
+/// U9571a: how long an Agent's first-prompt note may start no turn before the prompt is typed.
+pub const FIRST_NOTE_GRACE: Duration = Duration::from_secs(5);
 
 /// A7498a: how long a Mode waits to be idle after `SessionStart`, before anything is typed.
 pub const MODE_READY_BOUND: Duration = Duration::from_secs(15);
@@ -514,6 +523,7 @@ mod resume_wait;
 pub use resume_wait::RESUME_BODY;
 mod branch_worktree;
 mod context_fit;
+mod first_prompt;
 mod order_retry;
 mod printed_run;
 mod remote_wiring;

@@ -795,6 +795,16 @@ impl ClaudeCode {
             Observation::Program { .. } if self.waiting.is_some() => None,
             Observation::Program { status, .. } => self.settle(status.kind, status.label),
             Observation::Delivered => self.delivered(),
+            Observation::Silent
+                if self.ending == Ending::Running
+                    && self.status.as_ref().is_some_and(|s| {
+                        s.kind == Kind::Working && (s.label == "starting" || self.delivered)
+                    }) =>
+            {
+                self.awaiting_prompt = false;
+                self.settle(Kind::Idle, "idle".into())
+            }
+            Observation::Silent => None,
             Observation::Interrupted => {
                 self.waiting = None;
                 self.delivered = false;

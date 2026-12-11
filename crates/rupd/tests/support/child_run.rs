@@ -350,6 +350,13 @@ pub fn launch(project: &Path, data: &Path) -> rupd_harness::Rupd {
                     std::fs::read_to_string(project.join("order-pause-ms"))
                         .unwrap_or_else(|_| "50".to_owned()),
                 )
+                // U9571a: a test that writes `first-note-grace-ms` shortens the wait before an
+                // unread first-prompt note is typed.
+                .envs(
+                    std::fs::read_to_string(project.join("first-note-grace-ms"))
+                        .ok()
+                        .map(|ms| ("ROUNDUP_FIRST_NOTE_GRACE_MS", ms)),
+                )
                 .env("RUPD_TERMINAL_INPUT_GATE", project.join("input-gate"))
                 .env("ROUNDUP_DATA_DIR", data)
                 .env("ROUNDUP_CLAUDE_BIN", project.join("claude"))
