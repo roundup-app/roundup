@@ -153,6 +153,8 @@ pub(crate) struct FirstSteer {
     completion: Option<watch::Sender<Option<FirstSteerCompletion>>>,
     /// Retained after the acknowledgement so a dropped coordinator can retry.
     progress: Option<Progress>,
+    /// U9571b: `FIRST_PROMPT_BOUND` passed with no Signal, so the prompt is typed no more.
+    lapsed: bool,
 }
 
 impl FirstSteer {
@@ -162,6 +164,7 @@ impl FirstSteer {
             pending: prompt.is_some(),
             completion: prompt.as_ref().map(|_| watch::channel(None).0),
             progress: None,
+            lapsed: false,
             prompt,
         }
     }
@@ -181,6 +184,7 @@ impl FirstSteer {
             prompt: None,
             pending: false,
             completion: None,
+            lapsed: false,
             progress: Some(if has_prompt {
                 Progress::LaunchSent
             } else {
@@ -195,6 +199,7 @@ impl FirstSteer {
             prompt: None,
             pending: false,
             completion: None,
+            lapsed: false,
             progress: Some(Progress::Acknowledged),
         }
     }
@@ -205,6 +210,7 @@ impl FirstSteer {
             prompt: None,
             pending: false,
             completion: None,
+            lapsed: false,
             progress: None,
         }
     }
@@ -217,6 +223,19 @@ impl FirstSteer {
     /// The writer is done, whatever came of it.
     pub(crate) fn settle(&mut self) {
         self.pending = false;
+    }
+
+    /// U9571b: `FIRST_PROMPT_BOUND` passed with no Signal: no Message or Steer waits behind the
+    /// first prompt, and an `idle` is a finish again. A prompt not yet sent still goes at a late
+    /// `SessionStart` (U7946a).
+    pub(crate) fn lapse(&mut self) {
+        self.pending = false;
+        self.lapsed = true;
+    }
+
+    /// U9571b: whether the first prompt's bound passed with no Signal.
+    pub(crate) fn lapsed(&self) -> bool {
+        self.lapsed
     }
 
     /// Test seam: hold or release the Messages behind the first Steer.
@@ -249,12 +268,13 @@ impl FirstSteer {
 
     /// B56: the turn the spawn asked for has not begun, so an `idle` now is no finish.
     pub(crate) fn awaiting_first_turn(&self) -> bool {
-        self.prompt.is_some()
-            || self.pending
-            || matches!(
-                self.progress,
-                Some(Progress::Reserved | Progress::Written | Progress::LaunchSent)
-            )
+        !self.lapsed
+            && (self.prompt.is_some()
+                || self.pending
+                || matches!(
+                    self.progress,
+                    Some(Progress::Reserved | Progress::Written | Progress::LaunchSent)
+                ))
     }
 
     /// Whether the first Steer's physical write was acknowledged.
@@ -775,10 +795,12 @@ impl Run {
     }
 
     /// The first prompt, once the first `SessionStart` has released it, or (TS14) once the Terminal
-    /// reports its idle prompt with no Signal yet.
+    /// reports its idle prompt with no Signal yet; the `idle` a lapsed bound settles to (U9571b) is
+    /// no such report.
     pub(crate) fn release_prompt(&mut self) -> Option<String> {
         let ready = self.session_started.is_some()
             || (!self.ended()
+                && !self.first.lapsed
                 && self
                     .view()
                     .status

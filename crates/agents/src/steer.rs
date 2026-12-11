@@ -44,16 +44,30 @@ impl Shared {
                 });
             // A5765g: a row `project.start` made has no user to type its first turn, and an inbox
             // note leaves an idle Claude waiting, so its prompt is typed and submitted.
-            let started_by_agent = shared.node(&id).is_ok_and(|node| {
+            let node = shared.node(&id);
+            let started_by_agent = node.as_ref().is_ok_and(|node| {
                 node.door()
                     .is_some_and(|door| door.start_attribution.is_some())
             });
+            let agent = node.is_ok_and(|node| node.kind() != NodeKind::Workstream);
             let result = if started_by_agent {
                 shared.type_first_prompt(&id, &attempt, &prompt).await
             } else {
-                shared
+                let noted = shared
                     .coordinate_with_retries(&id, &attempt, &prompt, delivery.as_deref())
-                    .await
+                    .await;
+                // U9571a: an Agent whose note started no turn gets the prompt typed. The note is
+                // out, so Messages and Steers no longer wait behind it.
+                match noted {
+                    Ok(()) if agent => {
+                        shared.settle_first_prompt(&id, &attempt);
+                        shared
+                            .type_unread_first_prompt(&id, &attempt, &prompt)
+                            .await
+                            .unwrap_or(Ok(()))
+                    }
+                    noted => noted,
+                }
             };
             if let Some(delivery) = &delivery {
                 let saved = match &result {
@@ -78,12 +92,7 @@ impl Shared {
             if let Err(err) = &result {
                 log::warn!("agents: the coordination text of {id} failed: {err}");
             }
-            if let Some(Slot::Running(run)) = shared.runs().slot_mut(&id)
-                && run.attempt() == attempt
-            {
-                run.first_mut().settle();
-            }
-            shared.events.observed.notify_waiters();
+            shared.settle_first_prompt(&id, &attempt);
             if let Some(completion) = completion {
                 completion.send_replace(Some(match result {
                     Ok(()) => FirstSteerCompletion::Submitted,
@@ -94,48 +103,15 @@ impl Shared {
         });
     }
 
-    /// U7946a: `FIRST_PROMPT_BOUND` after a spawn, a first prompt without a receipt leaves `prepared`
-    /// for `uncertain`, with the cause its parent reads on `agent.instructions`.
-    /// U7951a: `started` is the delivery's own start time on `clock`, so a re-armed bound counts
-    /// only what is left of it.
-    pub(super) fn bound_first_prompt(&self, id: &str, attempt: &str, started: i64) {
-        let Some(shared) = self.me.upgrade() else {
-            return;
-        };
-        let (id, attempt) = (id.to_owned(), attempt.to_owned());
-        tokio::spawn(async move {
-            let spent =
-                Duration::from_millis((shared.clock)().saturating_sub(started).max(0) as u64);
-            tokio::time::sleep(shared.first_prompt_bound.saturating_sub(spent)).await;
-            let cause = format!(
-                "no receipt within {} s of the spawn",
-                shared.first_prompt_bound.as_secs_f64()
-            );
-            match crate::rail::agent_id(&id).and_then(|agent| {
-                shared
-                    .rail()
-                    .expire_first_instruction(agent, &attempt, &cause)
-            }) {
-                Ok(true) => log::warn!("agents: prompt not delivered to {id}: {cause}"),
-                Ok(false) => {}
-                Err(err) => log::warn!("agents: delivery bound of {id}: {err}"),
-            }
-        });
-    }
-
-    /// U7951a: a Daemon reopen drops the timers of `bound_first_prompt`, so arm each delivery still
-    /// `prepared` again from its saved start time.
-    pub(super) fn rearm_first_prompt_bounds(&self) {
-        let prepared = match self.rail().prepared_first_instructions() {
-            Ok(prepared) => prepared,
-            Err(err) => {
-                log::warn!("agents: delivery bounds not re-armed: {err}");
-                return;
-            }
-        };
-        for (agent, attempt, started) in prepared {
-            self.bound_first_prompt(&agent, &attempt, started);
+    /// The first prompt's writer of `id`'s `attempt` is done, so Messages and Steers wait no
+    /// more.
+    fn settle_first_prompt(&self, id: &str, attempt: &str) {
+        if let Some(Slot::Running(run)) = self.runs().slot_mut(id)
+            && run.attempt() == attempt
+        {
+            run.first_mut().settle();
         }
+        self.events.observed.notify_waiters();
     }
 
     /// A4452a, A4452d: roundup's own text reaches `id` as a Message to its Claude inbox and writes

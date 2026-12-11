@@ -141,6 +141,16 @@ fn settings(spec: &Spec<'_>, facts: &Facts) -> Result<Value, RpcError> {
         // inbox class vocabulary differs from the launch-mode label on our notes.
         fields.insert("crossSessionInbound".into(), json!("accept"));
     }
+    if !spec.facts.extra_dirs.is_empty() {
+        // U9571d: a directory the launch's own settings name is trusted, so Claude Code asks no
+        // "add this directory" question that would hold the first prompt.
+        let permissions = fields
+            .entry("permissions")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .ok_or_else(|| RpcError::internal("settings permissions are not an object"))?;
+        permissions.insert("additionalDirectories".into(), json!(spec.facts.extra_dirs));
+    }
     if let Some(theirs) = &spec.facts.start_settings {
         // ST1: the starter's keys join roundup's; roundup's value wins on a shared key.
         start_settings::merge(&mut settings, theirs);

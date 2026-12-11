@@ -185,6 +185,7 @@ fn clone_observation(observation: &Observation) -> Observation {
         | Observation::Resumed(_)
         | Observation::Restored(_)
         | Observation::Delivered
+        | Observation::Silent
         | Observation::Interrupted
         | Observation::Commands(_)
         | Observation::Judged { .. } => {
