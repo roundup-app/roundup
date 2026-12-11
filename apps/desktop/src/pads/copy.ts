@@ -143,6 +143,7 @@ export const copy = {
   statechartZoomIn: "Zoom in",
   statechartZoomOut: "Zoom out",
   statechartFit: "Fit the chart",
+  fullScreen: "Full screen",
   statechartWhyBreaks: (state: string, rule: string) => `why does "${state}" break "${rule}"?`,
   statechartPath: (path: string) => `Path: ${path}`,
   statechartWhyReach: (state: string) => `why can it reach "${state}"?`,

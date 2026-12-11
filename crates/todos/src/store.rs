@@ -482,11 +482,12 @@ impl Store {
         self.with_questions(self.comment_rows("WHERE todo = ?1 ORDER BY id", params![id])?)
     }
 
-    /// Every unread comment with its Todo, oldest first.
+    /// Every unread comment on an open Todo, with its Todo, oldest first (T23).
     pub(crate) fn unread(&self) -> Result<Vec<UnreadComment>, Error> {
         let mut stmt = self.db.prepare(
             "SELECT c.todo, t.title, c.id, c.author, c.body, c.created_at, c.read
-                 FROM comments c JOIN todos t ON t.id = c.todo WHERE c.read = 0 ORDER BY c.id",
+                 FROM comments c JOIN todos t ON t.id = c.todo
+                 WHERE c.read = 0 AND t.done = 0 ORDER BY c.id",
         )?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, comment_row(r, 2)?)))?;
         rows.map(|row| {

@@ -11,7 +11,7 @@ import { readChange } from "./change.ts";
 import { z } from "zod";
 import { LandArgs, landOnRunner } from "./ci-land.ts";
 import { HumConfig, Kind } from "./schema.ts";
-import { loadLibrary } from "./library.ts";
+import { watchLibrary } from "./library.ts";
 import { createIntake, pollEvery, type Gh, type Intake } from "./intake.ts";
 import { createSetup, RECORD } from "./setup.ts";
 import shipped from "../defaults/hum.json" with { type: "json" };
@@ -295,16 +295,25 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 		closes: async (id: number) => intake?.closes(id),
 	};
 
-	const started = (async () => {
+	let current: Promise<Awaited<ReturnType<typeof createRuns>>> | undefined;
+
+	const boot = async () => {
 		const project = (await $.daemon.ping()).project;
-		const library = loadLibrary(project);
-		const config = library.config ?? HumConfig.parse(shipped);
+		const watch = watchLibrary(project);
+
+		const live = { ...watch.read() };
+
+		reload = () => void Object.assign(live, watch.read());
 
 		intake = createIntake({
 			gh: ghIn(project),
 			enabled: async () => (await $.settings.get()).githubIntake === true,
-			readyLabel: config.readyLabel,
-			ownerLogins: config.ownerLogins,
+			get readyLabel() {
+				return (live.config ?? HumConfig.parse(shipped)).readyLabel;
+			},
+			get ownerLogins() {
+				return (live.config ?? HumConfig.parse(shipped)).ownerLogins;
+			},
 			load: async () => {
 				const kept = await $.store.get({ key: INTAKE });
 
@@ -321,17 +330,24 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 			answer: async (id, text) => void (await $.todos.answer({ id, text })),
 		});
 
-		return createRuns(hostOf(on, $, mirror), library);
-	})();
+		const runs = createRuns(hostOf(on, $, mirror), live);
 
-	started.catch((error: Error) => console.error("hum start:", error));
-
-	// A frame or action waits for the Todos hum takes back, so none finds a run missing (HU70).
-	const restored = started.then(async (runs) => {
+		// A frame or action waits for the Todos hum takes back, so none finds a run missing (HU70).
 		await runs.restore().catch((error: Error) => console.error("hum restore:", error));
 
 		return runs;
-	});
+	};
+
+	let reload = (): void => undefined;
+
+	// HU111: a failed start is tried again by the next call, so a corrected `.hum/` file needs no restart.
+	const restored = (): Promise<Awaited<ReturnType<typeof createRuns>>> =>
+		(current ??= boot().catch((error: Error) => {
+			current = undefined;
+			throw error;
+		}));
+
+	restored().catch((error: Error) => console.error("hum start:", error));
 
 	const setup = createSetup({
 		recorded: async () => (await $.store.get({ key: RECORD })) != null,
@@ -353,7 +369,7 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 	if (process.env.GITHUB_RUN_ID === undefined) setup.first().catch((error: Error) => console.error("hum setup:", error));
 
 	on<CiStepArgs>("action", { name: "ci.step", label: "Step" }, async (_dollar, { args }) => {
-		await (await restored).step({ todo: args.todo.id, step: args.step, branch: args.branch, answer: args.answer });
+		await (await restored()).step({ todo: args.todo.id, step: args.step, branch: args.branch, answer: args.answer });
 	});
 
 	on<unknown>("action", { name: "ci.land", label: "Land" }, async (_dollar, { args }) => {
@@ -361,31 +377,32 @@ export function register(on: On, _hello: Hello | null, $: Dollar): void {
 	});
 
 	on<StepEndedArgs>("action", { name: "hum.step-ended", label: "Report how a step went" }, async (_dollar, { args }) => {
-		return (await restored).reported(args);
+		return (await restored()).reported(args);
 	});
 
 	// The CI runner is no Project: its Todos are the Project's, and the Project's hum reads the issues.
 	if (process.env.GITHUB_RUN_ID === undefined) {
 		pollEvery(POLL_MS, async () => {
-			await restored;
+			await restored();
+			reload();
 			await intake?.poll();
 			await intake?.read();
 		});
 	}
 
 	on("todo", async (_dollar, frame) => {
-		if (frame.event === "owned") await (await restored).owned(frame.id);
-		else if (frame.event === "unblocked") await (await restored).unblocked(frame.id);
-		else if (frame.event === "ready" && frame.ready !== undefined) await (await restored).ready(frame.ready);
+		if (frame.event === "owned") await (await restored()).owned(frame.id);
+		else if (frame.event === "unblocked") await (await restored()).unblocked(frame.id);
+		else if (frame.event === "ready" && frame.ready !== undefined) await (await restored()).ready(frame.ready);
 		else if (frame.event === "answered" && frame.answer != null) {
-			await (await restored).answered(frame.id, { text: frame.answer });
+			await (await restored()).answered(frame.id, { text: frame.answer });
 			await intake?.answered(frame.id, frame.answer);
 		}
-		else if (frame.event === "taken" || frame.event === "lapsed") await (await restored).dropped(frame.id);
+		else if (frame.event === "taken" || frame.event === "lapsed") await (await restored()).dropped(frame.id);
 	});
 
 	on("agent", async (_dollar, frame) => {
-		if (frame.event === "ended") await (await restored).ended(frame.agent, frame.result);
-		else if (frame.event === "idle") await (await restored).idle(frame.agent);
+		if (frame.event === "ended") await (await restored()).ended(frame.agent, frame.result);
+		else if (frame.event === "idle") await (await restored()).idle(frame.agent);
 	});
 }

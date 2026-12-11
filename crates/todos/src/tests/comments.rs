@@ -246,6 +246,21 @@ async fn t23_unread_persists_and_delete_clears_it() {
 }
 
 #[tokio::test]
+async fn t23_a_done_todo_s_comments_leave_unread_until_it_reopens() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = Harness::new(dir.path());
+    made(&h, json!({"title": "a"})).await;
+    h.call_as(agent("a"), "todo.comment", json!({"id": 1, "body": "q?"}))
+        .await
+        .unwrap();
+    h.call("todo.complete", json!({"id": 1})).await.unwrap();
+    assert_eq!(h.call("todo.unread", json!({})).await.unwrap(), json!([]));
+    h.call("todo.reopen", json!({"id": 1})).await.unwrap();
+    let unread = h.call("todo.unread", json!({})).await.unwrap();
+    assert_eq!(unread.as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn t23_listing_never_marks_read() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = Harness::new(dir.path());

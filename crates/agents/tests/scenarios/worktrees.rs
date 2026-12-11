@@ -146,6 +146,9 @@ mod provisioning;
 #[path = "worktrees/recovery.rs"]
 mod recovery;
 
+#[path = "worktrees/spa.rs"]
+mod spa;
+
 #[path = "worktrees/spare.rs"]
 mod spare;
 
