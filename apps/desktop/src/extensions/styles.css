@@ -199,7 +199,7 @@
 .panel-chart-head path { fill: var(--hairline); }
 .panel-chart-head[data-taken] path { fill: var(--grey); }
 .panel-chart-box { fill: none; stroke: var(--hairline); stroke-width: 1; }
-.panel-chart-box[data-state="past"] { stroke: color-mix(in srgb, var(--grey) 8%, var(--hairline)); }
+.panel-chart-box[data-state="past"] { stroke: var(--grey); stroke-opacity: 0.2; }
 .panel-chart-box[data-state="now"] { stroke-width: 1.5; }
 .panel-chart-box[data-tone="accent"] { stroke: var(--accent); fill: var(--accent); fill-opacity: 0.12; }
 .panel-chart-box[data-tone="amber"] { stroke: var(--amber); fill: var(--amber); fill-opacity: 0.12; }
