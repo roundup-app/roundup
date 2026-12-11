@@ -426,6 +426,51 @@ async fn a41_a_busy_door_gets_the_part_at_its_next_idle() {
 }
 
 #[tokio::test]
+async fn a41_a_queued_part_never_waits_for_ever() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = DoorHarness::open(dir.path());
+    let id = f.workstream().await;
+    f.start(&id).await;
+    f.signal(&id, "UserPromptSubmit").await;
+    let mut events = f.h.ctx.bus.subscribe();
+    let ask = f.h.send("@Work later").await;
+    f.changed(&mut events, &ask["id"], "queued").await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(301)).await;
+    f.changed(&mut events, &ask["id"], "failed").await;
+    let reason = f.h.list().await[0]["parts"][0]["reason"].to_string();
+    assert!(reason.contains("did not take this in 5 minutes"));
+    assert!(f.bytes.try_recv().is_err());
+    f.stop().await;
+}
+
+#[tokio::test]
+async fn a42_dropping_a_queued_part_types_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = DoorHarness::open(dir.path());
+    let id = f.workstream().await;
+    f.start(&id).await;
+    f.signal(&id, "UserPromptSubmit").await;
+    let mut events = f.h.ctx.bus.subscribe();
+    let ask = f.h.send("@Work later").await;
+    f.changed(&mut events, &ask["id"], "queued").await;
+    let dropped =
+        f.h.asks
+            .call(
+                &f.h.ctx,
+                "ask.pick",
+                json!({"id":ask["id"],"part":0,"target":{"kind":"drop"}}),
+            )
+            .await
+            .unwrap();
+    assert_eq!(dropped["parts"][0]["state"], "dropped");
+    f.signal(&id, "Stop").await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(f.bytes.try_recv().is_err());
+    f.stop().await;
+}
+
+#[tokio::test]
 async fn a41_two_parts_for_one_door_go_in_order() {
     let dir = tempfile::tempdir().unwrap();
     let mut f = DoorHarness::open(dir.path());

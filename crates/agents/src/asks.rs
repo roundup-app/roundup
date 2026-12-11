@@ -7,6 +7,7 @@ use contracts::ask::{
 use placement::{Destination, EarlierAsk, Guess, Placement, Request};
 use std::collections::{HashMap, HashSet};
 
+mod delivery;
 mod extension;
 mod guess;
 mod parts;
@@ -21,6 +22,8 @@ use store::Store;
 pub struct Asks {
     shared: Arc<Intake>,
 }
+/// A9543a: how long a routed part may stay `queued` for a Door that never idles.
+const QUEUED_BOUND: Duration = Duration::from_secs(300);
 type StoreHook = Box<dyn FnOnce(Asks) + Send>;
 struct Intake {
     before_store: Mutex<Option<StoreHook>>,
@@ -37,6 +40,8 @@ struct Intake {
     placing: Mutex<bool>,
     recovered: AtomicBool,
     doors: Mutex<HashSet<String>>,
+    /// A9543a: when each routed part first read `queued` on this Daemon, for the 5-minute bound.
+    queued_since: Mutex<HashMap<(String, usize), tokio::time::Instant>>,
     /// U6271a: the Project the owner fixed for an Ask whose Placement call is still pending.
     fixed: Mutex<HashMap<String, String>>,
     /// U8045c: the open Projects an Ask's tokens are read against, for an Ask whose Placement is still pending.
@@ -77,6 +82,7 @@ impl Asks {
                 placing: Mutex::new(false),
                 recovered: AtomicBool::new(false),
                 doors: Mutex::new(HashSet::new()),
+                queued_since: Mutex::new(HashMap::new()),
                 fixed: Mutex::new(HashMap::new()),
                 scopes: Mutex::new(HashMap::new()),
                 attested: Mutex::new(HashSet::new()),
@@ -550,156 +556,6 @@ impl Intake {
         self.emit(id)?;
         Ok(())
     }
-
-    fn wake(self: &Arc<Self>, ctx: &Ctx, workstream: &str) -> Result<(), RpcError> {
-        let mut doors = lock(&self.doors, "Ask workers")?;
-        if !doors.insert(workstream.into()) {
-            return Ok(());
-        }
-        let shared = self.clone();
-        let ctx = user_ctx(ctx);
-        let workstream = workstream.to_owned();
-        tokio::spawn(async move {
-            if let Err(err) = shared.deliver(&ctx, &workstream).await {
-                log::warn!("agents: Ask Door worker {workstream}: {err}");
-            }
-        });
-        Ok(())
-    }
-
-    async fn deliver(self: &Arc<Self>, ctx: &Ctx, workstream: &str) -> Result<(), RpcError> {
-        loop {
-            // notify_waiters reaches this registration even before it is polled.
-            // Subscribe before prompt's authoritative admission, including no-write BUSY.
-            let observed = self.agents.shared.events.observed.notified();
-            let pending = {
-                // Same lock order as wake/finish so a concurrent enqueue cannot lose its wake.
-                let mut doors = lock(&self.doors, "Ask workers")?;
-                let asks = self.store()?.list()?;
-                let next = asks.into_iter().rev().find_map(|ask| ask.parts.into_iter().enumerate().find(|(_,part)| part.state == State::Queued && matches!(&part.placement,Place::Routed { workstream: id, .. } if id == workstream)).map(|(ord,part)|(ask.id,ord,part)));
-                if next.is_none() {
-                    doors.remove(workstream);
-                }
-                next
-            };
-            let Some((id, ord, mut part)) = pending else {
-                return Ok(());
-            };
-            // Removal settles its Rail deletion before a queued part reports its cause.
-            // A closing Attempt never grants input admission.
-            if self
-                .agents
-                .shared
-                .runs()
-                .slot(workstream)
-                .is_some_and(Slot::closing)
-            {
-                observed.await;
-                continue;
-            }
-            let node = self.agents.shared.node(workstream);
-            let result: Result<(), String> = match node {
-                Err(_) => Err("the Workstream was removed".to_owned()),
-                Ok(node) => {
-                    if node.terminal_id().is_none() {
-                        match self
-                            .agents
-                            .start_door(
-                                ctx,
-                                StartDoorParams {
-                                    prompt: None,
-                                    cols: None,
-                                    rows: None,
-                                    id: workstream.into(),
-                                    model: None,
-                                    effort: None,
-                                    engine: None,
-                                    permission_mode: None,
-                                },
-                            )
-                            .await
-                        {
-                            Ok(started) => {
-                                if let Some(attempt) = started.attempt() {
-                                    match self
-                                        .agents
-                                        .first_steer_completion(workstream, &attempt)
-                                        .await
-                                    {
-                                        Ok(_) => continue,
-                                        Err(err) => {
-                                            self.fail(&id, ord, part, err.to_string())?;
-                                            continue;
-                                        }
-                                    }
-                                }
-                            }
-                            Err(err) => {
-                                let reason = if self.agents.shared.node(workstream).is_err() {
-                                    "the Workstream was removed".to_owned()
-                                } else {
-                                    err.message
-                                };
-                                self.fail(&id, ord, part, reason)?;
-                                continue;
-                            }
-                        }
-                    }
-                    // Claim before prompt. BUSY guarantees no bytes and is the only retry.
-                    part.state = State::Typed;
-                    if !self.store()?.update(&id, ord, &part, State::Queued)? {
-                        continue;
-                    }
-                    let intake = self.clone();
-                    let ask_id = id.clone();
-                    match self
-                        .agents
-                        .shared
-                        .prompt(
-                            workstream,
-                            &part.text,
-                            None,
-                            true,
-                            Some(crate::PromptRecord {
-                                attempt: None,
-                                revision: None,
-                                written: Some(Arc::new(move |_| intake.emit(&ask_id).map(|_| ()))),
-                                retry_enter: false,
-                            }),
-                        )
-                        .await
-                        .map_err(PromptError::from)
-                    {
-                        Ok(()) => continue,
-                        Err(PromptError::Busy { .. }) => {
-                            part.state = State::Queued;
-                            self.store()?.update(&id, ord, &part, State::Typed)?;
-                            #[cfg(test)]
-                            self.before_wait();
-                            observed.await;
-                            continue;
-                        }
-                        Err(PromptError::NotFound { .. }) => {
-                            Err("the Door ended before this reached it".into())
-                        }
-                        Err(err) => Err(err.to_string()),
-                    }
-                }
-            };
-            if let Err(reason) = result {
-                self.fail(&id, ord, part, reason)?;
-            }
-        }
-    }
-
-    fn fail(&self, id: &str, ord: usize, mut part: Part, reason: String) -> Result<(), RpcError> {
-        let from = part.state;
-        part.state = State::Failed;
-        part.reason = Some(reason);
-        self.store()?.update(id, ord, &part, from)?;
-        self.emit(id)?;
-        Ok(())
-    }
 }
 
 #[async_trait]
@@ -916,7 +772,8 @@ impl Asks {
                 .get(ord)
                 .ok_or_else(|| RpcError::new(code::INVALID_PARAMS, "unknown Ask part"))?
                 .clone();
-            let stoppable = part.state == State::Placing && matches!(target, Target::Drop);
+            let stoppable = matches!(part.state, State::Placing | State::Queued)
+                && matches!(target, Target::Drop);
             if !stoppable && !matches!(part.state, State::Waiting | State::Failed) {
                 return Err(RpcError::conflict("Ask part is not waiting or failed"));
             }
@@ -968,6 +825,7 @@ impl Asks {
                 }
             }
             part.reason = None;
+            lock(&shared.queued_since, "Ask queue clock")?.remove(&(id.clone(), ord));
             if !store.update(&id, ord, &part, from)? {
                 return Err(RpcError::conflict("Ask part changed"));
             }
