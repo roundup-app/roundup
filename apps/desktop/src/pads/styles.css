@@ -510,19 +510,10 @@ li[aria-selected="true"] svg {
   color: var(--accent);
 }
 
-/* U9634a: a selected block holds one accent rule on its leading edge, set back from the text, so a closed fold and a statechart show it; no box moves. */
+/* U9634a: a selected block holds an inset accent ring, drawn over its children so no child background or clip hides it; no box moves. */
 .pad-rich-editor [class].ProseMirror-selectednode:not(hr) {
-  position: relative;
-}
-
-.pad-rich-editor [class].ProseMirror-selectednode:not(hr)::before {
-  content: "";
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: calc(-1 * var(--space-2));
-  width: var(--hairline-width);
-  background: var(--accent);
-  pointer-events: none;
+  outline: var(--hairline-width) solid var(--accent);
+  outline-offset: calc(-1 * var(--hairline-width));
 }
 
 /* U9630a: a selected divider's line, drawn by ::after, turns to accent ink; no border or box moves. */

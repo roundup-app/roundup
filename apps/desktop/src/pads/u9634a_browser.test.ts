@@ -36,10 +36,9 @@ it("u9634a_a_selected_closed_fold_and_statechart_show_the_ring", { retry: 0, tim
       const before = JSON.stringify([box(el), el.nextElementSibling && box(el.nextElementSibling)]);
       el.classList.add('ProseMirror-selectednode');
       const s = getComputedStyle(el);
-      const pseudo = getComputedStyle(el, '::before');
-      const ring = pseudo.content !== 'none' && parseFloat(pseudo.width) > 0 && pseudo.backgroundColor !== 'rgba(0, 0, 0, 0)';
+      const ring = s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0;
       const r = el.getBoundingClientRect();
-      const ringBox = [r.left + parseFloat(pseudo.left), r.top, r.left, r.bottom];
+      const ringBox = [r.left + parseFloat(s.outlineOffset), r.top + parseFloat(s.outlineOffset), r.right - parseFloat(s.outlineOffset), r.bottom - parseFloat(s.outlineOffset)];
       let contained = true;
       for (let p = el.parentElement; p; p = p.parentElement) {
         const o = getComputedStyle(p);
