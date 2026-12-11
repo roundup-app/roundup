@@ -38,6 +38,7 @@ mod ny3;
 mod ny4;
 mod oc8788_state_held;
 mod orders;
+mod osw_owned_by_shell;
 mod parked_signal;
 mod prepared_observer;
 mod prepared_support;

@@ -17,6 +17,9 @@ export type OwnedRead = { failure: null; groups: OwnedGroup[] } | { failure: str
 /** The tools whose finished call writes a file, for every adapter (U7186a, U7186c): a finished call of one changes the Agent's Worktree. */
 export const WRITING = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 
+/** OSW2: the tools that name no path, whose finished call can still change files. */
+const PATHLESS = new Set(["Bash", "REPL"]);
+
 /** U8041c: a Bash command that moves the checkout under the Agent. */
 const GIT_MOVES = /\bgit\b[^;&|\n]*\b(commit|checkout|switch|reset|stash)\b/;
 
@@ -69,7 +72,7 @@ export const createOwnedChanges = (app: AppSeam, events: Events, daemonExit: Acc
 
   const stop = events.subscribe(event => {
     if (event.name === "agent.toolCall" && event.data.call.state !== "running" && movesCheckout(event.data.call)) { if (wanted.has(event.data.id) || reads.has(event.data.id)) void refresh(event.data.id); }
-    else if (event.name === "agent.toolCall" && WRITING.has(event.data.call.tool) && event.data.call.state !== "running") { if (wanted.has(event.data.id)) void refresh(event.data.id); }
+    else if (event.name === "agent.toolCall" && (WRITING.has(event.data.call.tool) || PATHLESS.has(event.data.call.tool)) && event.data.call.state !== "running") { if (wanted.has(event.data.id)) void refresh(event.data.id); }
     else if (event.name === "agent.status" && ["done", "idle", "error"].includes(event.data.status.kind) && wanted.has(event.data.id)) void refresh(event.data.id);
   });
 

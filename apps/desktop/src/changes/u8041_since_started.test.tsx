@@ -21,11 +21,7 @@ it("u8041c_a_git_command_through_a_non_writing_tool_re_reads_the_list", async ()
   await settled();
   const first = reads();
 
-  app.emit(bash("ls -la && git status"));
-  await settled();
-  expect(reads()).toBe(first);
-
-  for (const [at, command] of ["git commit -am x", "git checkout -b y", "git switch main", "git reset --hard HEAD~1", "git stash"].entries()) {
+  for (const [at, command] of ["ls -la && git status", "git commit -am x", "git checkout -b y", "git switch main", "git reset --hard HEAD~1", "git stash"].entries()) {
     app.emit(bash(command));
     await waitFor(() => expect(reads()).toBe(first + at + 1));
   }
