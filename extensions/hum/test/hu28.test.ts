@@ -57,7 +57,7 @@ describe("HU28", () => {
 		await runs.ended("agent-1", "done");
 		await runs.ended("agent-2", "done");
 
-		expect(waitsOf(last(panels))).toMatchObject([{ kind: "wait-row", icon: "message-circle-question", title: "Object to the repro, or let the fix go on" }]);
+		expect(waitsOf(last(panels))).toMatchObject([{ kind: "wait-row", icon: "message-circle-question", title: "#7 Todo 7" }]);
 	});
 
 	it("hu28_choices_are_answer_buttons", async () => {
@@ -91,7 +91,7 @@ describe("HU28", () => {
 		const [wait] = waitsOf(last(panels));
 		const buttons = Object.values(last(panels).elements).filter((element) => element.kind === "button");
 
-		expect(wait).toMatchObject({ icon: "gauge", title: "Keep going? 1 runs since your last answer" });
+		expect(wait).toMatchObject({ icon: "message-circle-question", title: "#7 Todo 7" });
 		expect(buttons.map((button) => [button.label, button.action.answer?.choice])).toEqual([["Continue", "Continue"], ["Stop", "Stop"]]);
 	});
 
@@ -102,6 +102,6 @@ describe("HU28", () => {
 		await runs.ended("agent-1", "done");
 		await runs.answered(7, { choice: "Continue" });
 
-		expect(waitsOf(last(panels))).toEqual([]);
+		expect(Object.values(last(panels).elements).some((element) => element.kind === "decision-head")).toBe(false);
 	});
 });

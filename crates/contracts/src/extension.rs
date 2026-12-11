@@ -16,7 +16,7 @@ pub const MAX_NOTE: u32 = 80;
 pub const MAX_LABEL: u32 = 200;
 
 /// The element kinds roundup draws, as `hello.components` names them.
-pub const COMPONENTS: [&str; 16] = [
+pub const COMPONENTS: [&str; 17] = [
     "stack",
     "heading",
     "text",
@@ -33,6 +33,7 @@ pub const COMPONENTS: [&str; 16] = [
     "error-excerpt",
     "action-bar",
     "history-fold",
+    "sentence",
 ];
 
 /// EPC8068a: the most characters an `error-excerpt`'s full text holds.
@@ -249,6 +250,10 @@ pub enum Tone {
     Neutral,
     Waiting,
     Fault,
+    /// EP24: landed, drawn green.
+    Pass,
+    /// EP24: waiting for no one, drawn grey.
+    Quiet,
 }
 
 /// EPC8068b: the closed, add-only list of icons a panel names; roundup draws each one.
@@ -278,6 +283,12 @@ pub enum Icon {
     SquareStop,
     GitPullRequest,
     Wrench,
+    /// EP24
+    LoaderCircle,
+    /// EP24
+    Clock,
+    /// EP24
+    Hourglass,
 }
 
 /// EPC8068a: how a fact or a run ended.
@@ -329,6 +340,20 @@ pub struct PanelAction {
     pub open: Option<OpenAction>,
 }
 
+/// EP24: one part of a `sentence`: its `text`, in `tone` when it has one, and, with `link`, a press that
+/// chooses the `wait-row` that id names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct SentencePart {
+    #[schemars(length(max = 200))]
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub tone: Option<Shade>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub link: Option<String>,
+}
+
 /// HU105: the Agent an open action shows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct OpenAction {
@@ -363,6 +388,10 @@ pub enum Element {
     Heading {
         #[schemars(length(max = 200))]
         text: String,
+        /// EP24: the line's ink; with one, the heading is drawn as the panel's first line.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        tone: Option<Shade>,
     },
     Text {
         #[schemars(length(max = 200))]
@@ -410,6 +439,19 @@ pub enum Element {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[specta(optional)]
         selected: Option<bool>,
+        /// EP24: the id of a `chip` drawn at the row's end.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        chip: Option<String>,
+        /// EP24: how the row's icon reads.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        tone: Option<Tone>,
+    },
+    /// EP24: a line of parts, each plain text or a link that chooses a `wait-row`.
+    Sentence {
+        #[schemars(length(max = 200))]
+        parts: Vec<SentencePart>,
     },
     /// EPC8068a: the steps of a run, where it stands and which passed.
     StepTrack {
