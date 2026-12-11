@@ -7,6 +7,7 @@ import { agent } from "../testing/nodes";
 import { mountTodos, todo, todoCallsTo } from "../todos/testHarness";
 import { ConnectedProjectContext } from "../state/connectedProject";
 import { Inbox } from "./Inbox";
+import { copy } from "./copy";
 
 afterEach(cleanup);
 
@@ -43,4 +44,25 @@ it("u3742_an_unread_agent_comment_is_a_needs_you_row_until_opened", async () => 
   m.connected.drawer.close();
   await within(panel()).findByText("Nothing needs you");
   expect(within(panel()).queryByRole("button", { name: /commented/ })).toBeNull();
+});
+
+it("u3742_a_todo_s_comments_are_one_row_in_plain_words_until_it_is_done", async () => {
+  // Owner, 2026-12-11: 260 `248 on proof: … <!-- hum-claim …` rows, one per comment, from an Agent gone weeks ago.
+  const GONE: Actor = { kind: "agent", id: "248", parent: null };
+  const claim = (id: number): Comment => ({ id, author: GONE, body: `<!-- hum-claim {"holder":"mac","at":${id}} --> claimed by mac`, created_at: id, read: false });
+  const m = await mountTodos([todo(1, { title: "Ship" })], true, [agent("a", "idle", "Idle", { name: "builder" })]);
+  m.store.comments!.set(1, [claim(1), claim(2), claim(3)]);
+  render(() => <ToastHost><ConnectedProjectContext value={m.connected}><Inbox /></ConnectedProjectContext></ToastHost>);
+
+  const row = await within(panel()).findByRole("button", { name: /Ship/ });
+  expect(within(panel()).getAllByRole("button", { name: /Ship/ })).toHaveLength(1);
+  expect(panel().querySelector(".inbox-count")?.textContent).toBe(copy.needYou(1));
+  expect(row.textContent).toContain(copy.inboxRow(copy.anAgent, "Ship"));
+  expect(row.textContent).toContain(copy.inboxThreadLine(3, "claimed by mac"));
+  expect(row.textContent).not.toMatch(/<|248/);
+
+  // Finishing the Todo takes its comments out of Needs you.
+  const done = await m.app.rpc("todo.complete", { id: 1 });
+  m.app.emit({ actor: { kind: "user", id: "you", parent: null }, name: "todo.updated", data: done });
+  await within(panel()).findByText("Nothing needs you");
 });

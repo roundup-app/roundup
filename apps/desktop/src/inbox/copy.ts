@@ -6,6 +6,9 @@ export const copy = {
   needYou: sharedCopy.needYou,
   inboxEmpty: sharedCopy.inboxEmpty,
   inboxRow: (agent: string, todo: string) => `${agent} on ${todo}`,
+  /** U3742: a Todo's unread comments are one row, counted when more than one. */
+  inboxThreadLine: (count: number, line: string) => [count > 1 ? `${count} comments` : "", line].filter(Boolean).join(" · "),
+  anAgent: "an Agent",
   inboxRetry: "Retry Inbox",
   inboxOpen: sharedCopy.openDraft,
   inboxLastStep: "Last step",

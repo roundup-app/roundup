@@ -3,6 +3,7 @@ import { eventListener } from "@solid-primitives/event-listener";
 import { lazy, createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 import type { UnreadComment } from "@contracts/todo/UnreadComment";
 import type { TodoRow } from "@contracts/todo/TodoRow";
+import type { Actor } from "@contracts/Actor";
 import { copy } from "./copy";
 import { holdPlace, scrollingParent } from "../ui/holdPlace";
 import { dismissable } from "../ink/recovery";
@@ -19,7 +20,7 @@ import { createRowCollection, rowKey } from "../ui/RowCollection";
 import { CopyButton } from "../ui/CopyButton";
 import { InboxRow } from "./InboxRow";
 import type { AgentRow, RowActions } from "./InboxRow";
-import { sectionsOf } from "./rows";
+import { sectionsOf, type CommentThread } from "./rows";
 import { nameOf, revealTerminal } from "../bubbles/places";
 import { statusText } from "../terminal/programStatus";
 import { agentCommentLine } from "../todos/agentCommentLine";
@@ -27,7 +28,8 @@ import "./inbox.styles.css";
 
 const TodoHost = lazy(() => import("../todos/TodoDrawer").then(module => ({ default: module.TodoHost })));
 
-const STALE = new Set(["todo.restored", "todo.commented", "todo.commentsRead", "todo.deleted"]);
+// `todo.updated` carries a finished Todo, whose comments leave Needs you, and a new title (U3742).
+const STALE = new Set(["todo.restored", "todo.commented", "todo.commentsRead", "todo.deleted", "todo.updated"]);
 
 /** Read comments before Overview chooses its initial section, including comment-only attention. */
 export const createInbox = () => {
@@ -36,7 +38,7 @@ export const createInbox = () => {
   const unread = createReply(() => true, () => app.rpc("todo.unread", null));
 
   // The Inbox shows its Agents until the first answer, and keeps the last rows through a failed read.
-  const rows = (): readonly UnreadComment[] => unread.reply() ?? [];
+  const comments = (): readonly UnreadComment[] => unread.reply() ?? [];
   const failure = () => unread.error()?.message ?? null;
   const loaded = () => unread.reply() !== undefined || unread.error() !== undefined;
   const refresh = unread.refetch;
@@ -51,22 +53,17 @@ export const createInbox = () => {
     if (event.name.startsWith("todo.")) listed.refetch();
   }));
 
-  const groups = createMemo(() => sectionsOf(rail.nodes, rows(), rail.dismissed, rail.terminals()));
+  const groups = createMemo(() => sectionsOf(rail.nodes, comments(), rail.dismissed, rail.terminals()));
+  const threads = () => groups().flatMap(group => group.threads);
 
-  const records = () => groups().flatMap(group => [
-    ...group.node ? [{ id: group.node.id + ":" + group.node.attempt + ":" + group.node.status_revision, at: group.node.status?.since ?? 0 }] : [],
-    ...group.terminal ? [{ id: `${group.id}:${group.terminal.status?.since}`, at: group.terminal.status?.since ?? 0 }] : [],
-    ...group.comments.map(row => ({ id: `c:${row.comment.id}`, at: row.comment.created_at })),
-  ]);
-
-  return { loaded, rows, userTodos, failure, refresh, groups, records };
+  return { loaded, threads, userTodos, failure, refresh, groups };
 };
 
 /** U3770: grouped attention in Overview; opening a comment retains the Todo's read action. */
 export const Inbox = (props: { state?: ReturnType<typeof createInbox> }) => {
   const { app, drawer, rail, reducedMotion, project } = useConnectedProject();
   const state = untrack(() => props.state) ?? createInbox();
-  const { loaded, rows, userTodos, failure, refresh, groups } = state;
+  const { loaded, threads, userTodos, failure, refresh, groups } = state;
   const [copyFailure, setCopyFailure] = createSignal<string | null>(null);
   const [openKey, setOpenKey] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal<ReadonlySet<string>>(new Set());
@@ -102,7 +99,11 @@ export const Inbox = (props: { state?: ReturnType<typeof createInbox> }) => {
   });
 
   const byKey = createMemo(() => new Map(model().map(each => [each.key, each])));
-  const needsCount = () => model().length + rows().length + userTodos().length;
+  const needsCount = () => model().length + threads().length + userTodos().length;
+
+  // U3742: a comment names its Agent as the Rail does, or "an Agent" once it is gone, never by its id.
+  const authorName = (author: Actor) => author.kind === "agent" ? rail.nodes.find(node => node.id === author.id)?.name ?? copy.anAgent : rail.nameOf(author);
+  const threadLine = (thread: CommentThread) => copy.inboxThreadLine(thread.count, agentCommentLine(thread.latest.body));
 
   const toggle = (key: string) => setOpenKey((current) => current === key ? null : key);
 
@@ -110,7 +111,7 @@ export const Inbox = (props: { state?: ReturnType<typeof createInbox> }) => {
   const content = createRowCollection(() => groups().flatMap(group => [
     ...group.node ? [{ value: `a:${group.node.id}`, label: group.node.name }] : [],
     ...group.terminal ? [{ value: `a:${group.id}`, label: nameOf(group.terminal) }] : [],
-    ...group.comments.map(row => ({ value: `c:${row.comment.id}`, label: copy.inboxRow(rail.nameOf(row.comment.author), row.title) })),
+    ...group.threads.map(thread => ({ value: `c:${thread.latest.id}`, label: copy.inboxRow(authorName(thread.latest.author), thread.title) })),
   ]).concat(userTodos().map(row => ({ value: `t:${row.id}`, label: row.title }))).filter(row => {
     const head = heads.get(row.value);
 
@@ -118,7 +119,7 @@ export const Inbox = (props: { state?: ReturnType<typeof createInbox> }) => {
   }), {
     onActivate: key => {
       const agent = byKey().get(key);
-      const comment = rows().find(row => `c:${row.comment.id}` === key);
+      const comment = threads().find(thread => `c:${thread.latest.id}` === key);
       const owned = userTodos().find(row => `t:${row.id}` === key);
 
       if (owned) drawer.open(() => <TodoHost id={owned.id} />, "key", { kind: "todo", project: project.path });
@@ -129,11 +130,11 @@ export const Inbox = (props: { state?: ReturnType<typeof createInbox> }) => {
 
   const selectedText = () => content.collection().items.filter(row => content.selection.isSelected(row.value)).map(row => {
     const agent = byKey().get(row.value);
-    const comment = rows().find(each => `c:${each.comment.id}` === row.value);
+    const comment = threads().find(thread => `c:${thread.latest.id}` === row.value);
 
     if (row.value.startsWith("t:")) return row.label;
 
-    return [row.label, agent?.terminal ? statusText(agent.terminal.status!) : agent?.node?.status?.label ?? (comment && agentCommentLine(comment.comment.body))].filter(Boolean).join("\n");
+    return [row.label, agent?.terminal ? statusText(agent.terminal.status!) : agent?.node?.status?.label ?? (comment && threadLine(comment))].filter(Boolean).join("\n");
   }).join("\n\n");
 
   const head = (key: string, element: HTMLElement) => {
@@ -212,14 +213,15 @@ export const Inbox = (props: { state?: ReturnType<typeof createInbox> }) => {
     return <InboxRow row={row()} open={openKey() === row().key} toggle={() => toggle(row().key)} actions={actions} selected={content.selection.isSelected(row().key)} head={(element) => head(key, element)} />;
   }}</Show>;
 
-  const commentRow = (row: UnreadComment) => {
-    onCleanup(() => heads.delete(`c:${row.comment.id}`));
+  const commentRow = (thread: CommentThread) => {
+    const key = `c:${thread.latest.id}`;
+    onCleanup(() => heads.delete(key));
 
-    return <li class="inbox-item"><button type="button" data-button="quiet" class="inbox-row inbox-comment" data-comment={row.comment.id} data-overview-item={`c:${row.comment.id}`}
-      ref={element => head(`c:${row.comment.id}`, element)} data-selected={String(content.selection.isSelected(`c:${row.comment.id}`))}
-      onClick={event => drawer.open(() => <TodoHost id={row.todo} />, activationSource(event), { kind: "todo", project: project.path })}>
-      <KindGlyph kind="needs-you" /><span class="inbox-row-name">{copy.inboxRow(rail.nameOf(row.comment.author), row.title)}</span>
-      <span class="inbox-row-line">{agentCommentLine(row.comment.body)}</span>
+    return <li class="inbox-item"><button type="button" data-button="quiet" class="inbox-row inbox-comment" data-comment={thread.latest.id} data-overview-item={key}
+      ref={element => head(key, element)} data-selected={String(content.selection.isSelected(key))}
+      onClick={event => drawer.open(() => <TodoHost id={thread.todo} />, activationSource(event), { kind: "todo", project: project.path })}>
+      <KindGlyph kind="needs-you" /><span class="inbox-row-name">{copy.inboxRow(authorName(thread.latest.author), thread.title)}</span>
+      <span class="inbox-row-line">{threadLine(thread)}</span>
     </button></li>;
   };
 
@@ -244,7 +246,7 @@ export const Inbox = (props: { state?: ReturnType<typeof createInbox> }) => {
     <For each={groups().map(group => group.id)}>{id => <div class="inbox-group" data-agent={id}>
       <ul class="inbox-list">
         {agentRow(id)}
-        <For each={groups().find(group => group.id === id)?.comments ?? []}>{commentRow}</For>
+        <For each={groups().find(group => group.id === id)?.threads ?? []}>{commentRow}</For>
       </ul>
     </div>}</For>
     <Show when={userTodos().length > 0}><div class="inbox-group" data-todos><ul class="inbox-list"><For each={userTodos()}>{userTodoRow}</For></ul></div></Show>
