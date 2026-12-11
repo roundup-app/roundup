@@ -136,6 +136,7 @@ impl Agents {
                     revision: None,
                     written: None,
                     retry_enter: true,
+                    unread: false,
                 }),
             )
             .await

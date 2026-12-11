@@ -431,6 +431,7 @@ impl Intake {
                             })
                         }),
                         retry_enter: true,
+                        unread: false,
                     }),
                 )
                 .await

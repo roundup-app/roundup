@@ -58,7 +58,10 @@ impl Shared {
                 tokio::pin!(note, unread);
                 tokio::select! {
                     noted = &mut note => match noted {
-                        Ok(()) => unread.await.unwrap_or(Ok(())),
+                        Ok(()) => {
+                        let _ = unread.await;
+                        Ok(())
+                    }
                         Err(err) => unread.await.unwrap_or(Err(err)),
                     },
                     typed = &mut unread => match typed {
@@ -276,6 +279,7 @@ impl Shared {
                 revision: None,
                 written: None,
                 retry_enter: true,
+                unread: false,
             }),
         )
         .await
@@ -333,6 +337,7 @@ impl Shared {
             revision: None,
             written: None,
             retry_enter: true,
+            unread: true,
         };
         Some(
             self.prompt(id, text, Some(attempt), true, Some(record))
@@ -628,7 +633,7 @@ impl Shared {
                     // U9571a: a started session that heard only its `SessionStart` is at an empty
                     // input, whatever a note it never read made its Status; it takes its first
                     // prompt typed.
-                    let waiting_input = first.is_some()
+                    let waiting_input = record.as_ref().is_some_and(|r| r.unread)
                         && run.session_started().is_some()
                         && run.signals() <= 1
                         && kind == Kind::Working;

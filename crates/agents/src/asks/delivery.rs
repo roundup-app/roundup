@@ -120,6 +120,7 @@ impl Intake {
                                 revision: None,
                                 written: Some(Arc::new(move |_| intake.emit(&ask_id).map(|_| ()))),
                                 retry_enter: false,
+                                unread: false,
                             }),
                         )
                         .await

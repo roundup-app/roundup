@@ -570,6 +570,8 @@ struct PromptRecord {
     written: Option<SteerEffect>,
     /// A7498a: a first prompt gets one guarded Enter and a second wait when no receipt came.
     retry_enter: bool,
+    /// U9571a: the note of this first prompt went unread, so a `working` Status is no bar.
+    unread: bool,
 }
 
 struct SteerSettings {
