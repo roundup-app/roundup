@@ -1,3 +1,5 @@
+import type ELKClass from "elkjs/lib/elk.bundled.js";
+
 export type Point = { x: number; y: number };
 
 export type Size = { width: number; height: number };
@@ -10,19 +12,23 @@ export type Layout = {
   labels: Record<string, Point>;
 };
 
-/** Places each box (`[id, size]`), routes each move (a cubic spline's points, start then two controls per segment, then the end) and centres its label where it is clear of boxes and other lines; `moves` are `[key, from, to, label size]`. */
+/** What a graph asks of the layout beyond the Pad statechart's defaults: elk's own `layoutOptions`, laid over them; a move without a label size carries no label. */
+export type LayoutOptions = { elk?: Record<string, string> };
+
+/** Places each box (`[id, size]`), routes each move (under the default SPLINES a cubic spline's points, start then two controls per segment, then the end; under ORTHOGONAL a polyline's corners) and centres its label where it is clear of boxes and other lines; `moves` are `[key, from, to, label size]`. */
 export type LayoutGraph = (
   boxes: [string, Size][],
-  moves: [string, string, string, Size][],
+  moves: [string, string, string, Size?][],
   direction?: "DOWN" | "RIGHT",
+  options?: LayoutOptions,
 ) => Promise<Layout>;
 
 /** The one layered layout the App draws graphs with (a Pad's statechart, the Changes readback's diagram): `elkjs`, requested when the first graph draws and never before. */
-export const loadLayout = async (): Promise<LayoutGraph> => {
-  const { default: ELK } = await import("elkjs/lib/elk.bundled.js");
+export const loadLayout = async (load: () => Promise<{ default: typeof ELKClass }> = () => import("elkjs/lib/elk.bundled.js")): Promise<LayoutGraph> => {
+  const { default: ELK } = await load();
   const elk = new ELK();
 
-  return async (boxes, moves, direction = "DOWN") => {
+  return async (boxes, moves, direction = "DOWN", options = {}) => {
     const graph = await elk.layout({
       id: "root",
       layoutOptions: {
@@ -30,13 +36,14 @@ export const loadLayout = async (): Promise<LayoutGraph> => {
         "elk.direction": direction,
         "elk.edgeRouting": "SPLINES",
         "elk.edgeLabels.inline": "true",
+        ...options.elk,
       },
       children: boxes.map(([id, size]) => ({ id, ...size })),
       edges: moves.map(([id, from, to, label]) => ({
         id,
         sources: [from],
         targets: [to],
-        labels: [{ text: id, ...label }],
+        labels: label ? [{ text: id, ...label }] : [],
       })),
     });
 

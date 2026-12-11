@@ -1,1 +1,4 @@
 .agents/skills/taste-skill/** linguist-vendored
+contracts/generated/** linguist-generated
+contracts/extension/history/** linguist-generated
+extensions/hum/test/panels.json linguist-generated

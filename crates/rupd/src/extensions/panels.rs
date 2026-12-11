@@ -7,8 +7,9 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use contracts::extension::{
-    By, Capability, CurrentPanel, Element, MAX_EXCERPT, MAX_LABEL, MAX_OUTCOMES, MAX_RECENT,
-    MAX_STEPS, Panel, PanelClick, Refused, ToExtension, Via,
+    By, Capability, ChartArrow, ChartState, CurrentPanel, Element, MAX_CHART_ARROWS,
+    MAX_CHART_STATES, MAX_EXCERPT, MAX_LABEL, MAX_OUTCOMES, MAX_RECENT, MAX_STEPS, Panel,
+    PanelClick, Refused, ToExtension, Via,
 };
 use contracts::{Actor, EventData};
 use parking_lot::Mutex;
@@ -429,6 +430,16 @@ pub(super) fn invalid(panel: &Panel) -> Option<String> {
                 }
             }
         }
+        if let Element::Statechart {
+            states,
+            arrows,
+            current,
+            ..
+        } = element
+            && let Some(cause) = chart_cause(states, arrows, current.as_deref())
+        {
+            return Some(format!("element `{id}`: {cause}"));
+        }
         if let Element::WaitRow {
             chip: Some(chip), ..
         } = element
@@ -445,6 +456,48 @@ pub(super) fn invalid(panel: &Panel) -> Option<String> {
         }
     }
     cycle(panel)
+}
+
+/// EP25: why a `statechart` is refused: a state or arrow past the caps, a duplicate or empty state id, an empty `open`, or a reference to no state.
+fn chart_cause(
+    states: &[ChartState],
+    arrows: &[ChartArrow],
+    current: Option<&str>,
+) -> Option<String> {
+    if states.len() > MAX_CHART_STATES as usize || arrows.len() > MAX_CHART_ARROWS as usize {
+        return Some(format!(
+            "it holds more than {MAX_CHART_STATES} states or {MAX_CHART_ARROWS} arrows"
+        ));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for state in states {
+        let long = |text: &str| text.chars().count() > MAX_LABEL as usize;
+        if state.id.is_empty() || state.label.is_empty() || long(&state.id) || long(&state.label) {
+            return Some("a state has no id or label, or one too long".to_owned());
+        }
+        if !seen.insert(state.id.as_str()) {
+            return Some(format!("the state `{}` is listed twice", state.id));
+        }
+        if state
+            .open
+            .as_ref()
+            .is_some_and(|open| open.agent.is_empty())
+        {
+            return Some(format!("the state `{}` opens an empty agent", state.id));
+        }
+    }
+    if let Some(arrow) = arrows
+        .iter()
+        .find(|arrow| !seen.contains(arrow.from.as_str()) || !seen.contains(arrow.to.as_str()))
+    {
+        return Some(format!(
+            "the arrow `{}` to `{}` names a state that is not listed",
+            arrow.from, arrow.to
+        ));
+    }
+    current
+        .filter(|state| !seen.contains(state))
+        .map(|state| format!("its current state `{state}` is not listed"))
 }
 
 fn children(element: &Element) -> &[String] {

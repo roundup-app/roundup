@@ -533,3 +533,20 @@ fn pk7_the_picks_paragraph_is_absent_from_a_brief_without_pad_tools() {
     let s = setup();
     assert!(!brief(&s, "7", Role::Scout).contains("\nPicks:"));
 }
+
+#[test]
+fn u365c_brief_says_how_to_write_links_and_files() {
+    let s = setup();
+    for role in [Role::Agent, Role::Door] {
+        let text = brief(&s, "7", role);
+        assert!(
+            text.contains("write a `roundup://` link bare, exactly as the reply's `link` gives it, never behind `https://` and never as Markdown link text"),
+            "{role:?}"
+        );
+        assert!(
+            text.contains("name each file or picture by its absolute path, never by a bare file name or a path relative to the Worktree, and write each space in it as `\\ `"),
+            "{role:?}"
+        );
+        assert!(text.contains("copied from the reply's `link`"), "{role:?}");
+    }
+}

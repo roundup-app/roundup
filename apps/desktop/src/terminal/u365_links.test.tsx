@@ -13,6 +13,36 @@ afterEach(cleanup);
 
 const printed = (text: string) => findTargets(text).map((found) => text.slice(found.start, found.end));
 
+describe("u365c links an Agent slips", () => {
+  const wrapped = "https://roundup://todo/303?project=shark-tank-alternative";
+  const spaced = "/Users/me/Library/Application\\ Support/roundup/wt/row.png";
+
+  it("u365c_a_wrapped_roundup_link_opens_the_object", () => {
+    const text = `see (${wrapped}).`;
+    const [found] = findTargets(text, true);
+
+    expect(text.slice(found!.start, found!.end)).toBe(wrapped);
+    expect(found!.printed).toEqual({ kind: "url", url: "roundup://todo/303?project=shark-tank-alternative" });
+    expect(findTargets(wrapped)).toEqual([]);
+    expect(findTargets("https://example.com/roundup://x", true)[0]?.printed).toEqual({ kind: "url", url: "https://example.com/roundup://x" });
+  });
+
+  it("u365c_a_path_with_escaped_spaces_opens_whole", async () => {
+    const [whole] = findTargets(`open ${spaced} now`);
+
+    expect(whole!.printed).toEqual({ kind: "path", path: "/Users/me/Library/Application Support/roundup/wt/row.png", line: null });
+    expect(findTargets(`${spaced}:42`)[0]?.printed).toMatchObject({ line: 42 });
+    expect(printed("/Users/me/Library/Application Support/roundup/wt/row.png")).toEqual(["/Users/me/Library/Application", "Support/roundup/wt/row.png"]);
+    expect(printed("a\\ b.ts")).toEqual(["b.ts"]);
+
+    const sent: OpenTarget[] = [];
+
+    await openPrinted(async (target) => { sent.push(target); }, whole!.printed, ["/w"]);
+
+    expect(sent).toEqual([{ kind: "path", path: "/Users/me/Library/Application Support/roundup/wt/row.png", line: null }]);
+  });
+});
+
 describe("u365 recognised text", () => {
   it("u365_recognises_links_and_paths", () => {
     expect(findTargets("see https://example.com now")[0]?.printed).toEqual({ kind: "url", url: "https://example.com" });

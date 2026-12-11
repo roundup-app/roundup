@@ -2,7 +2,8 @@ import { z } from "zod";
 import type { Panel } from "../../../contracts/generated/extension/Panel";
 import shipped from "../defaults/hum.json" with { type: "json" };
 import { type CheckRan, tailOf } from "./checks.ts";
-import { alwaysStep, eventsOf, nextStep } from "./machine.ts";
+import { enter } from "./chart.ts";
+import { alwaysStep, declaredKind, eventsOf, interactionOf, KIND_LINE, nextStep, takenKind } from "./machine.ts";
 import { type CapEntry, runCapAsk, runCapReached, runsSinceAnswer } from "./run-cap.ts";
 import { partsOf } from "./split.ts";
 import { panelOf, type Wait } from "./panel.ts";
@@ -121,20 +122,6 @@ export type Library = {
 /** What an Agent's `step-ended` report is answered with: the cause when hum refuses it. */
 export type Report = { readonly deny: string } | { readonly done: true };
 
-const KIND_LINE = /^Kind:\s*(\S+)\s*$/m;
-
-/** The kind a Todo's text names with a `Kind: <name>` line. */
-const declaredKind = (text: string): string | undefined => KIND_LINE.exec(text)?.[1];
-
-/** HU73: the `defaultKind` setting names a kind a Todo with no `Kind:` line takes; "Ask" or nothing leaves it to the question. */
-const takenKind = (setting: string | undefined): string | undefined => (setting === "Ask" ? undefined : setting);
-
-const interactionOf = (kind: Kind, state: string) => {
-	const node = kind.machine.states[state];
-
-	return node?.invoke === undefined ? node?.meta?.interaction : undefined;
-};
-
 const branchOf = (todo: number): string => `hum/${todo}`;
 
 /**
@@ -215,7 +202,7 @@ export const createRuns = (host: Host, library: Library) => {
 	};
 
 	/** Follows the `always` transitions of states that run no role and ask nothing, to the first state that does. */
-	const settled = (run: Run, from: string): string | undefined => {
+	const settled = (run: Run, from: string, via: string[] = []): string | undefined => {
 		let state: string | undefined = from;
 
 		for (let hops = 0; state !== undefined && hops <= Object.keys(run.kind.machine.states).length; hops += 1) {
@@ -224,6 +211,8 @@ export const createRuns = (host: Host, library: Library) => {
 			if (node?.invoke !== undefined || node?.always === undefined || interactionOf(run.kind, state) !== undefined) return state;
 
 			state = alwaysStep(run.kind, state, reads(run));
+
+			if (state !== undefined) via.push(state);
 		}
 
 		return state;
@@ -400,6 +389,7 @@ export const createRuns = (host: Host, library: Library) => {
 			if (ran.ok === gone) continue;
 
 			if (!gone) {
+				enter(run, run.state, ["asking-repro"]);
 				run.state = "asking-repro";
 				await ask(id, run, `The repro's check \`${proof.check}\` passes without a fix, so it does not show the bug. Write what to try next.`, []);
 
@@ -517,7 +507,10 @@ export const createRuns = (host: Host, library: Library) => {
 				}
 			}
 
-			const first = settled(run, run.state);
+			const via: string[] = [];
+			const first = settled(run, run.state, via);
+
+			enter(run, "queued", [run.state, ...via]);
 
 			if (first === undefined || run.kind.machine.states[first]?.invoke === undefined) {
 				await finish(id);
@@ -614,9 +607,12 @@ export const createRuns = (host: Host, library: Library) => {
 	};
 
 	const advance = async (id: number, run: Run, to: string | undefined, agent?: string, answer?: string): Promise<void> => {
-		const next = to === undefined ? undefined : settled(run, to);
+		const via: string[] = [];
+		const next = to === undefined ? undefined : settled(run, to, via);
 
-		if (next === undefined) return end(id, run, undefined);
+		if (to === undefined || next === undefined) return end(id, run, undefined);
+
+		enter(run, run.state, [to, ...via]);
 
 		const interaction = interactionOf(run.kind, next);
 

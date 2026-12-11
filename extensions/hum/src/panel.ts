@@ -32,14 +32,17 @@ export type Row = {
 	readonly state: "stuck" | "running" | "queued" | "waiting" | "landed";
 	/** The state's full text: HU88's word, HU89's reason, HU104's unlanded files. */
 	readonly chip: string;
-	readonly track?: Track | undefined;
+	/** HU117: the kind as one chart, lit along the run's path. */
+	readonly chart?: Chart | undefined;
+	/** HU114: the Agent the Todo's current step started, else the latest the run started. */
+	readonly agent?: string | undefined;
 	readonly kind?: string | undefined;
 	/** HU104: the files a landed Todo's worktree holds that did not land. */
 	readonly unlanded?: readonly string[] | undefined;
 };
 
-/** HU105: the states of a Todo's kind in order, where the run is, and the Agent each state started. */
-export type Track = { readonly steps: readonly string[]; readonly at: number; readonly agents: Readonly<Record<string, string>> };
+/** HU117: a statechart element without its tone, which the row's group gives. */
+export type Chart = Omit<Extract<Element, { kind: "statechart" }>, "kind" | "tone">;
 
 type Group = "stuck" | "asks" | Row["state"];
 
@@ -52,19 +55,6 @@ const LOOK: Record<Group, { icon: Icon; tone: Tone }> = {
 	queued: { icon: "clock", tone: "quiet" },
 	waiting: { icon: "hourglass", tone: "quiet" },
 	landed: { icon: "circle-check", tone: "pass" },
-};
-
-/** HU114: the Agent the Todo's current step started, else the latest the run started. */
-const agentOf = (track: Track | undefined): string | undefined => {
-	if (track === undefined) return undefined;
-
-	for (let index = Math.min(track.at, track.steps.length - 1); index >= 0; index -= 1) {
-		const agent = track.agents[track.steps[index] ?? ""];
-
-		if (agent !== undefined) return agent;
-	}
-
-	return undefined;
 };
 
 const chipOf = (group: Group, row: Row) => {
@@ -107,7 +97,7 @@ const addRow = (elements: Panel["elements"], row: Row, group: Group, wait: Wait 
 		elements[`${id}-runs`] = { kind: "fact-row", icon: "history", label: "Runs", glyph: "none", value: String(runs), mono: false, note: "since your last answer" };
 	}
 
-	const agent = agentOf(row.track);
+	const agent = row.agent;
 
 	if (wait !== undefined && runs !== undefined) {
 		buttons.push([`${id}-continue`, answer(row.todo, "Continue")], [`${id}-stop`, stop(row.todo)]);
@@ -125,20 +115,14 @@ const addRow = (elements: Panel["elements"], row: Row, group: Group, wait: Wait 
 
 	for (const [key, button] of buttons) elements[key] = button;
 
-	const track = row.track;
+	if (row.chart !== undefined) {
+		const tone = group === "stuck" ? "red" : group === "asks" ? "amber" : group === "running" ? "accent" : undefined;
+		const chart: Element = { kind: "statechart", ...row.chart };
 
-	if (track !== undefined) {
-		children.push(`${id}-track`);
+		if (row.chart.current !== undefined && tone !== undefined) chart.tone = tone;
 
-		const reached = (index: number): string | undefined => (index <= track.at ? track.agents[track.steps[index] ?? ""] : undefined);
-
-		const actions = track.steps.map((_, index) => {
-			const found = reached(index);
-
-			return found === undefined ? null : { name: "open", args: {}, open: { agent: found } };
-		});
-
-		elements[`${id}-track`] = { kind: "step-track", steps: [...track.steps], at: track.at, passed: track.steps.flatMap((_, index) => (index < track.at ? [index] : [])), actions, label: "steps" };
+		children.push(`${id}-chart`);
+		elements[`${id}-chart`] = chart;
 	}
 
 	elements[`${id}-chip`] = { kind: "chip", text: chip.text, tone: chip.tone };

@@ -577,6 +577,7 @@ Facts the user needs to decide or act stay in the body, including a path or comm
 Name a Pad in words for what the reader learns, with any Issue or PR number after the words; a Pad shown to the user is linked from a Todo or a message. \
 Write the Pad for a reader who opened it from a link, and put each fact the user needs to decide or act in the message that points to the Pad as well: a Pad never carries it alone. \
 When you point the user to a Pad, a Pad section or a Todo, give its clickable link, copied from the reply's `link` and never made up. \
+Links: write a `roundup://` link bare, exactly as the reply's `link` gives it, never behind `https://` and never as Markdown link text; name each file or picture by its absolute path, never by a bare file name or a path relative to the Worktree, and write each space in it as `\\ ` (a backslash and a space). \
 Where you would send a Pad's sections one by one, give the Pad's walk link instead: its `link` with `pad` replaced by `walk` (`roundup://walk/<pad>?project=<key>`), never made up; one click plays the Pad as a walk, one step per top-level heading.
 
 Drawings: a drawing lives only in a Pad, as a fenced `excalidraw` block; a Message, `AskUserQuestion` question, Digest, Work order or Todo title never holds one. \

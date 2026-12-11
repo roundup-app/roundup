@@ -832,3 +832,102 @@ async fn ep24_hello_components_lists_sentence() {
             .any(|kind| kind == "sentence")
     );
 }
+
+/// EP25: a stuck run's chart: a start box, two states, a loop and an exit, with one Agent to open.
+fn chart_panel() -> Value {
+    json!({
+        "root": "page",
+        "elements": {
+            "page": {"kind": "stack", "children": ["chart"]},
+            "chart": {
+                "kind": "statechart",
+                "states": [
+                    {"id": "queued", "label": "queued", "visits": 1},
+                    {"id": "checking", "label": "checking", "visits": 2, "open": {"agent": "a1"}},
+                    {"id": "fixing", "label": "fixing", "visits": 1},
+                ],
+                "arrows": [
+                    {"from": "queued", "to": "checking", "taken": true},
+                    {"from": "checking", "to": "fixing", "taken": true},
+                    {"from": "fixing", "to": "checking", "taken": true},
+                ],
+                "current": "fixing",
+                "tone": "red",
+            },
+        },
+    })
+}
+
+#[tokio::test]
+async fn ep25_a_statechart_is_shown() {
+    let fx = Fx::start().await;
+    let shown = fx.show(&chart_panel()).await;
+    assert!(shown["render"].is_string(), "{shown}");
+    let read = fx
+        .plain()
+        .await
+        .request("panel.read", json!({"dir": "hum"}))
+        .await
+        .unwrap();
+    assert_eq!(read["panel"], chart_panel());
+}
+
+#[tokio::test]
+async fn ep25_a_statechart_with_a_bad_reference_or_over_the_caps_is_refused() {
+    let fx = Fx::start().await;
+    let mut bad = Vec::new();
+    let mut panel = chart_panel();
+    panel["elements"]["chart"]["arrows"][0]["to"] = json!("nowhere");
+    bad.push(panel);
+    let mut panel = chart_panel();
+    panel["elements"]["chart"]["arrows"][1]["from"] = json!("nowhere");
+    bad.push(panel);
+    let mut panel = chart_panel();
+    panel["elements"]["chart"]["current"] = json!("nowhere");
+    bad.push(panel);
+    let mut panel = chart_panel();
+    panel["elements"]["chart"]["states"][2]["id"] = json!("checking");
+    bad.push(panel);
+    let mut panel = chart_panel();
+    panel["elements"]["chart"]["states"][1]["open"]["agent"] = json!("");
+    bad.push(panel);
+    let mut panel = chart_panel();
+    let many: Vec<Value> = (0..41)
+        .map(|n| json!({"id": format!("s{n}"), "label": "s", "visits": 0}))
+        .collect();
+    panel["elements"]["chart"]["states"] = json!(many);
+    panel["elements"]["chart"]["arrows"] = json!([]);
+    panel["elements"]["chart"]["current"] = Value::Null;
+    bad.push(panel);
+    let mut panel = chart_panel();
+    panel["elements"]["chart"]["arrows"] = json!(
+        (0..161)
+            .map(|_| json!({"from": "queued", "to": "fixing", "taken": false}))
+            .collect::<Vec<_>>()
+    );
+    bad.push(panel);
+    for panel in bad {
+        let shown = fx.show(&panel).await;
+        assert!(shown["render"].is_null(), "{shown}");
+        assert!(
+            shown["refused"]["cause"]
+                .as_str()
+                .unwrap()
+                .contains("chart"),
+            "{shown}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn ep25_hello_components_lists_statechart() {
+    let fx = Fx::start().await;
+    let hello = fx.until_lines("hello.log", 1).await.remove(0);
+    assert!(
+        hello["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|kind| kind == "statechart")
+    );
+}
