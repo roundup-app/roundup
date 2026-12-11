@@ -669,6 +669,18 @@ Re-measured 2026-12-10 in the Atlas helper on a debug-identifier bundle built fr
 
 Mac run at `d3e0cab40a` (#9496): the pictures held about two thirds of the growth in WebKit Malloc, with no image or IOSurface region growing, and RSS stayed flat while the footprint fell. `pictures.ts` therefore reads each picture file once into a blob URL and revokes it when its last element leaves the viewport or the view closes, so WebKit's cache entry for the `asset:` URL is never created. Not yet re-measured on the Mac.
 
+Re-measured 2026-12-11 in the Atlas helper on a debug-identifier bundle built from `main` at `d4cdc4a0db` (holds the revoked blob URL change of #9496: `pictures.ts` drops each picture's `src` when its last element leaves the viewport), same `kitty200.bin` replay into one zsh Terminal in a fresh App, 50 ms `ps` sampling of the WebContent process, `vmmap -summary` on the same pid. One run.
+
+| Reading | WebContent RSS | vmmap footprint |
+|---|---|---|
+| Start | 205 MB | 146.9 MB |
+| Peak | 348 MB (+143) | 237.3 MB (+90) |
+| 5 s after the replay | 348 MB (+143) | 237.3 MB (+90) |
+| 60 s after | 343 MB (+138) | 235.2 MB (+88) |
+| 30 s after the Terminal tab closed and the App minimised | 345 MB (+140) | 222.9 MB (+76) |
+
+Both U5984g memory rows still fail: +143 MB against +20 MB, and 140 MB above the start after close against 10 MB, on RSS and on the footprint (+90 and +76 MB). #9496 stays open.
+
 Before (build `0887e7f1a7`, #9441): WebView CPU 0.78 s; memory +168 MB at once, +259 MB after 60 s; no picture drew; reopen 0 drawn.
 
 U5984i, a real Claude Code 2.1.341 (signed in) in the helper's Terminal, driven by `atlas` clicks and keys:

@@ -119,7 +119,10 @@ impl Agents {
             return Err(RpcError::forbidden("an Extension may not create a Mode"));
         }
         let name = name.trim();
-        if name.is_empty() || name.chars().count() > crate::name::MAX_CHARS {
+        if let Some(too_long) = crate::name::too_long(name) {
+            return Err(RpcError::new(code::INVALID_PARAMS, too_long));
+        }
+        if name.is_empty() {
             return Err(RpcError::new(
                 code::INVALID_PARAMS,
                 "a Mode needs a valid name",

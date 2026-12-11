@@ -9,6 +9,7 @@ import type { PadEditorHandle } from "./PadRichEditor";
 import type { MermaidApi } from "./mermaidBlock";
 import { bundledRenderers, useRenderers } from "./visualKinds";
 import { readPick } from "./pickBlock";
+import { AskBar } from "../ask/AskBar";
 
 Range.prototype.getClientRects ??= () => document.body.getClientRects();
 
@@ -210,6 +211,46 @@ it("pk3_a_block_with_no_agent_line_fills_the_letter_alone", async () => {
   fireEvent.click(at(0));
   fireEvent.click(at(0));
   await waitFor(() => expect(input()?.value).toBe("picked A: "));
+});
+
+it("pk3_a_deleted_fill_never_comes_back_when_the_bar_opens_again", async () => {
+  const { connected, unmount } = await mountPad(three());
+
+  fireEvent.click(at(1));
+  fireEvent.click(at(1));
+  await waitFor(() => expect(input()?.value).toBe("@docs picked B: "));
+  fireEvent.input(input() ?? document.body, { target: { value: "" } });
+  press("Escape");
+  unmount();
+  cleanup();
+
+  render(() => <ToastHost><ConnectedProjectContext value={connected}><AskBar /></ConnectedProjectContext></ToastHost>);
+  await new Promise((done) => setTimeout(done, 100));
+  expect(input()?.value ?? "").toBe("");
+});
+
+it("pk3_a_project_switch_neither_reopens_the_bar_nor_repeats_the_fill", async () => {
+  const { connected, unmount } = await mountPad(three());
+
+  fireEvent.click(at(1));
+  fireEvent.click(at(1));
+  await waitFor(() => expect(input()?.value).toBe("@docs picked B: "));
+  press("Escape");
+  unmount();
+  cleanup();
+
+  for (let back = 0; back < 3; back++) {
+    const view = render(() => <ToastHost><ConnectedProjectContext value={connected}><AskBar /></ConnectedProjectContext></ToastHost>);
+
+    await new Promise((done) => setTimeout(done, 50));
+    expect(input()).toBeNull();
+    view.unmount();
+  }
+
+  render(() => <ToastHost><ConnectedProjectContext value={connected}><AskBar /></ConnectedProjectContext></ToastHost>);
+  press("Slash", { metaKey: true });
+  await waitFor(() => expect(input()).not.toBeNull());
+  expect((input()?.value ?? "").split("picked B:").length - 1).toBeLessThanOrEqual(1);
 });
 
 it("pk5_a_changed_block_shows_the_new_options_with_no_selection", async () => {

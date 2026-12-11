@@ -215,10 +215,10 @@ it("u3770a_unread_comment_rows_keep_u3742_behaviour", async () => {
   m.connected.showView("attention");
   await screen.findByRole("region", { name: "Needs you" });
   const row = (await within(groupOf("Needs you")).findAllByRole("button", { name: /alpha.*Ship/ }))[0]!;
-  // The unread comment row follows the Agent rows and makes no Message call.
-  expect(within(row).getByText(m.store.comments!.get(1)![0]!.body)).toBeTruthy();
+  // The Todo's unread comments are one row under their latest author (U3742), following the Agent rows, and make no Message call.
+  expect(row.textContent).toContain(copy.inboxThreadLine(3, "second question"));
   expect(row.closest(".inbox-group")?.getAttribute("data-agent")).toBe("a");
-  expect([...panel().querySelectorAll(".inbox-group")].map(group => [group.getAttribute("data-agent"), [...group.querySelectorAll("[data-comment]")].map(row => row.getAttribute("data-comment"))])).toEqual([["c", ["2"]], ["a", ["1", "3"]], ["f", []]]);
+  expect([...panel().querySelectorAll(".inbox-group")].map(group => [group.getAttribute("data-agent"), [...group.querySelectorAll("[data-comment]")].map(row => row.getAttribute("data-comment"))])).toEqual([["c", []], ["a", ["3"]], ["f", []]]);
   expect(m.app.calls.some((call) => call.method.startsWith("message.") && call.method !== "message.reconcileWork")).toBe(false);
 });
 

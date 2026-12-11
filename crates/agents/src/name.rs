@@ -117,15 +117,21 @@ fn strip_tags(text: &str) -> String {
     out
 }
 
+/// U9532a: the refusal for a name over `MAX_CHARS`, counting the trimmed name; one source for spawn, Mode and rename.
+pub fn too_long(name: &str) -> Option<String> {
+    let n = name.trim().chars().count();
+    (n > MAX_CHARS).then(|| format!("name is {n} characters; at most {MAX_CHARS} are allowed"))
+}
+
 /// A28: the name a spawning Agent gave its child, trimmed; `Err` says why it is not a name.
-pub fn given(name: &str) -> Result<String, &'static str> {
+pub fn given(name: &str) -> Result<String, String> {
     let name = name.trim();
     if name.is_empty() {
-        Err("name is empty")
-    } else if name.chars().count() > MAX_CHARS {
-        Err("name is longer than 42 characters")
+        Err("name is empty".to_owned())
+    } else if let Some(too_long) = too_long(name) {
+        Err(too_long)
     } else if name.chars().any(char::is_control) {
-        Err("name holds a control character")
+        Err("name holds a control character".to_owned())
     } else {
         Ok(name.to_owned())
     }
@@ -152,7 +158,7 @@ pub fn unique<'a>(name: &str, taken: impl IntoIterator<Item = &'a str>) -> Strin
 
 #[cfg(test)]
 mod tests {
-    use super::{from_prompt, from_title, given, unique};
+    use super::{from_prompt, from_title, given, too_long, unique};
     use crate::claude_code::LEAD_IN;
 
     #[test]
@@ -205,11 +211,22 @@ mod tests {
 
     #[test]
     fn a28_given_names_are_trimmed_and_checked() {
-        assert_eq!(given("  fix race ").as_deref(), Ok("fix race"));
+        assert_eq!(given("  fix race "), Ok("fix race".to_owned()));
         assert!(given("  ").is_err());
         assert!(given(&"a".repeat(43)).is_err());
         assert!(given("a\nb").is_err());
         assert!(given(&"a".repeat(42)).is_ok());
+    }
+
+    #[test]
+    fn u9532a_a_long_name_says_its_length_and_the_limit() {
+        let msg = "name is 43 characters; at most 42 are allowed";
+        assert_eq!(
+            too_long(&format!(" {} ", "a".repeat(43))).as_deref(),
+            Some(msg)
+        );
+        assert_eq!(given(&"a".repeat(43)), Err(msg.to_owned()));
+        assert_eq!(too_long(&"a".repeat(42)), None);
     }
 
     #[test]

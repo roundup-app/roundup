@@ -280,7 +280,7 @@ impl Daemon {
         conn: &mut Conn,
         mut start: contracts::project::StartParams,
     ) -> Result<contracts::project::StartedRow, RpcError> {
-        start.name = agents::agent_name(&start.name).map_err(|reason| invalid(reason.into()))?;
+        start.name = agents::agent_name(&start.name).map_err(invalid)?;
         if start.prompt.trim().is_empty() {
             return Err(invalid("start requires a nonblank prompt".into()));
         }

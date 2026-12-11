@@ -3,6 +3,7 @@ import type { EditorState } from "@milkdown/kit/prose/state";
 import type { Node as DocumentNode } from "@milkdown/kit/prose/model";
 import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
 import type { EditorView } from "@milkdown/kit/prose/view";
+import { mountFullScreen } from "./fullScreen";
 
 export type VisualContext = {
   text: string;
@@ -18,6 +19,8 @@ export type VisualKind = {
   mount: VisualMount;
   /** Mermaid shows its text while the cursor is in it; a Drawing is edited only on its canvas. */
   textWhenFocused: boolean;
+  /** VF1: the block carries the Full screen control. */
+  fullScreen?: boolean;
 };
 
 type Block = { node: DocumentNode; pos: number; kind: VisualKind };
@@ -97,7 +100,21 @@ export const visualBlocks = (kinds: ReadonlyMap<string, VisualKind>, readonly: (
 
                 host.className = "visual-block";
                 host.contentEditable = "false";
-                release = block.kind.mount(host, {
+
+                let stage = host;
+                let leaveFull: (() => void) | undefined;
+
+                if (block.kind.fullScreen) {
+                  const control = document.createElement("div");
+
+                  stage = document.createElement("div");
+                  control.className = "visual-full-control";
+                  stage.className = "visual-block-body";
+                  host.append(control, stage);
+                  leaveFull = mountFullScreen(control, stage, host);
+                }
+
+                const unmount = block.kind.mount(stage, {
                   text: slot.loaded,
                   readonly: locked,
                   replace: (next) => {
@@ -109,8 +126,15 @@ export const visualBlocks = (kinds: ReadonlyMap<string, VisualKind>, readonly: (
                   },
                 });
 
+                release = () => {
+                  unmount();
+                  leaveFull?.();
+                };
+
                 if (!locked && block.kind.textWhenFocused)
-                  host.addEventListener("click", () => {
+                  // listener-owner: the host belongs to this widget, which the Pad drops with it.
+                  host.addEventListener("click", (event) => {
+                    if (event.target instanceof Element && event.target.closest(".visual-full-control")) return;
                     armed = true;
                     const target = blocksOf(view.state.doc, kinds)[index];
 
