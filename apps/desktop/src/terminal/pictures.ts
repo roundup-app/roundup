@@ -378,13 +378,13 @@ export const attachPictures = (terminal: Terminal) => {
     blobs.release(element);
   };
 
-  let held = new Set<string>();
+  let inView = new Set<string>();
 
   const reconcile = (streaming: boolean) => {
     const slices = new Map(wanted().map(slice => [slice.key, slice]));
-    const seen = held;
+    const seen = inView;
 
-    held = streaming ? new Set(slices.keys()) : new Set();
+    inView = streaming ? new Set(slices.keys()) : new Set();
 
     for (const key of [...shown.keys()]) if (!slices.has(key)) release(key);
 
