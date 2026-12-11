@@ -22,3 +22,25 @@ impl Agents {
             .observe(Actor::daemon(), id, attempt, Observation::Commands(list));
     }
 }
+
+impl crate::Shared {
+    pub(crate) async fn queue_before_session(
+        &self,
+        id: &str,
+        text: &str,
+    ) -> Result<(), crate::steer::SteerError> {
+        self.coordinate(contracts::Actor::daemon(), id, None, text.to_owned())
+            .await
+    }
+
+    /// SPA2: `id` runs and is `starting`, no `SessionStart` yet; a prompt then waits in its inbox
+    /// until the session reads it, and is never refused as Working.
+    pub(crate) fn session_pending(&self, id: &str) -> bool {
+        use crate::agent::{Runs, Slot};
+        matches!(self.runs().slot(id), Some(Slot::Running(run))
+            if run.session_started().is_none()
+                && !run.ended()
+                && !run.closing()
+                && run.view().status.as_ref().is_some_and(|s| s.kind == contracts::Kind::Working && s.label == "starting"))
+    }
+}
