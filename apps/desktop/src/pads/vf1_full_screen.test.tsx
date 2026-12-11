@@ -114,6 +114,29 @@ describe.each(kinds)("vf1 full screen: $language", (kind) => {
   });
 });
 
+describe("vf2 the full-screen tests do not depend on each other", () => {
+  it("vf2_opening_and_leaving_write_no_text_passes_after_the_close_test", async () => {
+    const kind = must(kinds[0]);
+    const first = await open(kind);
+
+    fireEvent.click(first.control);
+    await waitFor(() => expect(first.layer()).not.toBeNull());
+    const backdrop = must(document.querySelector(".app-dialog-backdrop"));
+
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) fireEvent(backdrop, new MouseEvent(type, { bubbles: true, button: 0 }));
+    fireEvent.click(document.body);
+    await waitFor(() => expect(first.layer()).toBeNull());
+
+    const { app, control, layer } = await open(kind);
+
+    fireEvent.click(control);
+    await waitFor(() => expect(layer()).not.toBeNull());
+    fireEvent.click(must(must(layer()).querySelector("button")));
+    await waitFor(() => expect(layer()).toBeNull());
+    expect(app.calls.filter((call) => call.method === "pad.write")).toHaveLength(0);
+  });
+});
+
 describe("vf1 the statechart camera", () => {
   it("vf1_the_statechart_refits_to_the_layer_and_back_to_its_own_camera", async () => {
     const { control, layer } = await open(must(kinds[2]));
