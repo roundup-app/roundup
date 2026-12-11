@@ -56,7 +56,7 @@ impl Shared {
                 let unread = shared.type_unread_first_prompt(&id, &attempt, &prompt);
                 tokio::pin!(note, unread);
                 tokio::select! {
-                    noted = &mut note => match noted {
+                    noted = &mut note => match { { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "note {noted:?}"); } noted } {
                         Ok(()) => unread.await.unwrap_or(Ok(())),
                         other => other,
                     },
@@ -316,21 +316,28 @@ impl Shared {
         };
         let r = tokio::time::timeout(self.first_prompt_bound, started).await;
         { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "started {r:?} {:?}", state()); }
+        { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "after {:?} grace {:?} t {:?}", state(), self.first_note_grace, std::time::SystemTime::now()); }
         let Some((true, finished)) = state() else {
             return None;
         };
         let taken = async {
             loop {
                 let observed = self.events.observed.notified();
-                if state().is_none_or(|(_, now)| now != finished) {
+                { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "loop {:?}", state()); }
+                { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "pre2"); }
+                let done = state().is_none_or(|(_, now)| now != finished);
+                { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "post2"); }
+                if done {
                     return;
                 }
                 observed.await;
+                { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "woke"); }
             }
         };
-        if tokio::time::timeout(self.first_note_grace, taken)
-            .await
-            .is_ok()
+        tokio::spawn(async { tokio::time::sleep(Duration::from_millis(300)).await; { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "sleeper"); } });
+        let rr = tokio::time::timeout(self.first_note_grace, taken).await;
+        { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "rr {rr:?}"); }
+        if rr.is_ok()
         {
             { use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/home/runner/dbg.log").unwrap(), "taken {:?} was {finished:?}", state()); }
             return None;
