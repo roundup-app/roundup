@@ -52,9 +52,6 @@
   .milkdown .ProseMirror-selectednode {
     color: var(--accent);
   }
-  .milkdown hr.ProseMirror-selectednode {
-    border-color: currentColor;
-  }
   .milkdown .ProseMirror-hideselection {
     caret-color: var(--transparent);
   }

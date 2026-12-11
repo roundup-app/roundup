@@ -22,12 +22,13 @@ it("u9630a_a_selected_block_paints_no_fill_and_does_not_move", { retry: 0, timeo
       const el = document.querySelector('.ProseMirror ' + selector);
       if (!el) return { selector, found: false };
       const next = el.nextElementSibling;
-      const plain = getComputedStyle(el).color;
+      const ink = e => { const s = getComputedStyle(e); return s.color + '|' + s.borderTopColor; };
+      const plain = ink(el);
       const before = { paint: paint(el), box: box(el) };
       const nextBefore = box(next);
       el.classList.add('ProseMirror-selectednode');
       const after = { paint: paint(el), box: box(el) };
-      const ring = getComputedStyle(el).color;
+      const ring = ink(el);
       const nextAfter = box(next);
       el.classList.remove('ProseMirror-selectednode');
       return { selector, found: true, plain, same: JSON.stringify(after) === JSON.stringify(before), ring, siblingSame: JSON.stringify(nextAfter) === JSON.stringify(nextBefore) };
