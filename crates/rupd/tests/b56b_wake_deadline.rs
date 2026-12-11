@@ -395,6 +395,8 @@ async fn b56b_the_deadline_note_is_outside_b22_and_b1s_32() {
                 .find(|n| n.id == s.w)
                 .and_then(|n| n.status())
                 .is_some_and(|st| st.kind == contracts::Kind::Idle)
+                && std::fs::read_to_string(&s.prompts)
+                    .is_ok_and(|log| log.contains("Wait for updates"))
             {
                 return;
             }
