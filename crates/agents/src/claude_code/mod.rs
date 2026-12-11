@@ -185,6 +185,8 @@ pub struct ClaudeCode {
     /// B56: the spawn carries a first prompt no Signal has opened yet, so the session start's
     /// `idle` is no finish.
     awaiting_prompt: bool,
+    /// U9571b: `FIRST_PROMPT_BOUND` passed with nothing heard, so a note written later starts no turn.
+    silent: bool,
 }
 
 impl ClaudeCode {
@@ -220,6 +222,7 @@ impl ClaudeCode {
             commands_asked: false,
             waiting: None,
             awaiting_prompt: false,
+            silent: false,
         }
     }
 
@@ -656,6 +659,7 @@ impl ClaudeCode {
     /// starts here; a working one folds it into the turn it runs.
     fn delivered(&mut self) -> Option<Status> {
         if self.ending != Ending::Running
+            || self.silent
             || self.status.as_ref().is_none_or(|s| s.kind != Kind::Idle)
         {
             return None;
@@ -783,11 +787,13 @@ impl ClaudeCode {
                 self.observe_processes(root, table.as_deref())
             }
             Observation::Signal(payload) => {
+                self.silent = false;
                 self.active_at = (self.clock)();
                 let ended = self.clear_stall();
                 self.signal(&payload, &mut completion_changed).or(ended)
             }
             Observation::Title(title) => {
+                self.silent = false;
                 self.active_at = (self.clock)();
                 let ended = self.clear_stall();
                 self.retitle(&title).or(ended)
@@ -803,6 +809,7 @@ impl ClaudeCode {
                         .is_some_and(|s| s.kind == Kind::Working && s.label == "starting") =>
             {
                 self.awaiting_prompt = false;
+                self.silent = true;
                 self.settle(Kind::Idle, "idle".into())
             }
             Observation::Silent => None,

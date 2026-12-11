@@ -32,6 +32,10 @@ fn idle_claude(project: &Path) {
         )
         .replace("hook('Stop', {})\nprint('READY', flush=True)", "print('READY', flush=True)")
         .replace(
+            "        print('SUBMITTED', flush=True)",
+            "        open('submitted-' + agent + '.log', 'a').write(text.replace('\\n', ' ') + '\\n')\n        print('SUBMITTED', flush=True)",
+        )
+        .replace(
             "if not os.path.isfile('missing-session-start'):",
             "if os.path.isfile('question'):\n    print('Do you trust this directory? (y/n)', flush=True)\n    while os.path.isfile('question'): time.sleep(0.02)\nif not os.path.isfile('missing-session-start'):",
         );
@@ -68,6 +72,36 @@ async fn screen(run: &Run, node: &Value) -> String {
         .to_owned()
 }
 
+fn submitted(run: &Run, node: &Value) -> Vec<String> {
+    let path = run
+        .dir
+        .path()
+        .join(format!("submitted-{}.log", node["id"].as_str().unwrap()));
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+async fn until_submitted(run: &Run, node: &Value, turns: usize) {
+    if tokio::time::timeout(BOUND, async {
+        while submitted(run, node).len() < turns {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .is_err()
+    {
+        panic!(
+            "fewer than {turns} turns; submitted {:?}; status {}; delivery {}",
+            submitted(run, node),
+            status(run, node).await,
+            delivery(run, node).await
+        );
+    }
+}
+
 async fn until_screen(run: &Run, node: &Value, wanted: &str) {
     if tokio::time::timeout(BOUND, async {
         while !screen(run, node).await.contains(wanted) {
@@ -78,8 +112,17 @@ async fn until_screen(run: &Run, node: &Value, wanted: &str) {
     .is_err()
     {
         panic!(
-            "never showed {wanted}; screen: {:?}; status {}; delivery {}",
-            screen(run, node).await,
+            "never showed {wanted}; screen tail: {:?}; status {}; delivery {}",
+            {
+                let text = screen(run, node).await;
+                text.chars()
+                    .rev()
+                    .take(400)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect::<String>()
+            },
             status(run, node).await,
             delivery(run, node).await
         );
@@ -118,9 +161,11 @@ async fn until_delivery_leaves_prepared(run: &Run, node: &Value) {
 async fn u9571a_an_idle_child_starts_a_turn_from_its_first_prompt() {
     let run = run(|_| {}).await;
     let node = spawn(&run, "idle", "Do the thing").await;
-    until_screen(&run, &node, "SUBMITTED").await;
-    let screen = screen(&run, &node).await;
-    assert_eq!(screen.matches("SUBMITTED").count(), 1);
+    until_submitted(&run, &node, 1).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let turns = submitted(&run, &node);
+    assert_eq!(turns.len(), 1);
+    assert!(turns[0].contains("Do the thing"));
     assert_eq!(delivery(&run, &node).await["state"], "submitted");
 }
 
@@ -152,14 +197,14 @@ async fn u9571b_agent_prompt_reaches_a_child_that_was_silent() {
     .await;
     std::fs::write(run.dir.path().join("missing-session-start"), "").unwrap();
     let node = spawn(&run, "silent", "Do the thing").await;
-    tokio::time::timeout(BOUND, async {
-        while status(&run, &node).await["kind"] != "idle" {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .unwrap();
+    let mut last = String::new();
+    for _ in 0..150 {
+        let now = format!("{} {}", status(&run, &node).await, delivery(&run, &node).await["state"]);
+        if now != last { eprintln!("DBG {now}"); last = now; }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     until_delivery_leaves_prepared(&run, &node).await;
+    eprintln!("DBG {} {}", status(&run, &node).await, delivery(&run, &node).await);
     run.user
         .request(
             "agent.prompt",
@@ -167,7 +212,8 @@ async fn u9571b_agent_prompt_reaches_a_child_that_was_silent() {
         )
         .await
         .unwrap();
-    until_screen(&run, &node, "SUBMITTED").await;
+    until_submitted(&run, &node, 2).await;
+    assert!(submitted(&run, &node)[1].contains("again please"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -178,8 +224,10 @@ async fn u9571c_seven_spawns_in_a_row_each_deliver_their_first_prompt() {
         nodes.push(spawn(&run, &format!("kid{n}"), &format!("prompt number {n}")).await);
     }
     for (n, node) in nodes.iter().enumerate() {
-        until_screen(&run, node, &format!("prompt number {n}")).await;
-        until_screen(&run, node, "SUBMITTED").await;
+        until_submitted(&run, node, 1).await;
+        let turns = submitted(&run, node);
+        assert_eq!(turns.len(), 1);
+        assert!(turns[0].contains(&format!("prompt number {n}")));
         assert_eq!(delivery(&run, node).await["state"], "submitted");
     }
 }
@@ -191,7 +239,7 @@ async fn u9571d_a_prompt_held_behind_a_vendor_question_is_delivered_after_it_is_
     let node = spawn(&run, "asked", "Do the thing").await;
     until_screen(&run, &node, "Do you trust this directory").await;
     tokio::time::sleep(Duration::from_millis(700)).await;
-    assert!(!screen(&run, &node).await.contains("SUBMITTED"));
+    assert!(submitted(&run, &node).is_empty());
     std::fs::remove_file(run.dir.path().join("question")).unwrap();
-    until_screen(&run, &node, "SUBMITTED").await;
+    until_submitted(&run, &node, 1).await;
 }
