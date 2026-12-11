@@ -94,8 +94,9 @@ fn submitted(run: &Run, node: &Value) -> Vec<String> {
 
 async fn until_submitted(run: &Run, node: &Value, turns: usize) {
     if tokio::time::timeout(BOUND, async {
+        let mut ticker = tokio::time::interval(Duration::from_millis(20));
         while submitted(run, node).len() < turns {
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            ticker.tick().await;
         }
     })
     .await
@@ -112,8 +113,9 @@ async fn until_submitted(run: &Run, node: &Value, turns: usize) {
 
 async fn until_screen(run: &Run, node: &Value, wanted: &str) {
     if tokio::time::timeout(BOUND, async {
+        let mut ticker = tokio::time::interval(Duration::from_millis(20));
         while !screen(run, node).await.contains(wanted) {
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            ticker.tick().await;
         }
     })
     .await
@@ -157,8 +159,9 @@ async fn delivery(run: &Run, node: &Value) -> Value {
 
 async fn until_delivery_leaves_prepared(run: &Run, node: &Value) {
     tokio::time::timeout(BOUND, async {
+        let mut ticker = tokio::time::interval(Duration::from_millis(20));
         while delivery(run, node).await["state"] == "prepared" {
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            ticker.tick().await;
         }
     })
     .await
@@ -188,8 +191,9 @@ async fn u9571b_a_silent_starting_child_becomes_idle_after_the_bound() {
     let node = spawn(&run, "silent", "Do the thing").await;
     assert_eq!(status(&run, &node).await["label"], "starting");
     tokio::time::timeout(BOUND, async {
+        let mut ticker = tokio::time::interval(Duration::from_millis(20));
         while status(&run, &node).await["kind"] != "idle" {
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            ticker.tick().await;
         }
     })
     .await
