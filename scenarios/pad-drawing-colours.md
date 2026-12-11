@@ -4,7 +4,7 @@ Module: `apps/desktop` (the webview, `src/pads`). Ids: U9635a–U9635c.
 
 Work order: [#9635](https://github.com/saadshahd/roundup/issues/9635). Owner, 2026-12-11: "the colors of that drawn in pad state is bad we need to fix that on our level". Narrows U148, U149 and PK1; changes no contract, App seam command or Token, and no Agent guidance: an Agent cannot know the user's theme.
 
-Terms: Pad, Agent (`GLOSSARY.md`). A Pad tone is one of `--pad-blue`, `--pad-green`, `--pad-purple`, `--pad-red`, `--pad-amber` (the `padTones` of `apps/desktop/src/pads/mermaidBlock.ts`); the ground is `--ground`. An Agent colour is a colour an Agent wrote into a block: `style`, `classDef` or `fill` in Mermaid source, `backgroundColor` or `strokeColor` in a stored `excalidraw` scene, a `style` in a statechart.
+Terms: Pad, Agent (`GLOSSARY.md`). A Pad tone is one of `--pad-blue`, `--pad-green`, `--pad-amber`, `--pad-purple`, `--red` (the `padTones` of `apps/desktop/src/pads/mermaidBlock.ts`); the ground is `--ground`. An Agent colour is a colour an Agent wrote into a block: `style`, `classDef` or `fill` in Mermaid source, `backgroundColor` or `strokeColor` in a stored `excalidraw` scene, a `style` in a statechart.
 
 **U9635a one mapping turns an Agent colour into a Pad tone and the ink on it.** Given a function `padDrawingColour(agentColour, theme)` in `apps/desktop/src/pads/`, then:
 - a colour whose hue is near a Pad tone's maps to that tone; a near-white, near-black or low-chroma colour maps to the ground; an unparsable colour or `transparent` maps to no colour, so the shape keeps today's look;
