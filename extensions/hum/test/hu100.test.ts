@@ -47,6 +47,7 @@ const setup = (over: { on?: boolean; issues?: Issue[]; likes?: string[]; comment
 				await over.answer?.(id, text);
 				answers.push({ id, text });
 			},
+			earlier: async () => [],
 		});
 
 	return { calls, filed, answers, comments, build };
