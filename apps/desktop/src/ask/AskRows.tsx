@@ -182,8 +182,10 @@ const AskRow = (props: { live: boolean; keys: KeyScope; entry: AskEntry; part: A
         <Show when={status()}>{(live) => <Tip kind="changing" text={live().kind === "error" ? live().label : LABELS[live().kind]}>{(trigger) => <span {...trigger()} class="ask-kind"><KindGlyph kind={shownKind(live(), dismissed())} /></span>}</Tip>}</Show>
         <Tip kind="changing" text={props.where} disabled={!isNameCut()}>{(trigger) => <span {...trigger({ ref: name })} class="ask-name">{props.where}</span>}</Tip>
       </span>
-      <span class="ask-state" data-state={props.part.state}>{STATE_WORDS[props.part.state]}<Show when={props.part.state === "placing"}>
-        <IconButton aria-label={copy.askStopPlacing} aria-disabled={props.entry.pending ? "true" : undefined} class="ask-stop" onClick={stop}><Icon name="x" /></IconButton>
+      <span class="ask-state" data-state={props.part.state}>{STATE_WORDS[props.part.state]}<Show when={props.part.state === "queued"}>
+        <span class="ask-cause">{copy.askQueuedCause(props.where)}</span>
+      </Show><Show when={props.part.state === "placing" || props.part.state === "queued"}>
+        <IconButton aria-label={props.part.state === "queued" ? copy.askStopQueued : copy.askStopPlacing} aria-disabled={props.entry.pending ? "true" : undefined} class="ask-stop" onClick={stop}><Icon name="x" /></IconButton>
       </Show></span>
     </>
     );
