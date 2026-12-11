@@ -7,7 +7,9 @@ import { createRuns, type Host } from "../src/run.ts";
 import { Kind } from "../src/schema.ts";
 import { linesOf, rowsOf } from "./panel.ts";
 
-const track = { steps: ["queued", "building", "checking"], at: 2, agents: { building: "agent-1", checking: "agent-2" } };
+const chart = { states: [{ id: "queued", label: "queued", visits: 1 }, { id: "building", label: "building", visits: 1, open: { agent: "agent-1" } }, { id: "checking", label: "checking", visits: 1, open: { agent: "agent-2" } }], arrows: [{ from: "queued", to: "building", taken: true }, { from: "building", to: "checking", taken: true }], current: "checking" };
+
+const track = { chart, agent: "agent-2" };
 
 const row = (todo: number, state: Row["state"], chip: string, over: Partial<Row> = {}): Row => ({ todo, title: `Todo ${todo}`, state, chip, kind: "docs", ...over });
 
@@ -34,7 +36,7 @@ const childrenOf = (panel: Panel, id: string): Element[] => {
 };
 
 const mixed = () =>
-	panelOf([wait(3)], [row(1, "landed", "landed"), row(2, "stuck", "stuck: x"), row(3, "running", "checking", { track }), row(4, "running", "building"), row(5, "queued", "queued"), row(6, "waiting", "waits on #3"), row(7, "queued", "queued")]);
+	panelOf([wait(3)], [row(1, "landed", "landed"), row(2, "stuck", "stuck: x"), row(3, "running", "checking", track), row(4, "running", "building"), row(5, "queued", "queued"), row(6, "waiting", "waits on #3"), row(7, "queued", "queued")]);
 
 describe("HU114", () => {
 	it("hu114_the_panel_holds_two_lines_then_one_list_and_no_row_or_head", () => {
@@ -101,7 +103,7 @@ describe("HU114", () => {
 		const panel = mixed();
 
 		expect(rowsOf(panel).filter((each) => each.title === "#3 Todo 3")).toHaveLength(1);
-		expect(childrenOf(panel, "wait-3").map((child) => child.kind)).toEqual(["heading", "decision-head", "fact-row", "fact-row", "action-bar", "step-track"]);
+		expect(childrenOf(panel, "wait-3").map((child) => child.kind)).toEqual(["heading", "decision-head", "fact-row", "fact-row", "action-bar", "statechart"]);
 	});
 
 	it("hu114_each_row_has_its_icon_tone_and_chip", () => {
@@ -139,10 +141,10 @@ describe("HU114", () => {
 	});
 
 	it("hu114_the_detail_holds_title_question_facts_actions_then_the_track", () => {
-		const panel = panelOf([wait(3)], [row(3, "running", "checking", { track })]);
+		const panel = panelOf([wait(3)], [row(3, "running", "checking", track)]);
 
 		expect(at(panel, "wait-3")).toMatchObject({ title: "#3 Todo 3" });
-		expect(childrenOf(panel, "wait-3").map((child) => child.kind)).toEqual(["heading", "decision-head", "fact-row", "fact-row", "action-bar", "step-track"]);
+		expect(childrenOf(panel, "wait-3").map((child) => child.kind)).toEqual(["heading", "decision-head", "fact-row", "fact-row", "action-bar", "statechart"]);
 		expect(at(panel, "wait-3-kind")).toMatchObject({ label: "Kind", value: "docs", icon: "list-checks" });
 	});
 
@@ -161,7 +163,7 @@ describe("HU114", () => {
 	});
 
 	it("hu114_a_todo_with_an_agent_has_open_agent_as_default", () => {
-		const panel = panelOf([], [row(3, "running", "checking", { track })]);
+		const panel = panelOf([], [row(3, "running", "checking", track)]);
 		const bar = at(panel, "wait-3-actions");
 		const open = at(panel, "wait-3-open");
 
@@ -176,7 +178,7 @@ describe("HU114", () => {
 	});
 
 	it("hu114_queued_and_waiting_have_write_a_note_only", () => {
-		const panel = panelOf([], [row(5, "queued", "queued", { track }), row(6, "waiting", "waits on #5", { track })]);
+		const panel = panelOf([], [row(5, "queued", "queued", track), row(6, "waiting", "waits on #5", track)]);
 
 		expect(at(panel, "wait-5-actions")).toMatchObject({ children: ["wait-5-note"] });
 		expect(at(panel, "wait-6-actions")).toMatchObject({ children: ["wait-6-note"] });

@@ -1,4 +1,5 @@
-import type { Row } from "./panel.ts";
+import type { Chart, Row } from "./panel.ts";
+import { chartOf, type Held } from "./chart.ts";
 import type { Kind } from "./schema.ts";
 
 /** HU89: the first sentence of a refusal, cut to about twelve words. */
@@ -10,15 +11,6 @@ export const brief = (text: string): string => {
 
 /** HU66: the row's word for a landing whose push to the remote failed. */
 export const UNPUSHED = "landed locally, not pushed";
-
-type Held = {
-	readonly unlanded?: readonly string[] | undefined;
-	readonly state: string;
-	readonly held?: "stuck" | "cap" | undefined;
-	readonly why?: string | undefined;
-	readonly kind?: Kind;
-	readonly agents?: Readonly<Record<string, string>> | undefined;
-};
 
 /** What hum knows of its Todos, by the place each is in. */
 type Places = {
@@ -45,9 +37,13 @@ export const rowOf = async (id: number, at: Places, todo: (id: number) => Promis
 
 	const steps = run?.kind === undefined ? [] : ["queued", ...Object.keys(run.kind.machine.states)];
 	const now = steps.indexOf(run?.state ?? "");
-	const track = now < 0 ? undefined : { steps, at: now, agents: run?.agents ?? {} };
+	const agent = steps.slice(0, now + 1).findLast((name) => run?.agents?.[name] !== undefined);
+	const entered = run?.taken?.at(-1)?.[1];
+	const here = state === "landed" ? undefined : state === "stuck" && entered !== undefined ? entered : run?.state;
+	const current = here !== undefined && here !== "queued" && run?.kind?.machine.states[here] !== undefined ? here : undefined;
+	const chart = run?.kind === undefined ? undefined : chartOf(run.kind, run, current);
 
 	const name = run?.kind === undefined ? "" : nameOf(run.kind);
 
-	return { todo: id, title, state, chip, track, kind: name === "" ? undefined : name, unlanded: state === "landed" ? unlanded : undefined };
+	return { todo: id, title, state, chip, chart, agent: agent === undefined ? undefined : run?.agents?.[agent], kind: name === "" ? undefined : name, unlanded: state === "landed" ? unlanded : undefined };
 };

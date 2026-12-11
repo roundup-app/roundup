@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Panel } from "../../../contracts/generated/extension/Panel";
 import shipped from "../defaults/hum.json" with { type: "json" };
 import { type CheckRan, tailOf } from "./checks.ts";
+import { enter } from "./chart.ts";
 import { alwaysStep, eventsOf, nextStep } from "./machine.ts";
 import { type CapEntry, runCapAsk, runCapReached, runsSinceAnswer } from "./run-cap.ts";
 import { partsOf } from "./split.ts";
@@ -215,7 +216,7 @@ export const createRuns = (host: Host, library: Library) => {
 	};
 
 	/** Follows the `always` transitions of states that run no role and ask nothing, to the first state that does. */
-	const settled = (run: Run, from: string): string | undefined => {
+	const settled = (run: Run, from: string, via: string[] = []): string | undefined => {
 		let state: string | undefined = from;
 
 		for (let hops = 0; state !== undefined && hops <= Object.keys(run.kind.machine.states).length; hops += 1) {
@@ -224,6 +225,8 @@ export const createRuns = (host: Host, library: Library) => {
 			if (node?.invoke !== undefined || node?.always === undefined || interactionOf(run.kind, state) !== undefined) return state;
 
 			state = alwaysStep(run.kind, state, reads(run));
+
+			if (state !== undefined) via.push(state);
 		}
 
 		return state;
@@ -400,6 +403,7 @@ export const createRuns = (host: Host, library: Library) => {
 			if (ran.ok === gone) continue;
 
 			if (!gone) {
+				enter(run, run.state, ["asking-repro"]);
 				run.state = "asking-repro";
 				await ask(id, run, `The repro's check \`${proof.check}\` passes without a fix, so it does not show the bug. Write what to try next.`, []);
 
@@ -517,7 +521,10 @@ export const createRuns = (host: Host, library: Library) => {
 				}
 			}
 
-			const first = settled(run, run.state);
+			const via: string[] = [];
+			const first = settled(run, run.state, via);
+
+			enter(run, "queued", [run.state, ...via]);
 
 			if (first === undefined || run.kind.machine.states[first]?.invoke === undefined) {
 				await finish(id);
@@ -614,9 +621,12 @@ export const createRuns = (host: Host, library: Library) => {
 	};
 
 	const advance = async (id: number, run: Run, to: string | undefined, agent?: string, answer?: string): Promise<void> => {
-		const next = to === undefined ? undefined : settled(run, to);
+		const via: string[] = [];
+		const next = to === undefined ? undefined : settled(run, to, via);
 
-		if (next === undefined) return end(id, run, undefined);
+		if (to === undefined || next === undefined) return end(id, run, undefined);
+
+		enter(run, run.state, [to, ...via]);
 
 		const interaction = interactionOf(run.kind, next);
 
