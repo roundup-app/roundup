@@ -20,7 +20,10 @@ const quiet = (todo: number): Element => ({ kind: "button", label: "Write a note
 const stop = (todo: number): Element => ({ kind: "button", label: "Stop", icon: "square-stop", action: { name: "answer", args: {}, answer: { todo, choice: "Stop" } } });
 
 type Icon = Extract<Element, { kind: "wait-row" }>["icon"];
+
 type Tone = NonNullable<Extract<Element, { kind: "wait-row" }>["tone"]>;
+
+type Chip = { text: string; tone: Tone };
 
 /** HU88: a Todo hum owns, its state and the word that tells it. */
 export type Row = {
@@ -64,12 +67,12 @@ const agentOf = (track: Track | undefined): string | undefined => {
 	return undefined;
 };
 
-const chipOf = (group: Group, row: Row): { text: string; tone: Tone } => {
-	if (group === "stuck") return { text: "stuck", tone: "fault" };
+const chipOf = (group: Group, row: Row) => {
+	if (group === "stuck") return { text: "stuck", tone: "fault" } satisfies Chip;
 
-	if (group === "asks") return { text: "asks", tone: "waiting" };
+	if (group === "asks") return { text: "asks", tone: "waiting" } satisfies Chip;
 
-	if (group === "landed" && row.unlanded !== undefined && row.unlanded.length > 0) return { text: "unlanded files", tone: "waiting" };
+	if (group === "landed" && row.unlanded !== undefined && row.unlanded.length > 0) return { text: "unlanded files", tone: "waiting" } satisfies Chip;
 
 	return { text: row.chip, tone: group === "queued" || group === "waiting" ? "quiet" : group === "landed" ? "pass" : "neutral" };
 };
@@ -176,11 +179,11 @@ export const panelOf = (waits: readonly Wait[], rows: readonly Row[]): Panel => 
 	if (rows.length === 0 && waits.length === 0) return { root: "root", elements: { root: { kind: "stack", children: ["empty"] }, empty: { kind: "text", text: "hum builds the Todos you give it, one step at a time." } } };
 
 	const asked = new Map(waits.map((each) => [each.todo, each]));
-	const all = [...rows, ...waits.filter((each) => !rows.some((row) => row.todo === each.todo)).map((each): Row => ({ todo: each.todo, title: each.title, state: "queued", chip: "queued" }))];
+	const all = [...rows, ...waits.flatMap((each): Row[] => (rows.some((row) => row.todo === each.todo) ? [] : [{ todo: each.todo, title: each.title, state: "queued", chip: "queued" }]))];
 	const groupOf = (row: Row): Group => (row.state === "stuck" ? "stuck" : asked.has(row.todo) ? "asks" : row.state);
 	const sorted = all.map((row) => ({ row, group: groupOf(row) })).toSorted((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || a.row.todo - b.row.todo);
-	const of = (group: Group): Row[] => sorted.filter((each) => each.group === group).map((each) => each.row);
-	const needing = sorted.filter((each) => each.group === "stuck" || each.group === "asks").map((each) => each.row.todo).toSorted((a, b) => a - b);
+	const of = (group: Group): Row[] => sorted.flatMap((each) => (each.group === group ? [each.row] : []));
+	const needing = sorted.flatMap((each) => (each.group === "stuck" || each.group === "asks" ? [each.row.todo] : [])).toSorted((a, b) => a - b);
 	const landed = of("landed").length;
 	const elements: Panel["elements"] = {};
 

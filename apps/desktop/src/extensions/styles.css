@@ -45,12 +45,12 @@
 
 .panel-lead + .panel-sentence { margin-top: calc(var(--space-2) - var(--space-5)); }
 
-.panel-link { display: inline; min-height: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-decoration: underline dotted var(--hairline); text-underline-offset: 3px; cursor: default; }
+.panel-link { display: inline; min-height: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-decoration: underline dotted var(--hairline); text-underline-offset: 0.2em; cursor: default; }
 
 .panel-split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); grid-template-rows: minmax(0, 1fr); gap: var(--space-5); flex: 1; min-height: 0; }
 
-.panel-split > .panel-list,
-.panel-split > .panel-detail { overflow-y: auto; }
+.panel-split .panel-list,
+.panel-split .panel-detail { overflow-y: auto; overscroll-behavior: contain; }
 
 .extension-panel .panel-waits { align-self: stretch; width: 100%; min-width: 0; border: 0; background: none; opacity: 1; display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 

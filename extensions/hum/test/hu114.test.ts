@@ -5,7 +5,9 @@ import { panelOf, type Row, type Wait } from "../src/panel.ts";
 import { linesOf, rowsOf } from "./panel.ts";
 
 const track = { steps: ["queued", "building", "checking"], at: 2, agents: { building: "agent-1", checking: "agent-2" } };
+
 const row = (todo: number, state: Row["state"], chip: string, over: Partial<Row> = {}): Row => ({ todo, title: `Todo ${todo}`, state, chip, kind: "docs", ...over });
+
 const wait = (todo: number, over: Partial<Wait> = {}): Wait => ({ todo, title: `Todo ${todo}`, text: "Which way?", choices: ["left", "right"], steps: [], at: 0, step: "", cap: undefined, ...over });
 
 const rootOf = (panel: Panel): string[] => {
@@ -151,6 +153,7 @@ describe("HU114", () => {
 		const panel = panelOf([wait(3)], [row(3, "queued", "queued")]);
 		const bar = at(panel, "wait-3-actions");
 
+		// SAFETY: every child of this action bar is a button, which carries a label.
 		expect(bar.kind === "action-bar" ? [bar.default, ...bar.children.map((id) => (at(panel, id) as { label: string }).label)] : []).toEqual(["wait-3-choice-0", "left", "right", "Write a note"]);
 	});
 
