@@ -90,8 +90,8 @@ const Drawn = (props: { chart: Chart; sized: Sized[]; layout: Layout; open: (age
       const body = <>
         <rect class="panel-chart-box" data-state={state()} data-tone={state() === "now" ? tone() : undefined} width={box.width} height={HEIGHT} rx={HEIGHT / 2} />
         <Show when={box.mark}><path class="panel-chart-tick" d="M12 12.5 L15 15.5 L20 9" /></Show>
-        <text class="panel-chart-label" data-state={state()} x={12 + (box.mark ? MARK : 0)} y={HEIGHT / 2}>{box.label}</text>
-        <Show when={box.times > 0}><text class="panel-chart-visits" x={12 + (box.mark ? MARK : 0) + box.text + 4} y={HEIGHT / 2}>{`×${box.visits}`}</text></Show>
+        <text class="panel-chart-label" font-size="12" data-state={state()} x={12 + (box.mark ? MARK : 0)} y={HEIGHT / 2}>{box.label}</text>
+        <Show when={box.times > 0}><text class="panel-chart-visits" font-size="10" x={12 + (box.mark ? MARK : 0) + box.text + 4} y={HEIGHT / 2}>{`×${box.visits}`}</text></Show>
       </>;
 
       return <g class="panel-chart-state" transform={`translate(${at(box.id).x} ${at(box.id).y})`}>

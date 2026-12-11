@@ -7,8 +7,9 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use contracts::extension::{
-    By, Capability, ChartArrow, ChartState, CurrentPanel, Element, MAX_CHART_ARROWS, MAX_CHART_STATES, MAX_EXCERPT, MAX_LABEL, MAX_OUTCOMES, MAX_RECENT,
-    MAX_STEPS, Panel, PanelClick, Refused, ToExtension, Via,
+    By, Capability, ChartArrow, ChartState, CurrentPanel, Element, MAX_CHART_ARROWS,
+    MAX_CHART_STATES, MAX_EXCERPT, MAX_LABEL, MAX_OUTCOMES, MAX_RECENT, MAX_STEPS, Panel,
+    PanelClick, Refused, ToExtension, Via,
 };
 use contracts::{Actor, EventData};
 use parking_lot::Mutex;
@@ -477,7 +478,11 @@ fn chart_cause(
         if !seen.insert(state.id.as_str()) {
             return Some(format!("the state `{}` is listed twice", state.id));
         }
-        if state.open.as_ref().is_some_and(|open| open.agent.is_empty()) {
+        if state
+            .open
+            .as_ref()
+            .is_some_and(|open| open.agent.is_empty())
+        {
             return Some(format!("the state `{}` opens an empty agent", state.id));
         }
     }

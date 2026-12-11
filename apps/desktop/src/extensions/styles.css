@@ -200,15 +200,15 @@
 .panel-chart-head[data-taken] path { fill: var(--grey); }
 .panel-chart-box { fill: none; stroke: var(--hairline); stroke-width: 1; }
 .panel-chart-box[data-state="now"] { stroke-width: 1.5; }
-.panel-chart-box[data-tone="accent"] { stroke: var(--accent); fill: color-mix(in srgb, var(--accent) 12%, transparent); }
-.panel-chart-box[data-tone="amber"] { stroke: var(--amber); fill: color-mix(in srgb, var(--amber) 12%, transparent); }
-.panel-chart-box[data-tone="red"] { stroke: var(--red); fill: color-mix(in srgb, var(--red) 12%, transparent); }
+.panel-chart-box[data-tone="accent"] { stroke: var(--accent); fill: var(--accent); fill-opacity: 0.12; }
+.panel-chart-box[data-tone="amber"] { stroke: var(--amber); fill: var(--amber); fill-opacity: 0.12; }
+.panel-chart-box[data-tone="red"] { stroke: var(--red); fill: var(--red); fill-opacity: 0.12; }
 .panel-chart-tick { fill: none; stroke: var(--green); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .panel-chart-label, .panel-chart-visits { dominant-baseline: central; }
-.panel-chart-label { font-size: 12px; fill: var(--disabled); }
+.panel-chart-label { fill: var(--disabled); }
 .panel-chart-label[data-state="past"] { fill: var(--grey); }
 .panel-chart-label[data-state="now"] { fill: var(--text); font-weight: 600; }
-.panel-chart-visits { font-size: 10px; fill: var(--meta); }
+.panel-chart-visits { fill: var(--meta); }
 .panel-chart-open { cursor: default; }
 .panel-chart-open:focus-visible { outline: none; }
 .panel-chart-open:focus-visible .panel-chart-box { stroke: var(--text); }

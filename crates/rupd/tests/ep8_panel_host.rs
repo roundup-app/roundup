@@ -910,7 +910,10 @@ async fn ep25_a_statechart_with_a_bad_reference_or_over_the_caps_is_refused() {
         let shown = fx.show(&panel).await;
         assert!(shown["render"].is_null(), "{shown}");
         assert!(
-            shown["refused"]["cause"].as_str().unwrap().contains("chart"),
+            shown["refused"]["cause"]
+                .as_str()
+                .unwrap()
+                .contains("chart"),
             "{shown}"
         );
     }
