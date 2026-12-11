@@ -151,6 +151,9 @@ pub enum Observation {
     /// TS1: a Message reached the Agent's inbox as its next prompt: a turn starts, though the
     /// vendor fires no prompt Signal for it.
     Delivered,
+    /// U9571b: `FIRST_PROMPT_BOUND` passed with no Signal, title or output from a spawned child, so
+    /// its Status leaves `starting` for `idle`.
+    Silent,
     /// TS1: roundup wrote an Interrupt, so the next idle title ends the turn that has no Stop.
     Interrupted,
     /// A7180b: the model read the Stop of `turn` that began at `started` and found it asks
@@ -292,6 +295,7 @@ struct Shared {
     order_pause: Duration,
     /// A7498a: how long a Mode waits to take its first prompt before anything is typed.
     ready_bound: Duration,
+    first_note_grace: Duration,
     steer: SteerSettings,
     events: events::State,
     rail_view: rail_view::State,
@@ -367,6 +371,9 @@ pub const ORDER_RETRIES: u32 = 5;
 
 /// R8883a: the pause between those tries.
 pub const ORDER_PAUSE: Duration = Duration::from_secs(2);
+
+/// U9571a: how long a started child may keep the note of its first prompt unread before it is typed.
+pub const FIRST_NOTE_GRACE: Duration = Duration::from_secs(5);
 
 /// A7498a: how long a Mode waits to be idle after `SessionStart`, before anything is typed.
 pub const MODE_READY_BOUND: Duration = Duration::from_secs(15);

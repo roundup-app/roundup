@@ -21,6 +21,7 @@ impl Observation {
             Self::Judged { .. } => "stop judged",
             Self::Delivered => "message delivery",
             Self::Interrupted => "interrupt",
+            Self::Silent => "silent",
             Self::Commands(_) => "commands",
         }
     }

@@ -51,9 +51,11 @@ impl Shared {
             let result = if started_by_agent {
                 shared.type_first_prompt(&id, &attempt, &prompt).await
             } else {
-                shared
-                    .coordinate_with_retries(&id, &attempt, &prompt, delivery.as_deref())
-                    .await
+                // U9571a: a note an idle Claude never reads is followed by the prompt typed.
+                tokio::select! {
+                    result = shared.coordinate_with_retries(&id, &attempt, &prompt, delivery.as_deref()) => result,
+                    Some(typed) = shared.type_unread_first_prompt(&id, &attempt, &prompt) => typed,
+                }
             };
             if let Some(delivery) = &delivery {
                 let saved = match &result {
@@ -116,7 +118,20 @@ impl Shared {
                     .rail()
                     .expire_first_instruction(agent, &attempt, &cause)
             }) {
-                Ok(true) => log::warn!("agents: prompt not delivered to {id}: {cause}"),
+                Ok(true) => {
+                    log::warn!("agents: prompt not delivered to {id}: {cause}");
+                    // U9571b: a child that never took its prompt is not `working` for good.
+                    if let Some(Slot::Running(run)) = shared.runs().slot_mut(&id)
+                        && run.attempt() == attempt
+                    {
+                        run.first_mut().settle();
+                    }
+                    if let Err(err) =
+                        shared.observe(Actor::daemon(), &id, &attempt, Observation::Silent)
+                    {
+                        log::warn!("agents: {id} kept its starting Status: {err}");
+                    }
+                }
                 Ok(false) => {}
                 Err(err) => log::warn!("agents: delivery bound of {id}: {err}"),
             }
@@ -257,6 +272,65 @@ impl Shared {
             }),
         )
         .await
+    }
+
+    /// U9571a: an idle Claude takes no turn from a note, so a child whose session has started and
+    /// has finished no turn within `first_note_grace` gets the prompt typed. A child whose session
+    /// never starts (a vendor question holds it) is left to the bound of U9571b.
+    async fn type_unread_first_prompt(
+        &self,
+        id: &str,
+        attempt: &str,
+        text: &str,
+    ) -> Option<Result<(), SteerError>> {
+        // `None`: the Attempt is gone; else whether its session started, and its finish count.
+        let state = || match self.runs().slot(id) {
+            Some(Slot::Running(run))
+                if run.attempt() == attempt && !run.ended() && !run.closing() =>
+            {
+                let status = run.view().status.clone();
+                Some((
+                    run.session_started().is_some(),
+                    status.as_ref().map(|s| s.finished.clone()),
+                ))
+            }
+            _ => None,
+        };
+        let started = async {
+            loop {
+                let observed = self.events.observed.notified();
+                if state().is_none_or(|(started, ..)| started) {
+                    return;
+                }
+                observed.await;
+            }
+        };
+        let _ = tokio::time::timeout(self.first_prompt_bound, started).await;
+        let Some((true, finished)) = state() else {
+            return std::future::pending().await;
+        };
+        let taken = async {
+            loop {
+                let observed = self.events.observed.notified();
+                if state().is_none_or(|(_, now)| now != finished) {
+                    return;
+                }
+                observed.await;
+            }
+        };
+        if tokio::time::timeout(self.first_note_grace, taken)
+            .await
+            .is_ok()
+        {
+            return std::future::pending().await;
+        }
+        let record = PromptRecord {
+            attempt: None,
+            revision: None,
+            written: None,
+            retry_enter: true,
+        };
+        Some(self.prompt(id, text, Some(attempt), true, Some(record)).await)
     }
 
     /// A7498a: write one `\r` alone to `id`'s Terminal, only while its Kind is still idle and no
@@ -542,8 +616,16 @@ impl Shared {
                 {
                     completion
                 } else {
+                    // U9571a: a started session still `starting` takes its first prompt typed.
+                    let waiting_input = first.is_some()
+                        && run.session_started().is_some()
+                        && run
+                            .view()
+                            .status
+                            .as_ref()
+                            .is_some_and(|s| s.kind == Kind::Working && s.label == "starting");
                     if ahead
-                        || !(matches!(kind, Kind::Idle | Kind::Error) || answers_text)
+                        || !(matches!(kind, Kind::Idle | Kind::Error) || answers_text || waiting_input)
                         || run
                             .steer()
                             .is_some_and(|steer| !steer.submitted.is_closed())
