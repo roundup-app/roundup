@@ -207,7 +207,7 @@ const todoMethods = (store: TodoStore, announce: Announce, actor: () => Actor): 
 
     return (store.comments?.get(id) ?? []).map((comment) => ({ ...comment }));
   },
-  "todo.unread": () => store.todos.flatMap((todo) => (store.comments?.get(todo.id) ?? []).filter((comment) => !comment.read).map((comment) => ({ todo: todo.id, title: todo.title, comment: { ...comment } }))),
+  "todo.unread": () => store.todos.filter((todo) => !todo.done).flatMap((todo) => (store.comments?.get(todo.id) ?? []).filter((comment) => !comment.read).map((comment) => ({ todo: todo.id, title: todo.title, comment: { ...comment } }))),
   "todo.markCommentsRead": ({ id }) => {
     find(store.todos, (todo) => todo.id === id, `todo ${id}`);
     const thread = store.comments?.get(id) ?? [];
