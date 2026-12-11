@@ -22,7 +22,7 @@ export type CanvasProps = {
   UIOptions: { canvasActions: Record<string, boolean> };
   onChange(elements: readonly CanvasElement[], view?: CanvasView): void;
   /** Called once with the canvas handle; the Pad fits the scene to the canvas through it. */
-  excalidrawAPI(api: { scrollToContent(target: readonly CanvasElement[], options: { fitToViewport: boolean; viewportZoomFactor: number }): void }): void;
+  excalidrawAPI(api: { updateScene(scene: { elements: readonly CanvasElement[] }): void; scrollToContent(target: readonly CanvasElement[], options: { fitToViewport: boolean; viewportZoomFactor: number }): void }): void;
 };
 
 /** The calls the Pad makes of Excalidraw. */
@@ -84,7 +84,6 @@ export const mountDrawing = (canvas: CanvasApi): VisualMount => (host, { text, r
   // U9635b: the canvas is handed Pad tones; the Agent's own colours stay in the block and in every scene the Pad saves (U9635c).
   const record: ColourRecord = new Map();
   let drawn: CanvasElement[] = [];
-  let generation = 0;
   let shownTheme: "light" | "dark" | undefined;
 
   const frame = document.createElement("div");
@@ -159,6 +158,7 @@ export const mountDrawing = (canvas: CanvasApi): VisualMount => (host, { text, r
     let last = signature(elements);
     let fitted = false;
     let view: CanvasView = { scrollX: 0, scrollY: 0, zoom: { value: 1 } };
+    let api: Parameters<CanvasProps["excalidrawAPI"]>[0] | undefined;
     let handle: Parameters<CanvasProps["excalidrawAPI"]>[0] | undefined;
 
     const initialData = (theme: "light" | "dark") => ({ elements: mapSceneColours(drawn, theme, record), scrollToContent: true });
@@ -169,18 +169,20 @@ export const mountDrawing = (canvas: CanvasApi): VisualMount => (host, { text, r
     render = () => {
       const theme = appDark() ? "dark" : "light";
 
-      // A new theme loads the scene again: the canvas keeps the colours it was first given.
-      if (shownTheme !== undefined && shownTheme !== theme) generation++;
+      // The canvas keeps the colours it was given, so a new theme hands the open editor the scene again.
+      if (shownTheme !== undefined && shownTheme !== theme) api?.updateScene({ elements: mapSceneColours(drawn, theme, record) });
       shownTheme = theme;
       root?.render(
       createElement(canvas.Excalidraw, {
-        key: generation,
         initialData: initialData(theme),
         viewModeEnabled: readonly || !editing,
         zenModeEnabled: readonly || !editing,
         theme,
         UIOptions: { canvasActions: { loadScene: false, saveToActiveFile: false, export: false, saveAsImage: false } },
-        excalidrawAPI: (api) => (handle ??= fitted ? undefined : api),
+        excalidrawAPI: (next) => {
+          api = next;
+          handle ??= fitted ? undefined : next;
+        },
         onChange: (current, next) => {
           // Excalidraw's constructor-time scroll is lost and measures the window; fit once the canvas has mounted and been measured.
           // The scene fills 60% of the canvas. The canvas is a fixed 360 px, so the 20% left above and below is 72 px, clear of Excalidraw's 57 px footer and its toolbar.
