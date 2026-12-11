@@ -57,7 +57,7 @@ impl Shared {
                 let unread = shared.type_unread_first_prompt(&id, &attempt, &prompt);
                 tokio::pin!(note, unread);
                 tokio::select! {
-                    noted = &mut note => match {{use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/tmp/dbg.log").unwrap(), "note {noted:?}");} noted} {
+                    noted = &mut note => match noted {
                         Ok(()) => unread.await.unwrap_or(Ok(())),
                         other => other,
                     },
@@ -313,7 +313,6 @@ impl Shared {
             }
         };
         let _ = tokio::time::timeout(self.first_prompt_bound, started).await;
-        {use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/tmp/dbg.log").unwrap(), "after {:?}", state());}
         let Some((true, finished)) = state() else {
             return None;
         };
@@ -321,18 +320,16 @@ impl Shared {
             loop {
                 let observed = self.events.observed.notified();
                 let done = state().is_none_or(|(_, now)| now != finished);
-                {use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/tmp/dbg.log").unwrap(), "taken? {:?} {done}", state());}
                 if done {
                     return;
                 }
                 observed.await;
             }
         };
-        {use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/tmp/dbg.log").unwrap(), "grace {:?} {:?}", self.first_note_grace, std::time::SystemTime::now());}
-        tokio::spawn(async { for i in 0..5 { tokio::time::sleep(Duration::from_millis(100)).await; {use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/tmp/dbg.log").unwrap(), "beat {i}");} } });
-        let g = tokio::time::timeout(self.first_note_grace, taken).await;
-        {use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/tmp/dbg.log").unwrap(), "g {g:?} {:?}", std::time::SystemTime::now());}
-        if g.is_ok() {
+        if tokio::time::timeout(self.first_note_grace, taken)
+            .await
+            .is_ok()
+        {
             return None;
         }
         let record = PromptRecord {
@@ -341,10 +338,10 @@ impl Shared {
             written: None,
             retry_enter: true,
         };
-        {use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/tmp/dbg.log").unwrap(), "typing");}
-        let r = self.prompt(id, text, Some(attempt), true, Some(record)).await;
-        {use std::io::Write; let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/tmp/dbg.log").unwrap(), "typed {r:?}");}
-        Some(r)
+        Some(
+            self.prompt(id, text, Some(attempt), true, Some(record))
+                .await,
+        )
     }
 
     /// A7498a: write one `\r` alone to `id`'s Terminal, only while its Kind is still idle and no
