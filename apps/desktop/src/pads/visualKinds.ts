@@ -104,9 +104,9 @@ export const statechartMount = (controls: Controls, ask?: AskFill): VisualMount 
 
 const drawnKinds = (ask?: AskFill) =>
   new Map<string, VisualKind>([
-    ["mermaid", { textWhenFocused: true, mount: lazy(renderers.mermaid, mountMermaid) }],
-    ["statechart", { textWhenFocused: false, mount: lazy(renderers.statechart, (api) => mountStatechart(api, undefined, ask)) }],
-    ["excalidraw", { textWhenFocused: false, mount: lazy(renderers.canvas, mountDrawing) }],
+    ["mermaid", { fullScreen: true, textWhenFocused: true, mount: lazy(renderers.mermaid, mountMermaid) }],
+    ["statechart", { fullScreen: true, textWhenFocused: false, mount: lazy(renderers.statechart, (api) => mountStatechart(api, undefined, ask)) }],
+    ["excalidraw", { fullScreen: true, textWhenFocused: false, mount: lazy(renderers.canvas, mountDrawing) }],
   ]);
 
 /** PK1: a `pick` block's options are drawn by the kinds above; `onPick` hears the writing Agent's name (or none) and the letter. A `toy` block (TY1) is drawn beside it; `onUse` hears the writing Agent's name and the fill. */

@@ -163,7 +163,7 @@ describe("sc statechart block", () => {
     ]);
   });
 
-  it("sc2_the_viewport_is_fitted_on_open_and_the_fit_button_returns_to_it", async () => {
+  it("sc15_the_fit_button_keeps_its_label_and_returns_to_the_fitted_camera", async () => {
     await show(chart);
     const [opened] = view().setViewport.mock.calls[0] ?? [];
 

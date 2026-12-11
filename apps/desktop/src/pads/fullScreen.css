@@ -1,0 +1,29 @@
+.visual-full {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: calc(100vw - var(--space-6) * 2);
+  height: calc(100vh - var(--space-6) * 2);
+  overflow: auto;
+}
+
+.visual-full .is-full {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.visual-full .is-full .statechart-chart {
+  flex: 1;
+  min-height: 0;
+}
+
+.visual-full .is-full svg {
+  max-height: 100%;
+}
+
+.visual-full-control {
+  display: flex;
+  justify-content: flex-end;
+}
