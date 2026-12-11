@@ -284,6 +284,29 @@ fn idle_claude(project: &Path) {
     std::fs::write(project.join("first-note-grace-ms"), "200").unwrap();
 }
 
+/// `idle_claude` loading slowly: its title keeps changing, longer than the note grace, until it
+/// reads the note it was sent and takes one turn from it.
+fn late_claude(project: &Path) {
+    idle_claude(project);
+    std::fs::write(project.join("first-note-grace-ms"), "600").unwrap();
+    let path = project.join("claude");
+    let mut fake = std::fs::read_to_string(&path).unwrap();
+    for (from, to) in [
+        (
+            "        seen.add(msg['msg_id'])\n",
+            "        seen.add(msg['msg_id'])\n        time.sleep(0.5)\n        hook('UserPromptSubmit', {'prompt': line})\n        open('submitted-' + agent + '.log', 'a').write(line.replace('\\n', ' ') + '\\n')\n        loaded.set()\n",
+        ),
+        (
+            "threading.Thread(target=watch, daemon=True).start()\n",
+            "loaded = threading.Event()\ndef load():\n    for n in range(200):\n        if loaded.is_set(): break\n        print('\\033]0;✳ Loading %d\\007' % n, flush=True)\n        time.sleep(0.05)\nthreading.Thread(target=load, daemon=True).start()\nthreading.Thread(target=watch, daemon=True).start()\n",
+        ),
+    ] {
+        assert_eq!(fake.matches(from).count(), 1, "the fake changed: {from:?}");
+        fake = fake.replace(from, to);
+    }
+    std::fs::write(path, fake).unwrap();
+}
+
 fn submitted(run: &child_run::Run, node: &Value) -> Vec<String> {
     let path = run
         .dir
@@ -417,4 +440,13 @@ async fn u9571d_a_prompt_held_behind_a_vendor_question_is_delivered_after_it_is_
         .unwrap();
     one_turn(&run, &node, "Do the thing").await;
     assert_eq!(std::fs::read_to_string(answer).unwrap(), "y\r");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn u9571e_a_note_read_after_the_grace_takes_one_turn() {
+    let run = child_run::Run::start_with(late_claude).await;
+    let node = spawn(&run.user, run.dir.path(), "late", "Do the thing").await;
+    // The note is read well after the grace; a typed copy would be its second turn.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    one_turn(&run, &node, "Do the thing").await;
 }

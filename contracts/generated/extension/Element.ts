@@ -3,6 +3,7 @@
 import type * as extension$Glyph from "./Glyph";
 import type * as extension$Icon from "./Icon";
 import type * as extension$PanelAction from "./PanelAction";
+import type * as extension$SentencePart from "./SentencePart";
 import type * as extension$Settling from "./Settling";
 import type * as extension$Shade from "./Shade";
 import type * as extension$Tone from "./Tone";
@@ -10,9 +11,17 @@ import type * as extension$Tone from "./Tone";
  *  One element of a `Panel`: plain text only, no markup, link or image. Children name other
  *  elements by id.
  */
-export type Element = { kind: "stack"; children: string[] } | { kind: "heading"; text: string } | { kind: "text"; text: string } | { kind: "row"; title: string; since?: string | null; chip?: string | null; children: string[] } | { kind: "chip"; text: string; tone: extension$Tone.Tone } | { kind: "button"; label: string; action: extension$PanelAction.PanelAction; icon?: extension$Icon.Icon | null } | { kind: "input"; label: string; name: string } | 
+export type Element = { kind: "stack"; children: string[] } | { kind: "heading"; text: string; 
+/**  EP24: the line's ink; with one, the heading is drawn as the panel's first line. */
+tone?: extension$Shade.Shade | null } | { kind: "text"; text: string } | { kind: "row"; title: string; since?: string | null; chip?: string | null; children: string[] } | { kind: "chip"; text: string; tone: extension$Tone.Tone } | { kind: "button"; label: string; action: extension$PanelAction.PanelAction; icon?: extension$Icon.Icon | null } | { kind: "input"; label: string; name: string } | 
 /**  EPC8068a: one wait of the list; its children are the open wait's detail. */
-{ kind: "wait-row"; icon: extension$Icon.Icon; title: string; children: string[]; selected?: boolean | null } | 
+{ kind: "wait-row"; icon: extension$Icon.Icon; title: string; children: string[]; selected?: boolean | null; 
+/**  EP24: the id of a `chip` drawn at the row's end. */
+chip?: string | null; 
+/**  EP24: how the row's icon reads. */
+tone?: extension$Tone.Tone | null } | 
+/**  EP24: a line of parts, each plain text or a link that chooses a `wait-row`. */
+{ kind: "sentence"; parts: extension$SentencePart.SentencePart[] } | 
 /**  EPC8068a: the steps of a run, where it stands and which passed. */
 { kind: "step-track"; steps: string[]; at: number; passed: number[]; 
 /**  HU105: what pressing each step does, by step; a step with none is not pressed. */

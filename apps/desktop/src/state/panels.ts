@@ -1,4 +1,4 @@
-import { createSignal, onCleanup } from "solid-js";
+import { createSignal, onCleanup, untrack } from "solid-js";
 import type { CurrentPanel } from "@contracts/extension/CurrentPanel";
 import type { Panel } from "@contracts/extension/Panel";
 import type { Events } from "../app/events";
@@ -40,13 +40,17 @@ export const createPanels = (app: Pick<AppSeam, "rpc">, events: Pick<Events, "su
       const current = await app.rpc("panel.read", { dir });
 
       setPanels(all => ({ ...all, [dir]: current.panel || !all[dir] ? current : { ...current, panel: all[dir].panel ?? null, render: all[dir].render ?? null } }));
+
+      const fallback = chosen(dir);
+
+      if (fallback !== undefined && picked()[dir] !== fallback) setPicked(all => ({ ...all, [dir]: fallback }));
     } catch {
       // The panel already drawn stays; the next `panel.changed` reads again.
     }
   };
 
   const stop = events.subscribe(event => {
-    if (event.name === "panel.changed" && asked.has(event.data.dir)) void read(event.data.dir);
+    if (event.name === "panel.changed" && asked.has(event.data.dir)) untrack(() => void read(event.data.dir));
   });
 
   onCleanup(stop);

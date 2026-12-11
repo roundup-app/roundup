@@ -19,85 +19,201 @@ const quiet = (todo: number): Element => ({ kind: "button", label: "Write a note
 
 const stop = (todo: number): Element => ({ kind: "button", label: "Stop", icon: "square-stop", action: { name: "answer", args: {}, answer: { todo, choice: "Stop" } } });
 
-const addWait = (elements: Panel["elements"], each: Wait): void => {
-	const id = `wait-${each.todo}`;
-	const runs = each.cap?.runs;
-	const choices = each.choices.map((choice) => answer(each.todo, choice));
-	const buttons: [string, Element][] = [];
+type Icon = Extract<Element, { kind: "wait-row" }>["icon"];
 
-	if (runs === undefined) {
-		choices.forEach((button, index) => buttons.push([`${id}-choice-${index}`, button]));
-		buttons.push([`${id}-note`, quiet(each.todo)]);
-	} else {
-		buttons.push([`${id}-continue`, answer(each.todo, "Continue")], [`${id}-stop`, stop(each.todo)]);
-	}
+type Tone = NonNullable<Extract<Element, { kind: "wait-row" }>["tone"]>;
 
-	const children = [`${id}-head`];
-
-	if (runs !== undefined) children.push(`${id}-track`, `${id}-cap`, `${id}-runs`);
-
-	children.push(`${id}-actions`);
-
-	elements[id] = { kind: "wait-row", icon: runs === undefined ? "message-circle-question" : "gauge", title: each.text, children };
-	elements[`${id}-head`] = { kind: "decision-head", question: each.text, reason: `#${each.todo} ${each.title}` };
-
-	if (runs !== undefined) {
-		elements[`${id}-track`] = { kind: "step-track", steps: [...each.steps], at: each.at, passed: [], actions: [], tone: "amber", label: "run cap" };
-		elements[`${id}-cap`] = { kind: "fact-row", icon: "gauge", label: "Run cap", glyph: "none", value: "reached", mono: false, note: "Project setting", tone: "amber" };
-		elements[`${id}-runs`] = { kind: "fact-row", icon: "history", label: "Runs", glyph: "none", value: String(runs), mono: false, note: "since your last answer" };
-	}
-
-	elements[`${id}-actions`] = { kind: "action-bar", default: buttons[0]?.[0] ?? "", children: buttons.map(([key]) => key) };
-
-	for (const [key, button] of buttons) elements[key] = button;
-};
+type Chip = { text: string; tone: Tone };
 
 /** HU88: a Todo hum owns, its state and the word that tells it. */
 export type Row = {
 	readonly todo: number;
 	readonly title: string;
 	readonly state: "stuck" | "running" | "queued" | "waiting" | "landed";
+	/** The state's full text: HU88's word, HU89's reason, HU104's unlanded files. */
 	readonly chip: string;
 	readonly track?: Track | undefined;
+	readonly kind?: string | undefined;
+	/** HU104: the files a landed Todo's worktree holds that did not land. */
+	readonly unlanded?: readonly string[] | undefined;
 };
 
 /** HU105: the states of a Todo's kind in order, where the run is, and the Agent each state started. */
 export type Track = { readonly steps: readonly string[]; readonly at: number; readonly agents: Readonly<Record<string, string>> };
 
-const ORDER: readonly Row["state"][] = ["stuck", "running", "queued", "waiting", "landed"];
+type Group = "stuck" | "asks" | Row["state"];
 
-/** HU88–HU90: the head, each open question above the rows (HU28), and one row for each Todo hum owns. */
+const GROUPS: readonly Group[] = ["stuck", "asks", "running", "queued", "waiting", "landed"];
+
+const LOOK: Record<Group, { icon: Icon; tone: Tone }> = {
+	stuck: { icon: "circle-x", tone: "fault" },
+	asks: { icon: "message-circle-question", tone: "waiting" },
+	running: { icon: "loader-circle", tone: "neutral" },
+	queued: { icon: "clock", tone: "quiet" },
+	waiting: { icon: "hourglass", tone: "quiet" },
+	landed: { icon: "circle-check", tone: "pass" },
+};
+
+/** HU114: the Agent the Todo's current step started, else the latest the run started. */
+const agentOf = (track: Track | undefined): string | undefined => {
+	if (track === undefined) return undefined;
+
+	for (let index = Math.min(track.at, track.steps.length - 1); index >= 0; index -= 1) {
+		const agent = track.agents[track.steps[index] ?? ""];
+
+		if (agent !== undefined) return agent;
+	}
+
+	return undefined;
+};
+
+const chipOf = (group: Group, row: Row) => {
+	if (group === "stuck") return { text: "stuck", tone: "fault" } satisfies Chip;
+
+	if (group === "asks") return { text: "asks", tone: "waiting" } satisfies Chip;
+
+	if (group === "landed" && row.unlanded !== undefined && row.unlanded.length > 0) return { text: "unlanded files", tone: "waiting" } satisfies Chip;
+
+	return { text: row.chip, tone: "neutral" } satisfies Chip;
+};
+
+const addRow = (elements: Panel["elements"], row: Row, group: Group, wait: Wait | undefined): void => {
+	const id = `wait-${row.todo}`;
+	const { icon, tone } = LOOK[group];
+	const runs = wait?.cap?.runs;
+	const children: string[] = [];
+	const buttons: [string, Element][] = [];
+	const chip = chipOf(group, row);
+
+	children.push(`${id}-title`);
+	elements[`${id}-title`] = { kind: "heading", text: `#${row.todo} ${row.title}` };
+
+	if (wait !== undefined) {
+		children.push(`${id}-head`);
+		elements[`${id}-head`] = { kind: "decision-head", question: wait.text };
+	}
+
+	children.push(`${id}-state`);
+	elements[`${id}-state`] = { kind: "fact-row", icon, label: "State", glyph: "none", value: row.chip, mono: false };
+
+	if (row.kind !== undefined) {
+		children.push(`${id}-kind`);
+		elements[`${id}-kind`] = { kind: "fact-row", icon: "list-checks", label: "Kind", glyph: "none", value: row.kind, mono: false };
+	}
+
+	if (runs !== undefined) {
+		children.push(`${id}-cap`, `${id}-runs`);
+		elements[`${id}-cap`] = { kind: "fact-row", icon: "gauge", label: "Run cap", glyph: "none", value: "reached", mono: false, note: "Project setting", tone: "amber" };
+		elements[`${id}-runs`] = { kind: "fact-row", icon: "history", label: "Runs", glyph: "none", value: String(runs), mono: false, note: "since your last answer" };
+	}
+
+	const agent = agentOf(row.track);
+
+	if (wait !== undefined && runs !== undefined) {
+		buttons.push([`${id}-continue`, answer(row.todo, "Continue")], [`${id}-stop`, stop(row.todo)]);
+	} else if (wait !== undefined) {
+		wait.choices.forEach((choice, index) => buttons.push([`${id}-choice-${index}`, answer(row.todo, choice)]));
+		buttons.push([`${id}-note`, quiet(row.todo)]);
+	} else if (agent !== undefined && (group === "running" || group === "landed")) {
+		buttons.push([`${id}-open`, { kind: "button", label: "Open Agent", action: { name: "open", args: {}, open: { agent } } }], [`${id}-note`, quiet(row.todo)]);
+	} else {
+		buttons.push([`${id}-note`, quiet(row.todo)]);
+	}
+
+	children.push(`${id}-actions`);
+	elements[`${id}-actions`] = { kind: "action-bar", default: buttons[0]?.[0] ?? "", children: buttons.map(([key]) => key) };
+
+	for (const [key, button] of buttons) elements[key] = button;
+
+	const track = row.track;
+
+	if (track !== undefined) {
+		children.push(`${id}-track`);
+
+		const reached = (index: number): string | undefined => (index <= track.at ? track.agents[track.steps[index] ?? ""] : undefined);
+
+		const actions = track.steps.map((_, index) => {
+			const found = reached(index);
+
+			return found === undefined ? null : { name: "open", args: {}, open: { agent: found } };
+		});
+
+		elements[`${id}-track`] = { kind: "step-track", steps: [...track.steps], at: track.at, passed: track.steps.flatMap((_, index) => (index < track.at ? [index] : [])), actions, label: "steps" };
+	}
+
+	elements[`${id}-chip`] = { kind: "chip", text: chip.text, tone: chip.tone };
+	elements[id] = { kind: "wait-row", icon, tone, title: `#${row.todo} ${row.title}`, chip: `${id}-chip`, children };
+};
+
+const joined = (todos: readonly number[]): string => {
+	const names = todos.map((todo) => `#${todo}`);
+
+	return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+};
+
+type Part = Extract<Element, { kind: "sentence" }>["parts"][number];
+
+/** Line two: its clauses joined by ` · `, each `#<n>` outside brackets a link to its row. */
+const lineOf = (clauses: readonly (readonly Part[])[]): Part[] => {
+	const parts: Part[] = [];
+
+	clauses.forEach((clause, index) => {
+		if (index > 0) parts.push({ text: " · " });
+
+		parts.push(...clause);
+	});
+	parts.push({ text: "." });
+
+	return parts.reduce<Part[]>((merged, part) => {
+		const before = merged.at(-1);
+
+		if (before !== undefined && before.link === undefined && part.link === undefined && before.tone === part.tone) merged[merged.length - 1] = { ...before, text: before.text + part.text };
+		else merged.push(part);
+
+		return merged;
+	}, []);
+};
+
+const clauseOf = (label: string, rows: readonly Row[], note: (row: Row) => string): Part[] =>
+	rows.flatMap((row, index): Part[] => [{ text: index === 0 ? `${label} ` : ", " }, { text: `#${row.todo}`, link: `wait-${row.todo}` }, ...(note(row) === "" ? [] : [{ text: note(row) }])]);
+
+/** HU114: line one names who needs the user, line two the rest, then one list of rows; HU90's one line when hum owns nothing. */
 export const panelOf = (waits: readonly Wait[], rows: readonly Row[]): Panel => {
 	if (rows.length === 0 && waits.length === 0) return { root: "root", elements: { root: { kind: "stack", children: ["empty"] }, empty: { kind: "text", text: "hum builds the Todos you give it, one step at a time." } } };
 
-	const sorted = rows.toSorted((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || a.todo - b.todo);
-	const landed = rows.filter((row) => row.state === "landed").length;
-	const children = ["head", ...(waits.length === 0 ? [] : ["needs", ...waits.map((each) => `wait-${each.todo}`)]), ...sorted.map((row) => `row-${row.todo}`)];
-	const elements: Panel["elements"] = { root: { kind: "stack", children }, head: { kind: "heading", text: `hum · ${landed} of ${rows.length} landed` } };
+	const asked = new Map(waits.map((each) => [each.todo, each]));
+	const all = [...rows, ...waits.flatMap((each): Row[] => (rows.some((row) => row.todo === each.todo) ? [] : [{ todo: each.todo, title: each.title, state: "queued", chip: "queued" }]))];
+	const groupOf = (row: Row): Group => (row.state === "stuck" ? "stuck" : asked.has(row.todo) ? "asks" : row.state);
+	const sorted = all.map((row) => ({ row, group: groupOf(row) })).toSorted((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || a.row.todo - b.row.todo);
+	const of = (group: Group): Row[] => sorted.flatMap((each) => (each.group === group ? [each.row] : []));
+	const needing = sorted.flatMap((each) => (each.group === "stuck" || each.group === "asks" ? [each.row.todo] : []));
+	const landed = of("landed").length;
+	const elements: Panel["elements"] = {};
 
-	if (waits.length > 0) elements.needs = { kind: "heading", text: "NEEDS YOU" };
+	elements.lead = { kind: "heading", text: needing.length === 0 ? "Nothing needs you." : `${joined(needing)} ${needing.length === 1 ? "needs" : "need"} you.`, tone: needing.length === 0 ? "text" : "amber" };
 
-	for (const each of waits) addWait(elements, each);
+	const wait = (row: Row): string => (row.chip.startsWith("waits on ") ? ` (${row.chip})` : "");
 
-	for (const row of sorted) {
-		const track = row.track;
+	const clauses = [
+		clauseOf("Running", of("running"), (row) => ` at ${row.chip}`),
+		clauseOf("Queued", of("queued"), () => ""),
+		clauseOf("Waiting", of("waiting"), wait),
+		...(landed === 0 ? [] : [[{ text: `${landed} landed` }]]),
+	].filter((clause) => clause.length > 0);
 
-		elements[`row-${row.todo}`] = { kind: "row", title: `#${row.todo} ${row.title}`, chip: `row-${row.todo}-chip`, children: track === undefined ? [] : [`row-${row.todo}-track`] };
+	const children = ["lead"];
 
-		if (track !== undefined) {
-			const reached = (index: number): string | undefined => (index <= track.at ? track.agents[track.steps[index] ?? ""] : undefined);
-
-			const actions = track.steps.map((_, index) => {
-				const agent = reached(index);
-
-				return agent === undefined ? null : { name: "open", args: {}, open: { agent } };
-			});
-
-			elements[`row-${row.todo}-track`] = { kind: "step-track", steps: [...track.steps], at: track.at, passed: track.steps.flatMap((_, index) => (index < track.at ? [index] : [])), actions, label: "steps" };
-		}
-
-		elements[`row-${row.todo}-chip`] = { kind: "chip", text: row.chip, tone: row.state === "stuck" ? "fault" : row.state === "waiting" ? "waiting" : "neutral" };
+	if (clauses.length > 0) {
+		elements.line = { kind: "sentence", parts: lineOf(clauses) };
+		children.push("line");
 	}
+
+	for (const { row, group } of sorted) {
+		addRow(elements, row, group, asked.get(row.todo));
+		children.push(`wait-${row.todo}`);
+	}
+
+	elements.root = { kind: "stack", children };
 
 	return { root: "root", elements };
 };

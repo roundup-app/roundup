@@ -238,6 +238,12 @@ impl Host {
                     p.element
                 )));
             }
+            if action.open.is_some() {
+                return Err(invalid(format!(
+                    "element `{}` opens an Agent through the App and is never pressed",
+                    p.element
+                )));
+            }
             if shown.used {
                 return Err(RpcError::conflict(format!(
                     "used: render {} was already pressed",
@@ -292,7 +298,7 @@ pub(super) fn invalid(panel: &Panel) -> Option<String> {
     let long = |text: &str| text.chars().count() > cap;
     for (id, element) in &panel.elements {
         let cause = match element {
-            Element::Heading { text } | Element::Text { text } | Element::Chip { text, .. }
+            Element::Heading { text, .. } | Element::Text { text } | Element::Chip { text, .. }
                 if long(text) =>
             {
                 Some("text")
@@ -307,9 +313,23 @@ pub(super) fn invalid(panel: &Panel) -> Option<String> {
             }
             Element::Button { action, .. }
                 if action.name.is_empty()
-                    || !(action.args.is_null() || action.args.is_object()) =>
+                    || !(action.args.is_null() || action.args.is_object())
+                    || action.open.as_ref().is_some_and(|open| {
+                        open.agent.is_empty()
+                            || long(&open.agent)
+                            || action.name != "open"
+                            || action.ask.is_some()
+                            || action.answer.is_some()
+                    }) =>
             {
                 Some("action")
+            }
+            Element::Sentence { parts }
+                if parts
+                    .iter()
+                    .any(|part| long(&part.text) || part.text.is_empty()) =>
+            {
+                Some("text")
             }
             Element::Input { label, name } if long(label) || long(name) || name.is_empty() => {
                 Some("input")
@@ -401,6 +421,20 @@ pub(super) fn invalid(panel: &Panel) -> Option<String> {
             return Some(format!(
                 "element `{id}`: its children are not all buttons, or `{default}` is not one of them"
             ));
+        }
+        if let Element::Sentence { parts } = element {
+            for link in parts.iter().filter_map(|part| part.link.as_ref()) {
+                if !matches!(panel.elements.get(link), Some(Element::WaitRow { .. })) {
+                    return Some(format!("element `{id}`: its link `{link}` is no wait-row"));
+                }
+            }
+        }
+        if let Element::WaitRow {
+            chip: Some(chip), ..
+        } = element
+            && !matches!(panel.elements.get(chip), Some(Element::Chip { .. }))
+        {
+            return Some(format!("element `{id}`: `{chip}` is no chip"));
         }
         if let Element::Row {
             chip: Some(chip), ..

@@ -87,7 +87,9 @@ impl Shared {
 
     /// U9571a: an idle Claude Code takes no turn from an inbox note. Called once the note of `id`'s
     /// first prompt went: when its session has started and no Signal follows within
-    /// `first_note_grace`, the prompt is typed and submitted once. `None`: the note started a turn,
+    /// `first_note_grace`, the prompt is typed and submitted once. U9571e: every Terminal title the
+    /// child sets restarts that grace, since a child still loading reads the note late and takes
+    /// its turn from it. `None`: the note started a turn,
     /// the session never started, or the Attempt is gone or its bound passed, so nothing is typed.
     pub(super) async fn type_unread_first_prompt(
         &self,
@@ -96,19 +98,25 @@ impl Shared {
         text: &str,
     ) -> Option<Result<(), SteerError>> {
         // A `SessionStart` is no sign the note was read, so the grace counts from it.
-        let started = self.until_start(id, attempt, |now| now.is_none_or(|(started, _)| started));
+        let started = self.until_start(id, attempt, |now| now.is_none_or(|(started, ..)| started));
         let _ = tokio::time::timeout(self.first_prompt_bound, started).await;
-        let Some((true, heard)) = self.start_of(id, attempt) else {
+        let Some((true, heard, mut titles)) = self.start_of(id, attempt) else {
             return None;
         };
-        let read = self.until_start(id, attempt, |now| {
-            now.is_none_or(|(_, signals)| signals != heard)
-        });
-        if tokio::time::timeout(self.first_note_grace, read)
-            .await
-            .is_ok()
-        {
-            return None;
+        loop {
+            let read = self.until_start(id, attempt, |now| {
+                now.is_none_or(|(_, signals, now_titles)| signals != heard || now_titles != titles)
+            });
+            if tokio::time::timeout(self.first_note_grace, read)
+                .await
+                .is_err()
+            {
+                break;
+            }
+            match self.start_of(id, attempt) {
+                Some((_, signals, now_titles)) if signals == heard => titles = now_titles,
+                _ => return None,
+            }
         }
         // The note's `Delivered` read as a turn's start; none came, so the prompt is idle again.
         if let Err(err) = self.observe(Actor::daemon(), id, attempt, Observation::Silent) {
@@ -126,9 +134,9 @@ impl Shared {
         )
     }
 
-    /// Whether `id`'s `attempt` has started its session, and its Signal count; `None` once it is
+    /// Whether `id`'s `attempt` has started its session, and its Signal and title counts; `None` once it is
     /// gone, ending, or its first prompt's bound passed.
-    fn start_of(&self, id: &str, attempt: &str) -> Option<(bool, u64)> {
+    fn start_of(&self, id: &str, attempt: &str) -> Option<(bool, u64, u64)> {
         match self.runs().slot(id) {
             Some(Slot::Running(run))
                 if run.attempt() == attempt
@@ -136,7 +144,7 @@ impl Shared {
                     && !run.closing()
                     && !run.first().lapsed() =>
             {
-                Some((run.session_started().is_some(), run.signals()))
+                Some((run.session_started().is_some(), run.signals(), run.titles()))
             }
             _ => None,
         }
@@ -147,7 +155,7 @@ impl Shared {
         &self,
         id: &str,
         attempt: &str,
-        done: impl Fn(Option<(bool, u64)>) -> bool,
+        done: impl Fn(Option<(bool, u64, u64)>) -> bool,
     ) {
         loop {
             let observed = self.events.observed.notified();

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Panel } from "../../../contracts/generated/extension/Panel";
 import { createRuns, type Host, type Library } from "../src/run.ts";
 import { Kind } from "../src/schema.ts";
+import { linesOf, rowsOf } from "./panel.ts";
 
 const feature = Kind.parse(JSON.parse(readFileSync(new URL("../defaults/kinds/feature.json", import.meta.url), "utf8")));
 
@@ -138,11 +139,9 @@ describe("HU66", () => {
 
 		await approvedReview(t);
 
-		const chips = (panel: Panel | undefined) => Object.values(panel?.elements ?? {}).flatMap((element) => (element.kind === "chip" ? [element.text] : []));
-
 		expect(t.calls).toEqual(["land agent-1", "push-base main"]);
 		expect(t.asks.at(-1)?.choices).toEqual(["Push again", "Stop"]);
-		expect(chips(t.panels.at(-1))).toEqual(["landed locally, not pushed"]);
+		expect(rowsOf(t.panels.at(-1)).map((row) => row.chip)).toEqual(["landed locally, not pushed"]);
 	});
 
 	it("hu90_the_head_counts_only_pushed_landings", async () => {
@@ -150,8 +149,6 @@ describe("HU66", () => {
 
 		await approvedReview(t);
 
-		const heads = Object.values(t.panels.at(-1)?.elements ?? {}).flatMap((element) => (element.kind === "heading" ? [element.text] : []));
-
-		expect(heads).toContain("hum · 0 of 1 landed");
+		expect(linesOf(t.panels.at(-1)).some((line) => /landed/.test(line))).toBe(false);
 	});
 });
