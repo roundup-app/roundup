@@ -28,7 +28,12 @@ export type IntakeHost = {
 	readonly file: (todo: { readonly title: string; readonly body: string }) => Promise<number>;
 	/** `todo.answer {id, text}` (HU7). */
 	readonly answer: (id: number, text: string) => Promise<void>;
+	/** HU116: the id and body of each Todo hum owns, open or done. */
+	readonly earlier: () => Promise<readonly { readonly id: number; readonly body: string }[]>;
 };
+
+/** HU116, HU118: whether a Todo's body opens with the issue's own URL, the one link hum writes (HU101). */
+const links = (body: string, issue: Listed): boolean => body.split("\n", 1)[0]?.trim() === issue.url;
 
 const Listed = z.object({ number: z.number(), title: z.string(), body: z.string(), url: z.string(), author: z.object({ login: z.string(), is_bot: z.boolean().optional() }) });
 
@@ -71,14 +76,26 @@ export const createIntake = (host: IntakeHost) => {
 
 			const by = await owners();
 			const listed = z.array(Listed).parse(JSON.parse(await host.gh(["issue", "list", "--label", host.readyLabel, "--state", "open", "--limit", "100", "--json", "number,title,body,url,author"])));
-			const { links } = await loaded();
+			const { links: seen } = await loaded();
+			let earlier: Awaited<ReturnType<IntakeHost["earlier"]>> | undefined;
 
 			for (const issue of listed) {
-				if (links[issue.url] !== undefined || !(await trusted(issue, by))) continue;
+				if (seen[issue.url] !== undefined || !(await trusted(issue, by))) continue;
+
+				earlier ??= await host.earlier();
+
+				const existing = earlier.find((todo) => links(todo.body, issue));
+
+				if (existing !== undefined) {
+					seen[issue.url] = { issue: issue.number, todo: existing.id, applied: 0, posted: [] };
+					await keep();
+
+					continue;
+				}
 
 				const todo = await host.file({ title: issue.title, body: `${issue.url}\n\n${issue.body}`.trim() });
 
-				links[issue.url] = { issue: issue.number, todo, applied: 0, posted: [] };
+				seen[issue.url] = { issue: issue.number, todo, applied: 0, posted: [] };
 				await keep();
 			}
 		},

@@ -9,6 +9,9 @@
 )]
 #[path = "support/child_run.rs"]
 mod child_run;
+/// AF8717m: a delete step that fails is judged by the folder.
+#[path = "af8717_agent_folders/delete_failures.rs"]
+mod delete_failures;
 #[allow(dead_code)]
 #[path = "support/door_terminals.rs"]
 mod door_terminals;

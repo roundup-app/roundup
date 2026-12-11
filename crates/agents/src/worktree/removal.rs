@@ -129,7 +129,18 @@ impl Git {
             if let Some(aside) = &aside {
                 let _ = rename_directory(aside, &worktree.path);
             }
-            return Err(err);
+            // AF8717m: failed is decided by the folder, never by the step's exit code alone.
+            let gone = !worktree.path.try_exists().unwrap_or(true)
+                && aside
+                    .as_ref()
+                    .is_none_or(|aside| !aside.try_exists().unwrap_or(true));
+            if !gone {
+                return Err(err);
+            }
+            // The leftover registration and branch go now; the saved ref holds the work.
+            let _ = self.run(project, &["worktree", "prune"]);
+            let _ = self.delete_made(project, made.as_deref(), tip.as_deref());
+            return Ok(None);
         }
         Ok(aside)
     }

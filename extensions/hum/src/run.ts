@@ -730,13 +730,31 @@ export const createRuns = (host: Host, library: Library) => {
 		return true;
 	};
 
-	/** A step's Agent ended with `result`: hum gives it to the kind's machine and starts the next step. */
-	const ended = async (agent: string, result: "done" | "error"): Promise<void> => {
+	/** HU115: a build step's change is committed on its branch before the check starts. A failed commit holds the Todo at its step with a question; false then. */
+	const commitBuild = async (id: number, run: Run, anyStep = false): Promise<boolean> => {
+		if (!anyStep && !["build", "fix"].includes(run.kind.machine.states[run.state]?.invoke?.src ?? run.state)) return true;
+
+		try {
+			await host.commit?.(run.branch ?? branchOf(id), `#${id} ${(await host.todo(id)).title}`);
+
+			return true;
+		} catch (error) {
+			run.agent = undefined;
+
+			return ask(id, run, `hum could not commit the change the step left, so the check has not run: ${error instanceof Error ? error.message : String(error)} Say when it is fixed.`, []).then(() => false);
+		}
+	};
+
+	/** A step's Agent ended with `result` (HU115: a build step's change is committed first): hum gives it to the kind's machine and starts the next step. */
+	const ended = async (agent: string, result: "done" | "error", committed = false): Promise<void> => {
 		const found = [...runs].find(([, run]) => run.agent === agent);
 
 		if (found === undefined) return;
 
 		const [id, run] = found;
+
+		if (!committed && !(await commitBuild(id, run))) return;
+
 		const next = nextStep(run.kind, run.state, result, reads(run));
 		const waiting = run.agent;
 		const events = eventsOf(run.kind, run.state);
@@ -829,14 +847,9 @@ export const createRuns = (host: Host, library: Library) => {
 		idle: async (agent: string): Promise<void> => {
 			const found = [...runs].find(([, run]) => run.agent === agent);
 
-			if (found === undefined) return;
+			if (found === undefined || !(await commitBuild(found[0], found[1], true))) return;
 
-			const [id, run] = found;
-			const { title } = await host.todo(id);
-
-			await host.commit?.(run.branch ?? branchOf(id), `#${id} ${title}`);
-
-			return ended(agent, "done");
+			return ended(agent, "done", true);
 		},
 
 		/** A step's Agent reported `event` (HU62): hum moves the Todo's machine on it and starts what comes next. Only the Todo's current step Agent is heard. */
@@ -849,6 +862,8 @@ export const createRuns = (host: Host, library: Library) => {
 			const takes = run.kind.machine.states[run.state]?.invoke?.src === "repro" ? ["done"] : eventsOf(run.kind, run.state);
 
 			if (!takes.includes(event)) return { deny: `the step ${run.state} takes ${takes.length === 0 ? "no events" : `only ${takes.join(", ")}`}, not ${event}` };
+
+			if (!(await commitBuild(id, run))) return { done: true };
 
 			if (check !== undefined) run.check = check;
 
