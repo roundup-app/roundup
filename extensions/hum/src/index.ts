@@ -91,11 +91,22 @@ const worktreeOf = (project: string, branch: string): string => {
 
 const git = (args: readonly string[], cwd: string): string => execFileSync("git", [...args], { cwd, encoding: "utf8" }).trim();
 
-export const unlandedFiles = (cwd: string): string[] =>
-	execFileSync("git", ["status", "--porcelain", "-z"], { cwd, encoding: "utf8" })
-		.split("\0")
-		.filter((entry) => entry !== "")
-		.map((entry) => entry.slice(3));
+export const unlandedFiles = (cwd: string): string[] => {
+	const entries = execFileSync("git", ["status", "--porcelain", "-z"], { cwd, encoding: "utf8" }).split("\0");
+	const files: string[] = [];
+
+	for (let at = 0; at < entries.length; at++) {
+		const entry = entries[at] ?? "";
+
+		if (entry === "") continue;
+
+		files.push(entry.slice(3));
+
+		if (/[RC]/.test(entry.slice(0, 2))) at++;
+	}
+
+	return files;
+};
 
 const baseBranch = (project: string): string => git(["rev-parse", "--abbrev-ref", "HEAD"], project);
 
