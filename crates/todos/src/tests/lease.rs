@@ -238,6 +238,29 @@ async fn hu3_a_lease_exists_only_while_the_extension_owns_the_open_todo() {
     assert!(h.todos.lease(created).unwrap().is_some());
 }
 
+/// HU70: a Todo created owned by an Extension tells it `owned`, as an assign does.
+#[tokio::test]
+async fn hu70_a_todo_created_owned_by_hum_hears_owned() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = Harness::new(dir.path());
+    let created = made(&h, json!({"title": "c", "owner": owner_of(&hum())})).await;
+    let id = u32::try_from(created["id"].as_u64().unwrap()).unwrap();
+    let hold = h.todos.lease(id).unwrap().unwrap().hold;
+    let heard = h.todos.take_notices();
+    assert_eq!(heard.len(), 1);
+    assert_eq!(
+        (
+            heard[0].event,
+            heard[0].todo,
+            &heard[0].holder,
+            heard[0].hold
+        ),
+        (TodoEvent::Owned, id, &hum(), hold)
+    );
+    made(&h, json!({"title": "plain"})).await;
+    assert!(h.todos.take_notices().is_empty());
+}
+
 /// HU4: the notices `todo.assign` queues, read by the host as the `todo` frame.
 #[tokio::test]
 async fn hu4_a_new_owner_hears_owned_and_the_holder_hears_taken_unless_it_made_the_change() {

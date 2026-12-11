@@ -17,7 +17,8 @@ impl Todos {
             .map(contracts::common::Owner::into_actor)
             .transpose()
             .map_err(|error| Error::InvalidParams(error.to_string()))?;
-        let todo = self.store()?.insert(
+        let store = self.store()?;
+        let todo = store.insert(
             &p.title,
             &p.body.unwrap_or_default(),
             &p.blockers.unwrap_or_default(),
@@ -30,6 +31,16 @@ impl Todos {
             p.handling,
             ctx.touches.sequence()?,
         )?;
+        if let Some(lease) = store.lease(todo.id)? {
+            self.notify(Notice {
+                holder: lease.holder,
+                todo: todo.id,
+                hold: lease.hold,
+                event: contracts::extension::TodoEvent::Owned,
+                answer: None,
+                ready: None,
+            })?;
+        }
         ctx.touch(Verb::Wrote, &item(todo.id))?;
         ctx.emit(EventData::TodoCreated(todo.clone().into()));
         Ok(todo)
