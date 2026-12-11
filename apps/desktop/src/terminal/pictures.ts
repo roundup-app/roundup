@@ -244,7 +244,7 @@ const extent = (terminal: Terminal, known: Map<string, Known>, id: string): { co
 };
 
 /** A replay writes in every frame: after BUSY_FRAMES of them in a row the viewport is reconciled once per STREAM_MS, since pictures that scroll past within it would be drawn and released unseen. */
-const streamScheduler = (reconcile: () => void) => {
+const streamScheduler = (reconcile: (streaming: boolean) => void) => {
   let frame: number | null = null;
   let timer = false;
   let busy = 0;
@@ -255,7 +255,12 @@ const streamScheduler = (reconcile: () => void) => {
     timer = false;
     busy = wrote ? busy + 1 : 0;
     wrote = false;
-    reconcile();
+
+    const streaming = busy > BUSY_FRAMES;
+
+    reconcile(streaming);
+
+    if (streaming) schedule();
   };
 
   const schedule = () => {
@@ -373,12 +378,12 @@ export const attachPictures = (terminal: Terminal) => {
     blobs.release(element);
   };
 
-  const reconcile = () => {
+  const reconcile = (streaming: boolean) => {
     const slices = new Map(wanted().map(slice => [slice.key, slice]));
 
     for (const key of [...shown.keys()]) if (!slices.has(key)) release(key);
 
-    for (const [key, slice] of slices) if (!shown.has(key)) draw(slice);
+    if (!streaming) for (const [key, slice] of slices) if (!shown.has(key)) draw(slice);
 
     const inView = new Set(Array.from(slices.values(), slice => slice.element));
 

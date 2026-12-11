@@ -319,3 +319,14 @@ it("u5984q_the_picture_url_is_one_the_csp_allows", () => {
   expect(imgSrc).toContain(url.protocol);
   expect(imgSrc).toContain("http://asset.localhost");
 });
+
+it("u5984o_a_stream_loads_no_picture_that_scrolls_past_before_it_settles", async () => {
+  const { live, write } = open();
+
+  for (let n = 0; n < 6; n += 1) await write(text("x\r\n"));
+
+  await write(bytes(cutFixture));
+  await write(text("\r\n".repeat(200)));
+  await new Promise(resolve => setTimeout(resolve, 350));
+  expect(live()).toHaveLength(0);
+});
