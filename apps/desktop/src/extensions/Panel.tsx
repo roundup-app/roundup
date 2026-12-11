@@ -69,8 +69,12 @@ const drawWait = (element: Of<"wait-row">, id: string, _context: Context): JSX.E
   </ListboxItem>;
 };
 
-const drawRow = (element: Of<"row">, _id: string, context: Context): JSX.Element =>
-  <div class="panel-row"><span class="panel-row-title">{element.title}</span>{element.chip ? <span class="panel-chip" data-tone="neutral">{element.chip}</span> : null}{element.since ? <span class="panel-since">{element.since}</span> : null}{drawAll(element.children, context)}</div>;
+const drawRow = (element: Of<"row">, _id: string, context: Context): JSX.Element => {
+  const named = element.chip ? context.panel.elements[element.chip] : undefined;
+  const chip = named?.kind === "chip" ? named : undefined;
+
+  return <div class="panel-row"><span class="panel-row-title">{element.title}</span>{chip ? <span class="panel-chip" data-tone={chip.tone}>{chip.text}</span> : null}{element.since ? <span class="panel-since">{element.since}</span> : null}{drawAll(element.children, context)}</div>;
+};
 
 const asking = (element: Of<"button">): boolean => element.action.name === "ask" || element.action.name === "answer";
 

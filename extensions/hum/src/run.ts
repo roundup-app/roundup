@@ -10,6 +10,7 @@ import { EVENT_MEANINGS } from "./events.ts";
 import { brief, rowOf } from "./rows.ts";
 import { type Change, type Moment, placeChange } from "./decide/risk.ts";
 import { HumConfig as Config, type Kind, type Level } from "./schema.ts";
+import type { Proof, ReproFiles, Run, Saved } from "./saved.ts";
 import picomatch from "picomatch";
 
 /** A Todo as hum reads it: its text and the Pads it links. */
@@ -90,23 +91,6 @@ export type Host = {
 	readonly save?: (id: number, record: Saved | undefined) => Promise<void>;
 };
 
-/** HU70: a Todo's run as `$.store` keeps it; the kind is its name in the library. */
-export type Saved = {
-	readonly run?: Omit<Run, "kind"> & { readonly kind: string };
-	/** The open question: its text, choices and, at the run cap, its count. */
-	readonly ask?: Pick<Wait, "text" | "choices" | "cap">;
-	readonly ci?: { readonly step: string; readonly branch: string };
-	/** The Todo has no run yet, and the kind question is open. */
-	readonly kindAsked?: true;
-	readonly landed?: true;
-};
-
-/** The repro's commit and the files it wrote, by path to content id (HU65). */
-export type ReproFiles = { readonly commit: string; readonly files: Readonly<Record<string, string>> };
-
-/** What a fix Todo's repro step reported (HU65): the command of its check, with the repro's commit and files. */
-export type Proof = ReproFiles & { readonly check: string };
-
 const PROOF_MARK = "hum-proof: ";
 
 const ProofJson = z.object({ check: z.string(), commit: z.string(), files: z.record(z.string(), z.string()) });
@@ -128,38 +112,6 @@ export type Library = {
 	readonly skills?: Readonly<Record<string, readonly string[]>>;
 	/** HU67: the config that places a change and picks a model; `defaults/hum.json` where none is given. */
 	readonly config?: Config;
-};
-
-type Run = {
-	kind: Kind;
-	/** HU67: the level the change was placed at once its checks passed, and the review that level takes. */
-	level?: Level;
-	review?: string;
-	state: string;
-	readonly branch?: string;
-	/** Whether the run can talk with the owner: true on this Mac, false on the runner (`talks`). */
-	readonly talks: boolean;
-	agent?: string;
-	/** The latest step Agent, whose Worktree Landing lands (HU66). */
-	last?: string;
-	agents?: Record<string, string>;
-	/** The patch identity the owner approved at `owner-review` (HU66). */
-	approved?: string;
-	waiting?: string;
-	/** What the open question on the Todo asks (HU63): the kind ended `stuck`, or the run cap held the step back. */
-	held?: "stuck" | "cap";
-	/** The events a step's Agent ended without reporting, which the user was asked to pick from. */
-	unreported?: readonly string[];
-	/** The check command a step's report gave, for later steps (HU65). */
-	check?: string;
-	proof?: Proof;
-	readonly log: CapEntry[];
-	/** The log lengths at which fix runs started (HU64). */
-	readonly fixRuns: number[];
-	/** The last of the failing check's output, for the fix run that follows (HU64). */
-	failure?: string;
-	/** HU89: why the run is held `stuck`, in a few plain words. */
-	why?: string;
 };
 
 /** What an Agent's `step-ended` report is answered with: the cause when hum refuses it. */
@@ -194,14 +146,14 @@ export const createRuns = (host: Host, library: Library) => {
 	const waiting = new Set<number>();
 	const chosen = new Map<number, Kind>();
 	const onCi = new Map<number, { step: string; branch: string }>();
-	const landed = new Set<number>(), unmoved = new Map<number, Run>();
+	const landed = new Set<number>(), through = new Map<number, Run>(), unmoved = new Map<number, Run>();
 	let starting = 0;
 
 	const redraw = async (): Promise<void> => {
 		if (host.show === undefined) return;
 
-		const ids = new Set([...landed, ...runs.keys(), ...parked.keys(), ...unmoved.keys(), ...onCi.keys(), ...kindAsked, ...waiting, ...queue]);
-		const rows = await Promise.all([...ids].map((id) => rowOf(id, { landed, runs, parked, unmoved, waiting, onCi }, host.todo)));
+		const ids = new Set([...landed, ...through.keys(), ...runs.keys(), ...parked.keys(), ...unmoved.keys(), ...onCi.keys(), ...kindAsked, ...waiting, ...queue]);
+		const rows = await Promise.all([...ids].map((id) => rowOf(id, { landed, runs, parked, unmoved, ended: through, waiting, onCi }, host.todo)));
 		await host.show(panelOf([...open.values()], rows));
 	};
 
@@ -209,14 +161,14 @@ export const createRuns = (host: Host, library: Library) => {
 
 	/** HU70: keeps the Todo's run as it is now, or drops the record where hum holds nothing for it. Runs on the runner are its job's, never kept. */
 	const persist = async (id: number): Promise<void> => {
-		const run = runs.get(id) ?? parked.get(id);
+		const run = runs.get(id) ?? parked.get(id) ?? through.get(id);
 		const wait = open.get(id);
 		const ask = wait === undefined ? undefined : { text: wait.text, choices: wait.choices, cap: wait.cap };
 		const ci = onCi.get(id);
 
 		if (run?.talks === false) return;
 
-		if (run !== undefined) await host.save?.(id, { run: { ...run, kind: nameOf(run.kind) }, ask });
+		if (run !== undefined) await host.save?.(id, { run: { ...run, kind: nameOf(run.kind) }, ask, landed: landed.has(id) ? true : undefined });
 		else if (ci !== undefined) await host.save?.(id, { ci });
 		else if (kindAsked.has(id)) await host.save?.(id, { kindAsked: true, ask });
 		else await host.save?.(id, landed.has(id) ? { landed: true } : undefined);
@@ -607,6 +559,7 @@ export const createRuns = (host: Host, library: Library) => {
 
 		if (node?.type === "final" && run.talks) {
 			landed.add(id);
+			through.set(id, run);
 			await host.complete(id);
 
 			if (waiting.size > 0) await release();
@@ -774,7 +727,14 @@ export const createRuns = (host: Host, library: Library) => {
 			const ids = (await host.owned?.()) ?? [];
 			const fresh: number[] = [];
 
-			for (const id of (await host.landed?.()) ?? []) landed.add(id);
+			for (const id of (await host.landed?.()) ?? []) {
+				const saved = await host.load?.(id);
+				const kind = saved?.run === undefined ? undefined : library.kinds[saved.run.kind];
+
+				landed.add(id);
+
+				if (saved?.run !== undefined && kind !== undefined) through.set(id, { ...saved.run, kind, log: saved.run.log.slice(), fixRuns: saved.run.fixRuns.slice() });
+			}
 
 			for (const id of ids) if (!tracked(id) && !(await take(id, await host.load?.(id)))) fresh.push(id);
 
@@ -989,6 +949,7 @@ export const createRuns = (host: Host, library: Library) => {
 			kindAsked.delete(id);
 			chosen.delete(id);
 			parked.delete(id);
+			through.delete(id);
 			unmoved.delete(id);
 
 			await close(id);

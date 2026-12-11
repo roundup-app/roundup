@@ -1,7 +1,8 @@
 import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createRuns, type Host, type Library, type ReadyChange, type Report, type Saved, type StepSpawn, type TodoText, type CiStart } from "./run.ts";
+import { createRuns, type Host, type Library, type ReadyChange, type Report, type StepSpawn, type TodoText, type CiStart } from "./run.ts";
+import type { Saved } from "./saved.ts";
 import type { Panel } from "../../../contracts/generated/extension/Panel";
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
