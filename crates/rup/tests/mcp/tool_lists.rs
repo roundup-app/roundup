@@ -610,3 +610,35 @@ async fn t9430a_public_todo_contract_has_handling() {
     assert_eq!(super::text(&cleared)["handling"], serde_json::Value::Null);
     let _ = shim.client.cancel().await;
 }
+
+use super::{spawn_shim, start_daemon};
+
+#[tokio::test]
+async fn m9570_a_tool_description_names_its_arguments() {
+    let project = start_daemon();
+    let shim = spawn_shim(&project.socket, "a1").await;
+
+    let tools = shim.client.list_all_tools().await.unwrap();
+
+    let send = tools.iter().find(|t| t.name == "message_send").unwrap();
+    assert!(
+        send.description
+            .as_deref()
+            .unwrap()
+            .ends_with("Arguments: to, kind, body, replyTo?")
+    );
+    for tool in &tools {
+        let has_properties = tool
+            .input_schema
+            .get("properties")
+            .and_then(|p| p.as_object())
+            .is_some_and(|p| !p.is_empty());
+        let described = tool.description.as_deref().unwrap_or_default();
+        assert_eq!(
+            described.contains("Arguments: "),
+            has_properties,
+            "{}",
+            tool.name
+        );
+    }
+}
