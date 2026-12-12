@@ -270,15 +270,3 @@ export const ProjectMap = () => {
     </section>
   );
 };
-
-/** The map's chord and its place in the centre: ⇧⌘G clears the Rail pick and opens it. */
-export const MapView = () => {
-  const { rail, daemonExit, showView, hasView } = useConnectedProject();
-
-  registerKeys({ kind: "app" }, [{
-    action: CHORDS["map.open"],
-    capture: () => ({ available: () => daemonExit() === null && !modalOpen(), invoke: () => { rail.select(null); showView("map", "key"); } }),
-  }]);
-
-  return <Show when={hasView("map")}><ProjectMap /></Show>;
-};
