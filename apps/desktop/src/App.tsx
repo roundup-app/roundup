@@ -78,6 +78,7 @@ import { Feedback } from "./feedback/Feedback";
 import { createToastQueue } from "./toasts/queue";
 import { createMessageToast, createMessageToasts, ToastQueueContext } from "./ink/messageToast";
 import { Toasts } from "./toasts/Toasts";
+import { deletionToasts } from "./toasts/deletions";
 import { UpdatesHost } from "./toasts/UpdatesHost";
 import { watchProject } from "./toasts/watch";
 import { Switcher } from "./switcher/Switcher";
@@ -526,7 +527,7 @@ export const App = (props: {
         centre={
           <div class="storage-center">
           <For each={drafts.paths?.() ?? keys()}>{path => {
-            const undo = drafts(path).undo;
+            const undo = deletionToasts(drafts(path).undo, toasts, path);
 
             const failure = () => projects.active() === path ? undo.feedbackFailure() : null;
 

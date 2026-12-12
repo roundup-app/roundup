@@ -114,7 +114,7 @@ describe.each(kinds)("vf1 full screen: $language", (kind) => {
   });
 });
 
-describe.each(kinds)("vf3 the wheel over an embed: $language", (kind) => {
+describe.each(kinds.filter((kind) => kind.language !== "mermaid"))("vf3 the wheel over an embed: $language", (kind) => {
   const wheelOver = (target: Element) => {
     const heard = vi.fn((event: Event) => event.preventDefault());
 

@@ -227,12 +227,12 @@ export const createToastQueue = (inFront: () => boolean, chime: Chime, now: () =
     notify: (candidate) => {
       show(candidate);
     },
-    message: ({ id, body, closed, started }) => {
+    message: ({ id, body, closed, started, timed }) => {
       if (!started) return unstarted(id);
 
       toast.remove(id);
       messages.set(id, closed);
-      toast.show({ id, name: "", content: "", body, extra: true, duration: NO_TIME });
+      toast.show({ id, name: "", content: "", body, extra: true, duration: timed ? undefined : NO_TIME });
 
       return () => {
         messages.delete(id);

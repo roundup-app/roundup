@@ -649,10 +649,8 @@ button, diffs-container {
   outline-offset: calc(-1 * var(--hairline-width));
 }
 
-/* U4685c: the Drawer scrolls, so its own outline (not a child of its scrolled content) stays on the panel edges.
-   VF3: a Pad's visual block with focus takes the wheel and always draws the same edge, focus markers on or off. */
-.drawer:focus-within,
-.visual-block:focus-within {
+/* U4685c: the Drawer scrolls, so its own outline (not a child of its scrolled content) stays on the panel edges. */
+.drawer:focus-within {
   outline: var(--hairline-width) solid var(--accent);
   outline-offset: calc(-1 * var(--hairline-width));
 }

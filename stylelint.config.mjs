@@ -20,9 +20,9 @@ const noFocusRing = stylelint.createPlugin(focusRingRule, () => (root, result) =
         ((declaration.prop === 'outline' && declaration.value === 'var(--stroke-width) solid var(--accent)') ||
          (declaration.prop === 'outline-offset' && declaration.value === 'var(--stroke-width)'))) return;
 
-    // U4685 allows paint on these region owners only; descendants keep U3528. VF3: a Pad's visual block with focus is one.
+    // U4685 allows paint on these region owners only; descendants keep U3528.
     if (root.source?.input.file?.endsWith('/apps/desktop/src/tokens.css') &&
-        declaration.parent?.type === 'rule' && ['.drawer:focus-within,\n.visual-block:focus-within',
+        declaration.parent?.type === 'rule' && ['.drawer:focus-within',
           '.columns:has(> .rail:focus-within)::after,\n.pane:focus-within::after,\n.shelf:focus-within::after,\n.window:has(.shelf-tabs:focus-within) .shelf::after'].includes(declaration.parent.selector) &&
         ((declaration.prop === 'outline' && declaration.value === 'var(--hairline-width) solid var(--accent)') ||
          (declaration.prop === 'outline-offset' && declaration.value === 'calc(-1 * var(--hairline-width))'))) return;
