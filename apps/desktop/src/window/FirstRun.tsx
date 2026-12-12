@@ -13,7 +13,7 @@ import { BusyButton } from "../ui/BusyButton";
 import { CopyButton } from "../ui/CopyButton";
 
 const Row = (props: { state: "pass" | "fail" | "optional"; mark: string; name: string; text: string; detail?: string | undefined; fix?: { text?: string; command?: string } | undefined; app: App; onFailure: (message: string) => void }) => (
-  <li class="first-run-item" data-state={props.state}>
+  <li data-state={props.state}>
     <span class="first-run-row"><span>{props.mark}</span> <span>{props.name}</span> <span>{props.text}</span><Show when={props.detail}> <span>{props.detail}</span></Show></span>
     <Show when={props.fix}>{fix => <span class="first-run-fix">
       <Show when={fix().text}><span>{fix().text}</span></Show>
