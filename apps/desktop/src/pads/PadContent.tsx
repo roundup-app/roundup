@@ -18,7 +18,7 @@ import { holdingPlace } from "../ui/holdPlace";
 import type { Actor } from "@contracts/Actor";
 import type { Pad } from "@contracts/pad/Pad";
 import type { PadRow } from "@contracts/pad/PadRow";
-import { ItemDrawer } from "../drawer/ItemDrawer";
+import { OpenItem } from "../drawer/OpenItem";
 import { dismissable } from "../ink/recovery";
 import { createMessageToast } from "../ink/messageToast";
 import { exportPad } from "./padExport";
@@ -105,8 +105,6 @@ const PadBody = (props: {
   initialFocus: ReturnType<typeof captureFocus>;
   initial: Pad;
   pads: Accessor<readonly PadRow[]>;
-  /** PV2: the Pad's touch line, drawn under the title. */
-  touch: Accessor<string | null>;
   /** T27: a Todo's section link opens the Pad scrolled to this heading. */
   heading?: string | undefined;
   onLateFailure: (message: string) => void;
@@ -499,7 +497,7 @@ const PadBody = (props: {
 
   const head = () => (
     <PadHead
-      touch={props.touch} reading={reading()} deleted={deleted()} changes={changes}
+      reading={reading()} deleted={deleted()} changes={changes}
       deleteBlocked={connected.drafts.undo.pending() || connected.drafts.undo.uncertain()}
       onExport={() => void exportToFile()} onDelete={() => { actionFailure.clear(); void remove("key"); }} onEdit={edit} onDone={() => done()}
       heading={<Show when={reading()} fallback={<PadTitle name={name} incarnation={destination.object} onRenamed={props.onRenamed} locked={deleted()} reload={list.reload} returnFocus={() => editor?.focus()} fail={message => { if (message === null) actionFailure.clear(); else actionFailure.show(message); }} />}><span class="pad-head-name">{name}</span></Show>}
@@ -530,7 +528,7 @@ const PadBody = (props: {
   );
 };
 
-/** Body of a Pad's Drawer: the Pad is read once, as the user's Touch, after the history that last-touch line shows. */
+/** Body of a Pad's Drawer: the Pad is read once, as the user's Touch. */
 export const PadDrawer = (props: {
   name: string;
   heading?: string | undefined;
@@ -561,17 +559,14 @@ export const PadDrawer = (props: {
   });
 
   return (
-    <ItemDrawer
+    <OpenItem
       item={`pad:${props.name}`}
       read={() => connected.app.rpc("pad.read", { name: props.name }).then(pad => { padRead.record(pad);
 
  return pad; })}
-      sentence
-      touchedBy={(event) => (event.name === "pad.changed" || event.name === "pad.deleted") && event.data.name === props.name}
     >
-      {(pad, touch) => (
+      {pad => (
         <PadBody
-          touch={touch}
           initialFocus={initialFocus}
           initial={pad}
           pads={props.pads}
@@ -586,7 +581,7 @@ export const PadDrawer = (props: {
           onRenamed={name => connected.drawer.open(() => <PadDrawer name={name} pads={props.pads} onLateFailure={props.onLateFailure} onFailureCleared={props.onFailureCleared} onAcknowledged={props.onAcknowledged} />, "key", { kind: "pad", project: connected.project.path })}
         />
       )}
-    </ItemDrawer>
+    </OpenItem>
   );
 };
 
