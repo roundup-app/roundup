@@ -53,7 +53,7 @@ const focusedIn = (state: EditorState, { node, pos }: Block) =>
   state.selection.from > pos && state.selection.to < pos + node.nodeSize;
 
 /**
- * VF3: a wheel over `host` reaches what it holds only while focus is inside it, or while `free` holds; otherwise nothing inside hears it, so the page beneath scrolls. A press inside focuses `host`; Escape that nothing inside used, a press outside or Tab away give the wheel back.
+ * VF3: a wheel over `host` reaches what it holds only while focus is inside it, or while `free` holds; otherwise nothing inside hears it, so the page beneath scrolls. A press inside focuses `host`; Escape that nothing inside cancelled, a press outside or Tab away give the wheel back. Escape travels on, so a handler the page delegates still hears it.
  */
 const wheelOnFocus = (host: HTMLElement, free: () => boolean) => {
   const held = () => host.matches(":focus-within");
@@ -79,7 +79,6 @@ const wheelOnFocus = (host: HTMLElement, free: () => boolean) => {
   // listener-owner: as above.
   host.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || event.defaultPrevented || free() || !held() || !(document.activeElement instanceof HTMLElement)) return;
-    event.stopPropagation();
     document.activeElement.blur();
   });
 };
