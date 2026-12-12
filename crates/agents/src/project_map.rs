@@ -5,6 +5,7 @@ use std::io::Read;
 use std::path::Path;
 
 use contracts::project::{MapDirectory, MapFile, ProjectMap};
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
 /// The most of a file any source reads: a description is in its first lines.
 const HEAD: u64 = 8192;
@@ -101,67 +102,41 @@ fn sentence(line: &str) -> String {
     cut.trim_end_matches('.').trim().to_owned()
 }
 
+/// The first prose line of the README: front matter, headings, HTML, images and lines of only links are not prose.
 fn readme_line(text: &str) -> Option<String> {
-    let mut lines = text.lines();
-    let mut front = text.starts_with("---");
-    if front {
-        lines.next();
+    let options = Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
+    let mut in_paragraph = false;
+    let mut link = false;
+    let mut image = false;
+    let mut line = String::new();
+    let mut plain = false;
+    for event in Parser::new_ext(text, options) {
+        match event {
+            Event::Start(Tag::Paragraph) => in_paragraph = true,
+            Event::Start(Tag::Link { .. }) => link = true,
+            Event::Start(Tag::Image { .. }) => image = true,
+            Event::End(TagEnd::Link) => link = false,
+            Event::End(TagEnd::Image) => image = false,
+            Event::Text(t) | Event::Code(t) if in_paragraph && !image => {
+                plain |= !link && !t.trim().is_empty();
+                line.push_str(&t);
+            }
+            Event::SoftBreak | Event::HardBreak | Event::End(TagEnd::Paragraph) if in_paragraph => {
+                let said = std::mem::take(&mut line);
+                let said = said.trim();
+                if std::mem::take(&mut plain) && usable(said) && !bare_address(said) {
+                    return Some(said.to_owned());
+                }
+                in_paragraph = !matches!(event, Event::End(TagEnd::Paragraph));
+            }
+            _ => {}
+        }
     }
-    let mut in_comment = false;
-    lines.map(str::trim).find_map(|line| {
-        if front {
-            front = line != "---";
-            return None;
-        }
-        if in_comment {
-            in_comment = !line.contains("-->");
-            return None;
-        }
-        in_comment = line.starts_with("<!--") && !line.contains("-->");
-        let skip = line.is_empty()
-            || line.starts_with('#')
-            || line.starts_with('<')
-            || only_links(line)
-            || !usable(line);
-        (!skip).then(|| line.to_owned())
-    })
+    None
 }
 
-/// Whether `line` is only images, links or a bare address: `[![badge](a)](b) [text](c)`.
-fn only_links(line: &str) -> bool {
-    if (line.starts_with("http://") || line.starts_with("https://")) && !line.contains(' ') {
-        return true;
-    }
-    let mut rest = line;
-    while !rest.is_empty() {
-        let Some(open) = rest.strip_prefix('!').unwrap_or(rest).strip_prefix('[') else {
-            return false;
-        };
-        let mut depth = 1;
-        let mut end = None;
-        for (at, ch) in open.char_indices() {
-            match ch {
-                '[' => depth += 1,
-                ']' => depth -= 1,
-                _ => {}
-            }
-            if depth == 0 {
-                end = Some(at);
-                break;
-            }
-        }
-        let Some(after) = end.and_then(|at| open.get(at + 1..)) else {
-            return false;
-        };
-        let Some(target) = after.strip_prefix('(') else {
-            return false;
-        };
-        let Some((_, next)) = target.split_once(')') else {
-            return false;
-        };
-        rest = next.trim_start();
-    }
-    true
+fn bare_address(line: &str) -> bool {
+    (line.starts_with("http://") || line.starts_with("https://")) && !line.contains(' ')
 }
 
 /// `description = "…"` in the `[package]` table.

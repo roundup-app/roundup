@@ -148,7 +148,7 @@ async fn pm1b_a_folder_takes_the_first_source_that_exists_cut_to_a_sentence() {
 async fn pm1b_a_readme_skips_headings_front_matter_html_images_and_links() {
     let f = project();
     let dir = f.dir.path();
-    let readme = "---\ntitle: x\n---\n\n# Title\n<img src=\"a.png\">\n<!--\nhidden\n-->\n![logo](a.png)\n\
+    let readme = "---\ntitle: x\n---\n\n# Title\n\n<img src=\"a.png\">\n\n<!--\nhidden\n-->\n\n![logo](a.png)\n\
         [![ci](a.svg)](b) [docs](c)\nhttps://example.com\nThe first prose line. Not this.\n";
     write(dir, "README.md", readme);
     git(dir, &["add", "README.md"]);
