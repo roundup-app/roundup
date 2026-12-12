@@ -11,6 +11,9 @@ import { RpcError } from "../app/seam";
 import type { Deletion } from "@contracts/todo/Deletion";
 import { outcomeOf, type AppSeam } from "../app/seam";
 
+/** U9657a: what the history tells the Toast layer. A Todo or Pad deletion names its deleted subset; any later undoable action or undo ends the Toast of the one before. */
+export type HistoryChange = { kind: "deleted"; noun: "Todo" | "Pad"; names: string[] } | { kind: "moved" };
+
 type DeletionCall = { operation: string; state: "pending"; result: Promise<Deletion> } | { operation: string; state: "unknown" };
 
 const calls = new WeakMap<AppSeam, Map<string, DeletionCall>>();
@@ -119,6 +122,33 @@ const actionName = (action: Stacked | Redo) => {
   return copy.deleteAction(count, action.kind === "todos" ? copy.todo : copy.pad);
 };
 
+const unconfirmed = (now: Work) => {
+  if (now.kind !== "unconfirmed") return "";
+  const asked = now.asked;
+
+  switch (asked.kind) {
+    case "redo": return actionName(asked.action);
+    case "rail": return `${copy.remove} ${asked.name}`;
+    case "pads": return asked.pads.map(pad => pad.name).join(", ");
+    case "todos": return copy.deleting(asked.ids.map(id => `#${id}`).join(", "));
+    case "undo": return "";
+  }
+};
+
+/** U9657a: the history's listeners. */
+const createHistoryFeed = () => {
+  const listeners = new Set<(change: HistoryChange) => void>();
+
+  return {
+    announce: (change: HistoryChange) => { for (const listener of listeners) listener(change); },
+    watch: (listener: (change: HistoryChange) => void) => {
+      listeners.add(listener);
+
+      return () => { listeners.delete(listener); };
+    },
+  };
+};
+
 /** Project-owned receipts, never client snapshots. The current connection may change; the operation does not. */
 export function createTodoUndo() {
   const [history, setHistory] = createStore<{ stack: Stacked[] }>({ stack: [] });
@@ -128,6 +158,8 @@ export function createTodoUndo() {
 
   /** U5991a: the Rail's pending change of an undo or redo, bound by the Project's Rail state; a call lifts it once the Rail holds the Daemon's result. */
   let railPending: ((direction: "undo" | "redo") => (kept: boolean) => Promise<void>) | null = null;
+
+  const { announce, watch } = createHistoryFeed();
 
   const [redoes, setRedoes] = createSignal<Redo[]>([]);
   const [work, setWork] = createSignal<Work>(idle);
@@ -168,20 +200,7 @@ export function createTodoUndo() {
 
   const clearRedoes = (region: string) => setRedoes(all => all.map(action => ({ ...action, regions: action.regions.filter(owner => owner !== region) })).filter(action => action.regions.length > 0));
 
-  const unconfirmedName = () => {
-    const now = work();
-
-    if (now.kind !== "unconfirmed") return "";
-    const asked = now.asked;
-
-    switch (asked.kind) {
-      case "redo": return actionName(asked.action);
-      case "rail": return `${copy.remove} ${asked.name}`;
-      case "pads": return asked.pads.map(pad => pad.name).join(", ");
-      case "todos": return copy.deleting(asked.ids.map(id => `#${id}`).join(", "));
-      case "undo": return "";
-    }
-  };
+  const unconfirmedName = () => unconfirmed(work());
 
   /** U5170a: what blocks a delete, undo or redo, and what to do; set on the failure line so no gate returns silently. */
   const block = () => {
@@ -247,6 +266,7 @@ export function createTodoUndo() {
 
       if (!receipt.deletion.restored) {
         push({ id: crypto.randomUUID(), kind: "rail", receipt: receipt.deletion, name: asked.name, regions: [asked.region] });
+        announce({ kind: "moved" });
         clearRedoes(asked.region);
       }
 
@@ -265,7 +285,7 @@ export function createTodoUndo() {
   const removeRailSelection = serial(removeRailNow);
 
   /** The ids the Daemon deleted. */
-  const removeReceipt = async (ids: number[], region: string): Promise<number[]> => {
+  const removeReceipt = async (ids: number[], region: string, titles: Readonly<Record<number, string>>): Promise<number[]> => {
     const wanted: Asked = { kind: "todos", ids: [...ids], region };
 
     if (!forwarding || !mayStart(wanted)) {
@@ -287,6 +307,7 @@ export function createTodoUndo() {
 
       if (receipt.state === "deleted" && receipt.deleted.length) {
         push({ id: crypto.randomUUID(), kind: "todos", receipt, regions: [asked.region] });
+        announce({ kind: "deleted", noun: "Todo", names: receipt.deleted.map(id => titles[id] ?? "") });
         clearRedoes(asked.region);
       }
 
@@ -305,7 +326,7 @@ export function createTodoUndo() {
     } finally { setWork(after); }
   };
 
-  const remove = async (ids: number[], region = ""): Promise<boolean> => (await removeReceipt(ids, region)).length > 0;
+  const remove = async (ids: number[], region = "", titles: Readonly<Record<number, string>> = {}): Promise<boolean> => (await removeReceipt(ids, region, titles)).length > 0;
 
   const removePads = async (pads: readonly Pick<PadRow, "name" | "incarnation">[], region = "") => {
     const wanted: Asked = { kind: "pads", pads: pads.map(pad => ({ name: pad.name, incarnation: pad.incarnation, operation: crypto.randomUUID() })), region, receipts: [] };
@@ -355,6 +376,7 @@ export function createTodoUndo() {
 
       if (!unknown.length && receipts.length) {
         push({ id: crypto.randomUUID(), kind: "pads", receipts, regions: [asked.region] });
+        announce({ kind: "deleted", noun: "Pad", names: receipts.map(receipt => receipt.pad.name) });
         clearRedoes(asked.region);
       }
 
@@ -379,6 +401,7 @@ export function createTodoUndo() {
     const app = connection;
     setWork({ kind: "running", asked: wanted });
     setFailure(null);
+    announce({ kind: "moved" });
 
     try {
       if (operation.kind === "rail") {
@@ -469,6 +492,7 @@ export function createTodoUndo() {
     let after: Work = idle;
     setWork({ kind: "running", asked: wanted });
     setFailure(null);
+    announce({ kind: "moved" });
 
     try {
       if (action.kind === "todos") {
@@ -572,9 +596,10 @@ export function createTodoUndo() {
       forwarding ??= { ...app, rpc: (method, params) => connection!.rpc(method, params) };
     },
     remove, removePads, removeRailSelection,
+    watch,
     removeRail: (id: string, name: string, region = "") => removeRailSelection([id], name, region),
-    removeTodos: async (ids: readonly number[], region = "") => {
-      const deleted = await removeReceipt([...ids], region);
+    removeTodos: async (ids: readonly number[], region = "", titles: Readonly<Record<number, string>> = {}) => {
+      const deleted = await removeReceipt([...ids], region, titles);
 
       return ids.flatMap(id => deleted.includes(id) ? [] : [{ id, message: failure()?.message ?? copy.todoDeleteMissing }]);
     },

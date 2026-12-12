@@ -1,0 +1,40 @@
+import { onCleanup } from "solid-js";
+import type { createTodoUndo, HistoryChange } from "../state/undo";
+import { copy } from "./copy";
+import type { ToastQueue } from "./queue";
+import { UndoBody } from "./UndoBody";
+
+type Deleted = Extract<HistoryChange, { kind: "deleted" }>;
+
+/** U9657a: a set of one reads as its item. */
+const line = ({ noun, names: [only, ...rest] }: Deleted) => (only && !rest.length ? copy.deletedOne(only) : copy.deletedMany(rest.length + 1, `${noun}s`));
+
+/** U9657a, U9657b: a Project's deletion raises its one Undo Toast; any later undoable action or undo takes it down, so its Undo always names the deletion the history would undo. The returned call stops watching and takes the Toast down. */
+export const watchDeletions = (undo: Pick<ReturnType<typeof createTodoUndo>, "watch" | "undo">, queue: Pick<ToastQueue, "message" | "toast">, id: string): (() => void) => {
+  let close = () => {};
+
+  let count = 0;
+
+  const unwatch = undo.watch(change => {
+    close();
+    close = () => {};
+
+    if (change.kind === "deleted") {
+      const card = `${id}:${count += 1}`;
+      const text = line(change);
+      close = queue.message({ id: card, body: () => <UndoBody line={text} undo={() => void undo.undo()} close={() => queue.toast.dismiss(card)} />, closed: () => {}, started: true, timed: true });
+    }
+  });
+
+  return () => {
+    unwatch();
+    close();
+  };
+};
+
+/** U9657a: a Project's history, watched for as long as the owner lives. */
+export const deletionToasts = <T extends Parameters<typeof watchDeletions>[0]>(undo: T, queue: Parameters<typeof watchDeletions>[1], id: string): T => {
+  onCleanup(watchDeletions(undo, queue, id));
+
+  return undo;
+};

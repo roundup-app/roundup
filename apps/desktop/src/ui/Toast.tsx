@@ -7,7 +7,7 @@ import { requestFeedback } from "../feedbackRequest";
 import { copy } from "./copy";
 import "./Toast.css";
 
-type Card = { id: string; label?: string; name: JSX.Element; content: JSX.Element; glyph?: JSX.Element; duration?: number; /** Replaces the activation button, for a card nothing opens. */ body?: () => JSX.Element; /** Not counted against the limit. */ extra?: boolean; /** The card's data-type, for the CSS that keys on it. */ type?: "error" | undefined };
+type Card = { id: string; label?: string; name: JSX.Element; content: JSX.Element; glyph?: JSX.Element; duration?: number | undefined; /** Replaces the activation button, for a card nothing opens. */ body?: () => JSX.Element; /** Not counted against the limit. */ extra?: boolean; /** The card's data-type, for the CSS that keys on it. */ type?: "error" | undefined };
 
 type Meta = { glyph: Card["glyph"]; label: Card["label"]; body: Card["body"]; extra: Card["extra"]; duration: number; /** The card is on its way out; admission and activation no longer count it. */ closing: boolean; /** The queue took the card down itself and needs no word of it. */ silent: boolean };
 
@@ -88,7 +88,7 @@ export function ToastProvider(props: { toast: ReturnType<typeof createToast>; la
               <ToastTitle render={(attrs) => <span {...attrs} />}>{card.title}</ToastTitle>
             </span>{" "}
             <ToastDescription render={(attrs) => <span {...attrs} />}>{card.description}</ToastDescription>
-          </button>}>{(body) => <div class="app-toast-body">{body()()}</div>}</Show>
+          </button>}>{(body) => <div class="app-toast-body" data-timed={Number.isFinite(meta.duration) ? "" : undefined}>{body()()}</div>}</Show>
           {/* AF5: an error card with no body of its own offers Report…; a body draws its own failure line, which offers it. */}
           <Show when={card.type === "error" && !meta.body && meta.label}>{label => <button type="button" data-button="quiet" class="app-toast-report" data-report-failure onClick={() => requestFeedback({ kind: "error", text: label() })}>{copy.report}</button>}</Show>
           {/* U3790: the time left, draining while the card runs; it holds still with the timer. */}
