@@ -97,6 +97,7 @@ export const copy = {
   pickNoContent: (letter: string) => `Pick: option ${letter} has no content.`,
   pickNoKind: (letter: string) => `Pick: option ${letter} is no Mermaid, Excalidraw, table or code block.`,
   pickBlock: "Options",
+  notDrawn: (cause: string) => `Not drawn: ${cause}`,
   pickFill: (letter: string) => `picked ${letter}: `,
   toyBadLine: (line: string) => `Toy: "${line}" is no name: value line, or repeats a name.`,
   toyBadModel: (model: string) => `Toy: model "${model}" is not retry, limit or motion.`,

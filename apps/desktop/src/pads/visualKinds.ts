@@ -12,6 +12,7 @@ import { mountPick } from "./pickBlock";
 import { mountToy } from "./toyBlock";
 import type { AskFill, Controls, StatechartApi } from "./statechartBlock";
 import { mountStatechart } from "./statechartBlock";
+import { notDrawn, showUnreadable } from "./visualBlocks";
 import type { VisualKind, VisualMount } from "./visualBlocks";
 
 /** Where each renderer comes from. A renderer's module is requested when the first block of its kind mounts, never for a Pad without one. */
@@ -77,9 +78,14 @@ const lazy = <Api>(load: () => Promise<Api>, mount: (api: Api) => VisualMount): 
   let release: (() => void) | undefined;
   let live = true;
 
-  void load().then((api) => {
-    if (live) release = mount(api)(host, context);
-  });
+  // A renderer that fails to load or to draw shows the block's text and the failure, never an empty block.
+  void load()
+    .then((api) => {
+      if (live) release = mount(api)(host, context);
+    })
+    .catch((failure: Error) => {
+      if (live) release = showUnreadable(host, context.text, notDrawn(failure));
+    });
 
   return () => {
     live = false;
