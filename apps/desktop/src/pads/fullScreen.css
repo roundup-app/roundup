@@ -15,8 +15,14 @@
   min-height: 0;
 }
 
-.visual-full .statechart-chart {
+/* VF1: the drawn part of a visual takes the height the layer has left, whatever fixed height it has in the Pad. */
+.visual-full .visual-drawing-frame,
+.visual-full .statechart-chart,
+.visual-mermaid.is-full svg {
   flex: 1;
+  width: 100%;
+  max-width: none;
+  height: auto;
   min-height: 0;
 }
 
