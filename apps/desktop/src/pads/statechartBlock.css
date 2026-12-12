@@ -55,7 +55,7 @@
 .statechart-chart {
   position: relative;
   overflow: hidden;
-  border: var(--hairline-width) solid var(--gray-3);
+  border: var(--hairline-width) solid var(--hairline);
   border-radius: var(--radius-row);
   background: var(--gray-3);
 }
