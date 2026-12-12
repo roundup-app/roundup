@@ -64,11 +64,15 @@ export const ProjectMap = () => {
   const tiles = (each: Level) => layoutOf(each.items, size().width, size().height);
   const totals = createMemo(() => (level()?.items ?? []).reduce((sum, item) => ({ lines: sum.lines + item.lines, files: sum.files + item.files }), { lines: 0, files: 0 }));
 
+  let unfocused = false;
+
   const focusFirst = () => {
     const now = level();
     const layer = now ? layers.get(now) : undefined;
+    const first = layer?.querySelector<HTMLElement>(".map-tile");
 
-    layer?.querySelector<HTMLElement>(".map-tile")?.focus({ preventScroll: true });
+    unfocused = !first;
+    first?.focus({ preventScroll: true });
   };
 
   const measure = () => {
@@ -76,6 +80,11 @@ export const ProjectMap = () => {
     const inset = (side: "Left" | "Right" | "Bottom") => Number.parseFloat(style[`padding${side}`]) || 0;
 
     setSize({ width: stage.clientWidth - inset("Left") - inset("Right"), height: stage.clientHeight - inset("Bottom") });
+
+    if (unfocused) {
+      flush();
+      focusFirst();
+    }
   };
 
   const finish = () => {
@@ -204,12 +213,12 @@ export const ProjectMap = () => {
           const placed = createMemo(() => new Map(tiles(each).map(tile => [tile.item, tile])));
 
           return <div class="map-level" inert={each === leaving()} ref={element => { layers.set(each, element); onCleanup(() => layers.delete(each)); }}>
-            <For each={[...placed().values()]}>{at => <Tip kind="changing" text={`${at.item.label} · ${copy.lines(at.item.lines)}`}>{trigger =>
-              <button {...trigger()} type="button" class="map-tile" data-kind={at.item.kind}
-                style={{ left: `${at.x}px`, top: `${at.y}px`, width: `calc(${at.width}px - var(--space-1))`, height: `calc(${at.height}px - var(--space-1))` }}
-                onClick={event => { event.stopPropagation(); zoomIn(at, activationSource(event)); }}>
-                <span class="map-tile-head"><Icon name={at.item.kind === "file" ? "file" : "folder"} /><span class="map-tile-name">{at.item.label}</span></span>
-                <Show when={at.item.description !== null && at.height >= 100 && at.width >= 160}><span class="map-tile-description">{at.item.description}</span></Show>
+            <For each={[...placed().values()]} keyed={tile => tile.item.kind === "smaller" ? "smaller" : tile.item}>{at => <Tip kind="changing" text={`${at().item.label} · ${copy.lines(at().item.lines)}`}>{trigger =>
+              <button {...trigger()} type="button" class="map-tile" data-kind={at().item.kind}
+                style={{ left: `${at().x}px`, top: `${at().y}px`, width: `calc(${at().width}px - var(--space-1))`, height: `calc(${at().height}px - var(--space-1))` }}
+                onClick={event => { event.stopPropagation(); zoomIn(at(), activationSource(event)); }}>
+                <span class="map-tile-head"><Icon name={at().item.kind === "file" ? "file" : "folder"} /><span class="map-tile-name">{at().item.label}</span></span>
+                <Show when={at().item.description !== null && at().height >= 100 && at().width >= 160}><span class="map-tile-description">{at().item.description}</span></Show>
               </button>}</Tip>}</For>
           </div>;
         }}</For>
