@@ -17,6 +17,7 @@ mod cli;
 mod machine;
 mod mcp;
 mod seq;
+mod share_pipe;
 
 /// What comes before the command.
 #[derive(Default)]
@@ -58,6 +59,7 @@ async fn main() -> ExitCode {
         }
         ["ci", "setup", ref flags @ ..] => ci_setup::run(flags),
         ["relay"] => machine::relay().await,
+        ["share-pipe"] => share_pipe::run().await,
         ["ping"] => ping(&options).await,
         ["busy"] => busy(&options).await,
         ["signal", agent_id] if !agent_id.starts_with('-') => signal(agent_id),
