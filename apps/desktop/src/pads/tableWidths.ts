@@ -143,32 +143,30 @@ const before = (row: DocumentNode, column: number) => {
   return size;
 };
 
-/** The colgroup Crepe's table lacks, so the drag's own preview and the saved widths draw on the same columns. */
-const draw = (view: EditorView) => {
+/** The colgroup Crepe's table lacks, so the drag's own preview and the saved widths draw on the same columns; a table with no widths keeps it empty, so the preview never writes into the table body. */
+const draw = (view: EditorView, missingOnly = false) => {
   for (const { node, pos } of tables(view.state.doc)) {
     const block = view.nodeDOM(pos);
-    const table = block instanceof HTMLElement ? block.querySelector("table") : null;
+    const table = block instanceof HTMLElement ? block.querySelector("tbody[data-content-dom]")?.parentElement : null;
 
-    if (!table) continue;
+    if (!(table instanceof HTMLTableElement)) continue;
     const first = table.firstElementChild;
     let colgroup = first instanceof HTMLTableColElement && first.nodeName === "COLGROUP" ? first : null;
 
-    if (!columnWidths(node)) {
-      if (colgroup) {
-        colgroup.remove();
-        table.style.width = "";
-        table.style.minWidth = "";
-      }
-
-      continue;
-    }
+    if (missingOnly && colgroup) continue;
 
     if (!colgroup) {
       colgroup = document.createElement("colgroup");
       table.prepend(colgroup);
     }
 
-    updateColumnsOnResize(node, colgroup, table, minimum);
+    if (columnWidths(node)) {
+      updateColumnsOnResize(node, colgroup, table, minimum);
+    } else {
+      colgroup.replaceChildren();
+      table.style.width = "";
+      table.style.minWidth = "";
+    }
   }
 };
 
@@ -180,8 +178,15 @@ const columns = () => {
     view: (view) => {
       current = view;
       draw(view);
+      // The table block's Vue app replaces its `table` element after content changes, taking the colgroup with it.
+      const observer = new MutationObserver(() => draw(view, true));
 
-      return { update: (next, previous) => { if (next.state.doc !== previous.doc) draw(next); } };
+      observer.observe(view.dom, { childList: true, subtree: true });
+
+      return {
+        update: (next, previous) => { if (next.state.doc !== previous.doc) draw(next); },
+        destroy: () => observer.disconnect(),
+      };
     },
     appendTransaction: (transactions, _old, state) => {
       if (!transactions.some((transaction) => transaction.docChanged)) return null;
