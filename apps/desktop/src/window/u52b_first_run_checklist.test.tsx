@@ -13,6 +13,8 @@ afterEach(cleanup);
 
 const CLAUDE = { path: "/Users/saad.shahd/.local/bin/claude", version: "2.1.346" };
 
+const CORE_INSTALL = "curl -fsSL https://releases.herdr.dev/core/install.sh | sh";
+
 const CORE = { version: "0.1.23", ready: null };
 
 const mount = (setup: (app: FakeApp) => void = () => {}) => {
@@ -52,36 +54,36 @@ it("u52b_passing_rows_show_version_and_claude_path", async () => {
   const core = await row(sharedCopy.herdrCore);
   expect(core.dataset.state).toBe("pass");
   expect(core.textContent).toContain(CORE.version);
-  expect(within(await row(copy.ghName)).getByText(copy.ghSignedIn)).toBeTruthy();
+  within(await row(copy.ghName)).getByText("signed in");
 });
 
 it("u52b_a_failing_required_row_shows_its_fix_and_copy_writes_only_that_command", async () => {
   const app = mount(a => { a.claudeBinary = async () => null; a.updateFacts = { roundup: null, core: null }; });
   const claude = await row(sharedCopy.slashSource);
   expect(claude.dataset.state).toBe("fail");
-  expect(within(claude).getByText(copy.notFound)).toBeTruthy();
-  expect(within(claude).getByText(copy.claudeFix)).toBeTruthy();
+  within(claude).getByText("not found");
+  within(claude).getByText("Install Claude Code, then press Check again.");
   expect(within(claude).queryByRole("button")).toBeNull();
 
   const core = await row(sharedCopy.herdrCore);
-  expect(within(core).getByText(copy.coreInstallCommand)).toBeTruthy();
+  within(core).getByText(CORE_INSTALL);
   fireEvent.click(within(core).getByRole("button", { name: /Copy/ }));
-  await waitFor(() => expect(app.clipboardWrites).toEqual([copy.coreInstallCommand]));
+  await waitFor(() => expect(app.clipboardWrites).toEqual([CORE_INSTALL]));
 });
 
 it("u52b_a_failing_gh_shows_the_optional_row_and_gh_auth_login", async () => {
   const app = mount(a => { a.claudeBinary = async () => null; a.ghStatus = async () => ({ signedIn: false }); });
   const gh = await row(copy.ghName);
   expect(gh.dataset.state).toBe("optional");
-  expect(within(gh).getByText(copy.ghNotSignedIn)).toBeTruthy();
-  expect(within(gh).getByText(copy.ghNeeds)).toBeTruthy();
+  within(gh).getByText("not signed in (optional)");
+  within(gh).getByText("PR chips and the Door's GitHub tools need it.");
   fireEvent.click(within(gh).getByRole("button", { name: /Copy/ }));
   await waitFor(() => expect(app.clipboardWrites).toEqual(["gh auth login"]));
 });
 
 it("u52b_gh_that_is_not_installed_reads_the_same", async () => {
   mount(a => { a.claudeBinary = async () => null; a.ghStatus = async () => null; });
-  expect(within(await row(copy.ghName)).getByText(copy.ghNotSignedIn)).toBeTruthy();
+  within(await row(copy.ghName)).getByText("not signed in (optional)");
 });
 
 it("u52c_both_required_rows_passing_leave_only_the_claude_line", async () => {

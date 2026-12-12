@@ -7,7 +7,6 @@ import { CHORDS } from "../keys/chords";
 import { EmptyState } from "../ink/EmptyState";
 import type { App } from "../app/seam";
 import { copy } from "./copy";
-import { copy as sharedCopy } from "../sharedCopy";
 import { dismissable } from "../ink/recovery";
 import { createMessageToast } from "../ink/messageToast";
 import { BusyButton } from "../ui/BusyButton";
@@ -18,7 +17,7 @@ const Row = (props: { state: "pass" | "fail" | "optional"; mark: string; name: s
     <span class="first-run-row"><span>{props.mark}</span> <span>{props.name}</span> <span>{props.text}</span><Show when={props.detail}> <span>{props.detail}</span></Show></span>
     <Show when={props.fix}>{fix => <span class="first-run-fix">
       <Show when={fix().text}><span>{fix().text}</span></Show>
-      <Show when={fix().command}>{command => <><code>{command()}</code> <CopyButton app={props.app} text={command()} aria-label={`${sharedCopy.copy} ${command()}`} onFailure={error => props.onFailure(copy.copyFixFailed(plainFailure(error)))}>{sharedCopy.copy}</CopyButton></>}</Show>
+      <Show when={fix().command}>{command => <><code>{command()}</code> <CopyButton app={props.app} text={command()} aria-label={`${copy.copyFix} ${command()}`} onFailure={error => props.onFailure(copy.copyFixFailed(plainFailure(error)))}>{copy.copyFix}</CopyButton></>}</Show>
     </span>}</Show>
   </li>
 );
@@ -78,11 +77,11 @@ export const ChooseProject = (props: { app: App; failure: string | null; onOpen:
       <Show when={showChecklist() && checks()}>{now => <section aria-labelledby="first-run-welcome">
         <h2 id="first-run-welcome">{copy.welcome}</h2>
         <ul aria-label={copy.checksLabel} class="first-run-checks">
-          <Row state={now().claude ? "pass" : "fail"} mark={now().claude ? "✓" : "✕"} name={sharedCopy.slashSource} text={now().claude ? now().claude!.version : copy.notFound} detail={now().claude?.path} fix={now().claude ? undefined : { text: copy.claudeFix }} app={props.app} onFailure={setCopyFailure} />
-          <Row state={now().core ? "pass" : "fail"} mark={now().core ? "✓" : "✕"} name={sharedCopy.herdrCore} text={now().core ?? copy.notFound} fix={now().core ? undefined : { command: copy.coreInstallCommand }} app={props.app} onFailure={setCopyFailure} />
+          <Row state={now().claude ? "pass" : "fail"} mark={now().claude ? "✓" : "✕"} name={copy.claudeName} text={now().claude ? now().claude!.version : copy.notFound} detail={now().claude?.path} fix={now().claude ? undefined : { text: copy.claudeFix }} app={props.app} onFailure={setCopyFailure} />
+          <Row state={now().core ? "pass" : "fail"} mark={now().core ? "✓" : "✕"} name={copy.coreName} text={now().core ?? copy.notFound} fix={now().core ? undefined : { command: copy.coreInstallCommand }} app={props.app} onFailure={setCopyFailure} />
           <Row state={now().gh ? "pass" : "optional"} mark={now().gh ? "✓" : "○"} name={copy.ghName} text={now().gh ? copy.ghSignedIn : copy.ghNotSignedIn} fix={now().gh ? undefined : { text: copy.ghNeeds, command: copy.ghAuthCommand }} app={props.app} onFailure={setCopyFailure} />
         </ul>
-        <BusyButton kind="quiet" busyLabel={sharedCopy.checking} busy={running()} onClick={() => check()}>{copy.checkAgain}</BusyButton>
+        <BusyButton kind="quiet" busyLabel={copy.checking} busy={running()} onClick={() => check()}>{copy.checkAgain}</BusyButton>
       </section>}</Show>
       <Show when={!props.failure}><EmptyState art="strolling" {...{ title: copy.openAFolderToStart }} actions={[{ label: copy.chooseFolder, chord: CHORDS["project.choose-folder"], run: props.onChoose }]} /></Show>
       <Show when={props.failure}><button data-button="primary" type="button" onClick={() => props.onChoose()}>{copy.chooseFolder}</button></Show>

@@ -32,6 +32,12 @@
   justify-self: center;
 }
 
+.choose-project h2 {
+  margin: 0;
+  font-size: var(--text-lead);
+  font-weight: 600;
+}
+
 .choose-project .first-run-row {
   display: flex;
   gap: var(--space-2);
