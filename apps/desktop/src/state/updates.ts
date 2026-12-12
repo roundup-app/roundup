@@ -1,5 +1,6 @@
-import { createContext, createSignal, onCleanup, untrack, useContext } from "solid-js";
+import { createContext, createEffect, createSignal, onCleanup, untrack, useContext } from "solid-js";
 import type { Accessor } from "solid-js";
+import { appSettings } from "../settings/preferences";
 import type { App, AppSettingsPage, UpdateFacts, UpdateProgress } from "../app/seam";
 
 /** U7208: the two programs an update row names. */
@@ -29,6 +30,8 @@ export type Updates = {
   dismissCheck(): void;
   /** Reads both feeds now; the facts arrive as `updates-changed`. A second call while one runs does nothing. */
   check(): Promise<void>;
+  /** U7208h: whether `Look for updates` is On. */
+  looking: Accessor<boolean>;
   /** U7208e: asks Settings to show its Updates page. */
   show(): void;
   /** What shows the page: Settings listens, and is told which page. */
@@ -36,7 +39,7 @@ export type Updates = {
 };
 
 /** U7208d: the facts the App holds, at launch and after each hourly look. */
-export const createUpdates = (app: App): Updates => {
+export const createUpdates = (app: App, looking: Accessor<boolean> = () => appSettings().lookForUpdates): Updates => {
   const [facts, setFacts] = createSignal<UpdateFacts | null>(null);
   const [progress, setProgress] = createSignal<UpdateProgress | null>(null);
   const [running, setRunning] = createSignal<ReadonlySet<Program>>(new Set());
@@ -56,6 +59,9 @@ export const createUpdates = (app: App): Updates => {
     onCleanup(app.onUpdatesChanged(next => { heard = true; setFacts(next); }));
     void app.updates().then(next => { if (!heard) setFacts(next); });
   });
+
+  // U7208h: the App hears the saved value at start and each change.
+  createEffect(looking, (on) => { void app.lookForUpdates(on); });
 
   const shows = new Set<(page: ShownPage) => void>();
 
@@ -87,6 +93,7 @@ export const createUpdates = (app: App): Updates => {
         setChecking(false);
       }
     },
+    looking,
     show: () => shows.forEach((listener) => listener("updates")),
     onShow: (listener) => {
       shows.add(listener);
@@ -117,7 +124,7 @@ export const createUpdates = (app: App): Updates => {
 };
 
 /** What Settings shows when nothing provides the facts: no rows. */
-const unknown: Updates = { facts: () => null, progress: () => null, running: () => false, failure: () => null, dismiss: () => {}, checking: () => false, checkFailed: () => false, dismissCheck: () => {}, check: async () => {}, update: async () => {}, show: () => {}, onShow: () => () => {} };
+const unknown: Updates = { facts: () => null, progress: () => null, running: () => false, failure: () => null, dismiss: () => {}, checking: () => false, checkFailed: () => false, looking: () => true, dismissCheck: () => {}, check: async () => {}, update: async () => {}, show: () => {}, onShow: () => () => {} };
 
 const UpdatesContext = createContext<Updates>(unknown);
 

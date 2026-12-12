@@ -318,6 +318,7 @@ export const AppSettings = (props: { app: App; project: () => string | null; con
     fontSize: fontSizeControl,
     lineHeight: lineHeightControl,
     letterSpacing: letterSpacingControl,
+    lookForUpdates: () => <Switch description={updates.looking() ? copy.lookForUpdatesHint : copy.updatesOff} checked={updates.looking()} onCheckedChange={lookForUpdates => save({ lookForUpdates })}>{copy.lookForUpdates}</Switch>,
     updateRoundup: () => <UpdateRow program="roundup" updates={updates} />,
     updateCore: () => <UpdateRow program="core" updates={updates} />,
     focusMarkers: () => (
@@ -414,10 +415,10 @@ export const AppSettings = (props: { app: App; project: () => string | null; con
       <Tabs.Content value="Machines"><SettingsGroup hideHeading name={copy.settingsMachines}><MachinesSettings app={props.app} project={props.project} /></SettingsGroup></Tabs.Content><Tabs.Content value="Phone"><SettingsGroup hideHeading name={copy.settingsPhone}><PhoneSettings app={props.app} project={props.project} connectionOf={props.connectionOf} /></SettingsGroup></Tabs.Content>
       <Tabs.Content value="Pads"><SettingsGroup name={copy.settingsPads}>{controls.padWidth()}</SettingsGroup></Tabs.Content><ExtensionContents entries={extensions()} connection={viewedConnection()} />
       <Tabs.Content value="Updates"><SettingsGroup name={copy.settingsUpdates} action={<BusyButton kind="icon" aria-label={copy.checkForUpdates} busyLabel={copy.checkingForUpdates} busy={updates.checking()} onClick={() => updates.check()}><Icon name="rotate-cw" /></BusyButton>}>
+        <Show when={updates.facts()}>{controls.lookForUpdates()}</Show>
         <Show when={updates.facts()?.roundup}>{controls.updateRoundup()}</Show>
         <Show when={updates.facts()}>{controls.updateCore()}</Show>
       </SettingsGroup>
-        <Show when={updates.facts()?.roundup}><p class="settings-hint settings-footnote">{copy.updatesFootnote}</p></Show>
       </Tabs.Content>
       <Tabs.Content value="Alerts"><SettingsGroup name={copy.settingsAlerts}>
         <AlertSettings save={save} /><ResetWarnings onFailure={setFailure} />
