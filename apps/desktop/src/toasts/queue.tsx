@@ -1,7 +1,7 @@
 import { MessageBody, type Candidate } from "../ink/messageToast";
 import type { ActivationSource } from "../keys/registry";
 import { createEventListener } from "@solid-primitives/event-listener";
-import { createMemo, createSignal, getOwner, runWithOwner, type Accessor } from "solid-js";
+import { createMemo, createSignal, getOwner, onCleanup, runWithOwner, type Accessor } from "solid-js";
 import type { MessageCard } from "../ink/messageToast";
 import type { Kind } from "@contracts/Kind";
 import { copy } from "./copy";
@@ -13,6 +13,12 @@ import type { Chime } from "./chime";
 const MOST_SHOWN = 3;
 
 const CHIME_GAP_MS = 1000;
+
+/** U9681a: how often queued Toasts look again at whether the user is still busy; no timer runs with none queued. */
+const BUSY_POLL_MS = 250;
+
+/** U9681a: `needs-you` first, then `error`, then a changed Todo. */
+const importance = (candidate: Candidate): number => (candidate.kind === "needs-you" ? 0 : candidate.kind === "error" ? 1 : 2);
 
 /** P3557c: a failure about an item has no time; it leaves when the item is deleted or saved, or the user closes it. */
 const NO_TIME = Number.POSITIVE_INFINITY;
@@ -54,7 +60,7 @@ export type ToastQueue = {
 
 
 /** U410 to U414. Event policy lives here: queued Toasts while away, coalescing by Agent, the summary card and the one-per-second sound. Lifetimes belong to the shared Toast; with nothing pushed, nothing runs. */
-export const createToastQueue = (inFront: () => boolean, chime: Chime, now: () => number = Date.now): ToastQueue => {
+export const createToastQueue = (inFront: () => boolean, chime: Chime, now: () => number = Date.now, busy: () => boolean = () => false): ToastQueue => {
   // `sync` plans from the list straight after a change, before a signal would commit it, so the list lives here and the signal only publishes it.
   let list: readonly Entry[] = [];
   const [published, publish] = createSignal(list);
@@ -70,6 +76,9 @@ export const createToastQueue = (inFront: () => boolean, chime: Chime, now: () =
   const failures = new Map<string, { item: string; message: string }>();
   const messages = new Map<string, () => void>();
   const kept = new Map<string, Candidate>();
+  // U9681a: Toasts queued while the user is busy in the centre, with the order they came in.
+  const queued = new Map<string, { candidate: Candidate; at: number }>();
+  let poll: ReturnType<typeof setTimeout> | undefined;
   // Entries whose card is closing stay findable until the next push, for the activation that closed them.
   const known = new Map<string, Entry>();
   const displayed = new Set<string>();
@@ -102,6 +111,7 @@ export const createToastQueue = (inFront: () => boolean, chime: Chime, now: () =
       else change((all) => all.filter((entry) => entry.id !== id));
 
       sync();
+      release();
     },
     onActivate: (id, source) => {
       if (id === MORE || failures.has(id)) return;
@@ -167,6 +177,35 @@ export const createToastQueue = (inFront: () => boolean, chime: Chime, now: () =
     }
   }
 
+  /** U9681a/b: shows queued Toasts one at a time: one card while busy, up to the limit after, most important first and the oldest among equals. A gone target shows nothing (U6249c). */
+  function release() {
+    clearTimeout(poll);
+    poll = undefined;
+
+    for (const [key, { candidate }] of queued) if (candidate.gone?.()) queued.delete(key);
+
+    const room = () => (busy() ? (list.length === 0 && failures.size === 0 ? 1 : 0) : MOST_SHOWN - list.length);
+
+    while (room() > 0) {
+      const [first] = [...queued].sort(([, a], [, b]) => importance(a.candidate) - importance(b.candidate) || a.at - b.at);
+
+      if (!first) break;
+
+      queued.delete(first[0]);
+      show(first[1].candidate);
+    }
+
+    if (queued.size > 0 && busy()) poll = setTimeout(release, BUSY_POLL_MS);
+  }
+
+  onCleanup(() => clearTimeout(poll));
+
+  const hold = (candidate: Candidate) => {
+    next += 1;
+    queued.set(candidate.key, { candidate, at: next });
+    release();
+  };
+
   const show = (candidate: Candidate) => {
     const old = list.find((entry) => entry.key === candidate.key);
 
@@ -191,7 +230,13 @@ export const createToastQueue = (inFront: () => boolean, chime: Chime, now: () =
     const waiting = [...kept.values()];
 
     kept.clear();
-    waiting.forEach(show);
+    waiting.forEach(admit);
+  };
+
+  /** U9681a: while the user is busy a Toast waits in `queued`; otherwise it shows. */
+  const admit = (candidate: Candidate) => {
+    if (busy()) hold(candidate);
+    else show(candidate);
   };
 
   createEventListener(window, () => listening() ? "focus" : [], comeBack);
@@ -213,6 +258,7 @@ export const createToastQueue = (inFront: () => boolean, chime: Chime, now: () =
     settle,
     suppress: (key) => {
       kept.delete(key);
+      queued.delete(key);
       const removed = list.filter(entry => entry.key === key);
 
       for (const entry of removed) {
@@ -243,13 +289,13 @@ export const createToastQueue = (inFront: () => boolean, chime: Chime, now: () =
       if (inFront()) {
         if (candidate.selected) return;
 
-        show(candidate);
+        admit(candidate);
       } else {
         kept.set(candidate.key, candidate);
         setListening(true);
       }
 
-      if (!candidate.silent) sound();
+      if (!candidate.silent && !busy()) sound();
     },
   };
 };
