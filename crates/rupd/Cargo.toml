@@ -55,6 +55,7 @@ http-body-util = "0.1"
 bytes = "1"
 file-rotate = { version = "0.9", default-features = false }
 ring = { version = "0.17", default-features = false }
+bip39 = { version = "2", default-features = false, features = ["std"] }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 libproc = "0.15"
