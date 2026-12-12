@@ -141,6 +141,8 @@ Acceptance for #6372, from the owner, 2026-11-06: "we should let the user choose
 
 Observer: on the owner's Mac with Zed chosen, a click on a source file path in a Terminal and on a changed file each open Zed at that file and line, and Xcode stays closed.
 
+**U6372f `Links header` is an on/off switch under `Code editor`.** Owner, 2026-12-12, [#9660](https://github.com/saadshahd/roundup/issues/9660). Given App Settings, then the **Editor** group holds, under `Code editor`, a switch row labelled `Links header` with the hint `Show each Agent's links above its Terminal.`, On on a fresh App. The choice saves as U3806 and U6276a say, reaches every open Project tab at once and LH29 and LH30 read it. The row is the settings' existing switch row, no new control. Test: `u6372f_links_header_defaults_on_and_the_choice_rides_every_open_tab` in `apps/desktop/src/settings/` (On on a fresh App, Off survives a reload and reaches the header's gate and the Daemon's preference).
+
 ## OpenCode Engine surfaces
 
 Module: `crates/desktop/src/facts.rs`, `apps/desktop/src/` (`app/`, `rail/`, `settings/`). Work order: [#8485](https://github.com/saadshahd/roundup/issues/8485). PR #8456 merged the engine-scoped seam (`models.list` returns one `EngineOffer` per Engine; `withAppSettings` injects the saved Engine choice into `agent.spawn`, `rail.startDoor` and `agent.restartMode`); these three surfaces ride it.
