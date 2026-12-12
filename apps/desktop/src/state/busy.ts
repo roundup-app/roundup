@@ -11,6 +11,7 @@ const inCentre = (element: Element | null): boolean => element?.closest(CENTRE) 
 /** U9681a: whether the user is busy in the centre: the caret is in a text editor there, or a key, scroll or wheel reached it within `BUSY_MS`. Input costs one timestamp write; nothing runs while idle. */
 export const createBusy = (now: () => number = Date.now): (() => boolean) => {
   let last = Number.NEGATIVE_INFINITY;
+
   const stamp = (event: Event) => {
     if (event.target instanceof Element && inCentre(event.target)) last = now();
   };

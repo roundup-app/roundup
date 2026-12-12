@@ -173,7 +173,6 @@ describe("u9681b when the user is no longer busy", () => {
     expect(toasts()).toHaveLength(3);
     expect(seen.has("And 1 more")).toBe(false);
     await vi.advanceTimersByTimeAsync(5000);
-
     await settle();
 
     for (const name of names(toasts())) seen.add(name);
