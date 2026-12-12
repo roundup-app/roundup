@@ -10,6 +10,8 @@ import type { MermaidApi } from "./mermaidBlock";
 import { bundledRenderers, useRenderers } from "./visualKinds";
 import { readPick } from "./pickBlock";
 import { AskBar } from "../ask/AskBar";
+import type { RailNode } from "@contracts/agent/RailNode";
+import { agent, workstream } from "../testing/nodes";
 
 Range.prototype.getClientRects ??= () => document.body.getClientRects();
 
@@ -43,8 +45,8 @@ const block = (agent: string | null, ...options: string[]) => `\`\`\`\`\`pick\n$
 
 const three = (agent: string | null = "docs") => block(agent, option("Flow", flow), option("Grid", table), option("Plain", code));
 
-const mountPad = async (source: string) => {
-  const mounted = await mountAskBar();
+const mountPad = async (source: string, tree?: RailNode[]) => {
+  const mounted = await mountAskBar([], null, tree);
   const writes = { change: 0, text: 0 };
   let editor: PadEditorHandle | undefined;
 
@@ -284,4 +286,76 @@ it("pk6_a_resting_pick_block_starts_no_timer", async () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+const drawing = (elements: number) => {
+  const items = Array.from({ length: elements }, (_, at) => ({ type: "rectangle", id: `e${at}`, x: at, y: 0, width: 10, height: 10, label: { text: "x".repeat(300) } }));
+
+  return `\`\`\`\`excalidraw\n${JSON.stringify({ type: "excalidraw", version: 2, elements: items })}\n\`\`\`\``;
+};
+
+const fakeCanvas = () => {
+  const seen: string[] = [];
+
+  useRenderers({
+    ...bundledRenderers,
+    canvas: async () => ({ Excalidraw: () => null, convertToExcalidrawElements: () => [], restoreElements: (elements) => {
+      seen.push("restored");
+
+      return elements;
+    }, fromMermaid: async () => [], exportToSvg: async () => "<svg><text>drawn</text></svg>" }),
+  });
+
+  return seen;
+};
+
+it("pk8_two_drawing_options_draw_select_and_pick_whatever_their_size", async () => {
+  fakeCanvas();
+  const big = drawing(65);
+
+  expect(big.length).toBeGreaterThan(22_000);
+  await mountPad(block("Sketching Skill For Structure", option("With the move", big), option("Without the move", drawing(1))));
+  expect(options().map((node) => node.textContent)).toEqual([expect.stringContaining("With the move"), expect.stringContaining("Without the move")]);
+  fireEvent.click(at(0));
+  fireEvent.click(at(0));
+  await waitFor(() => expect(input()?.value).toBe("picked A: "));
+});
+
+it("pk8_a_pad_of_twelve_drawing_picks_draws_each_one", async () => {
+  fakeCanvas();
+  await mountPad(Array.from({ length: 12 }, () => block("docs", option("A1", drawing(3)), option("B1", drawing(5)))).join("\n"));
+  await waitFor(() => expect(document.querySelectorAll(".visual-pick")).toHaveLength(12));
+  expect(options()).toHaveLength(24);
+});
+
+const nested = [
+  { ...workstream("root", { name: "Lead" }) },
+  { ...agent("sk", "working", "busy", { parent: "root", name: "Sketching Skill For Structure" }) },
+];
+
+it("pk9_a_nested_door_is_named_by_its_rail_name", async () => {
+  await mountPad(block("Sketching Skill For Structure", option("A1", code), option("B1", code)), nested);
+  fireEvent.click(at(0));
+  fireEvent.click(at(0));
+  await waitFor(() => expect(input()?.value).toBe("@Sketching Skill For Structure picked A: "));
+});
+
+it("pk9_the_name_ignores_case_and_surrounding_spaces", async () => {
+  await mountPad(block("  sketching skill for structure ", option("A1", code), option("B1", code)), nested);
+  fireEvent.click(at(1));
+  fireEvent.click(at(1));
+  await waitFor(() => expect(input()?.value).toBe("@Sketching Skill For Structure picked B: "));
+});
+
+it("pk9_an_unknown_or_ambiguous_name_still_opens_the_bar_with_the_letter_alone", async () => {
+  await mountPad(block("nobody", option("A1", code), option("B1", code)), nested);
+  fireEvent.click(at(0));
+  fireEvent.click(at(0));
+  await waitFor(() => expect(input()?.value).toBe("picked A: "));
+  expect(document.activeElement).toBe(input());
+  cleanup();
+  await mountPad(block("twin", option("A1", code), option("B1", code)), [workstream("t1", { name: "twin" }), agent("t2", "working", "busy", { parent: "t1", name: "Twin" })]);
+  fireEvent.click(at(0));
+  fireEvent.click(at(0));
+  await waitFor(() => expect(input()?.value).toBe("picked A: "));
 });
