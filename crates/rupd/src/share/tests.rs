@@ -2,9 +2,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use contracts::share::{KnockState, ProveParams};
-use ssh_key::private::Ed25519Keypair;
-use ssh_key::{HashAlg, LineEnding, PrivateKey};
 
+use super::sshsig::{self, Ed25519Key};
 use super::*;
 
 const OWNER: &str = "nodekey:owner";
@@ -19,12 +18,19 @@ impl GithubKeys for Listed {
     }
 }
 
-fn key(seed: u8) -> PrivateKey {
-    PrivateKey::from(Ed25519Keypair::from_seed(&[seed; 32]))
+struct Signer {
+    seed: [u8; 32],
+    public: Ed25519Key,
 }
 
-fn listing(key: &PrivateKey) -> Vec<String> {
-    vec![key.public_key().to_openssh().unwrap_or_default()]
+fn key(seed: u8) -> Signer {
+    let seed = [seed; 32];
+    let (public, _) = sshsig::sign(&seed, NAMESPACE, b"");
+    Signer { seed, public }
+}
+
+fn listing(key: &Signer) -> Vec<String> {
+    vec![key.public.to_openssh()]
 }
 
 fn share(github: Result<Vec<String>, String>) -> (Share, Arc<AtomicI64>) {
@@ -48,19 +54,11 @@ fn link_id(share: &Share) -> String {
         .to_owned()
 }
 
-fn sign(key: &PrivateKey, message: &[u8]) -> String {
-    key.sign(NAMESPACE, HashAlg::Sha512, message)
-        .and_then(|sig| sig.to_pem(LineEnding::LF))
-        .unwrap_or_default()
+fn sign(key: &Signer, message: &[u8]) -> String {
+    sshsig::sign(&key.seed, NAMESPACE, message).1
 }
 
-fn prove_with(
-    share: &Share,
-    signer: &PrivateKey,
-    knock: &str,
-    link: &str,
-    nonce: &str,
-) -> ProveParams {
+fn prove_with(share: &Share, signer: &Signer, knock: &str, link: &str, nonce: &str) -> ProveParams {
     let message = share.signed_message(WS, link, GUEST, "alex", nonce);
     ProveParams {
         knock: knock.into(),
@@ -142,7 +140,7 @@ fn sh6_an_unlisted_key_is_refused() {
     let err = share
         .prove(GUEST, &prove_with(&share, &alex, &knock, &link, &nonce))
         .unwrap_err();
-    let fingerprint = alex.public_key().fingerprint(HashAlg::Sha256).to_string();
+    let fingerprint = alex.public.fingerprint();
     assert_eq!(
         err,
         ShareError::KeyNotListed {

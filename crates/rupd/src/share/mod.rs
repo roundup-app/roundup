@@ -5,13 +5,14 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use self::sshsig::{Ed25519Key, Sshsig};
 use contracts::share::{Knock, KnockChallenge, KnockState, ProveParams, ShareLink};
 use parking_lot::Mutex;
-use ssh_key::{HashAlg, PublicKey, SshSig};
 
 use crate::Conn;
 use crate::route::{policy::Gate, require_attested};
 
+pub mod sshsig;
 pub mod words;
 
 #[cfg(test)]
@@ -286,21 +287,21 @@ impl Share {
                 &login,
                 &pending.nonce,
             );
-            let sig = SshSig::from_pem(&params.signature).map_err(|_| ShareError::BadSignature)?;
-            let key = PublicKey::from(sig.public_key().clone());
-            key.verify(NAMESPACE, &message, &sig)
-                .map_err(|_| ShareError::BadSignature)?;
-            (message, key)
+            let sig = Sshsig::from_pem(&params.signature).ok_or(ShareError::BadSignature)?;
+            if !sig.verify(NAMESPACE, &message) {
+                return Err(ShareError::BadSignature);
+            }
+            (message, sig.key)
         };
-        let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
+        let fingerprint = key.fingerprint();
         let listed = self
             .github
             .keys(&login)
             .map_err(ShareError::GithubUnreachable)?;
         let is_listed = listed
             .iter()
-            .filter_map(|line| PublicKey::from_openssh(line).ok())
-            .any(|k| k.key_data() == key.key_data());
+            .filter_map(|line| Ed25519Key::from_openssh(line))
+            .any(|k| k == key);
         if !is_listed {
             return Err(ShareError::KeyNotListed {
                 login,
