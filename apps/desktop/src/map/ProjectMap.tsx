@@ -13,7 +13,6 @@ import { easingOutCurve } from "../ui/reorderMotion";
 import { copy } from "./copy";
 import { type Item, itemsOf, kindsOf, layoutOf, type Metric, type Tile, treeOf } from "./tree";
 import { fadeHandles, type Handle, type Rect, resizeLevel, type Size, zoomHandles } from "./motion";
-import "./styles.css";
 
 /** One level in view: the crumb it carries, the items it holds before they are sized, and where its tile lay in the level above. */
 type Level = { label: string; source: Item[]; from: Rect | null };

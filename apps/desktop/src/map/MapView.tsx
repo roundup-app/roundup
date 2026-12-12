@@ -3,6 +3,7 @@ import { lazyOnIdle } from "../app/idleChunks";
 import { CHORDS } from "../keys/chords";
 import { modalOpen, registerKeys } from "../keys/registry";
 import { useConnectedProject } from "../state/connectedProject";
+import "./styles.css";
 
 const ProjectMap = lazyOnIdle("map.project", () => import("./ProjectMap").then(module => module.ProjectMap));
 
