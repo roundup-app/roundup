@@ -143,30 +143,40 @@ const before = (row: DocumentNode, column: number) => {
   return size;
 };
 
+/** The `table` element whose body holds the rows of the table at `pos`; Crepe's block also holds a hidden `.drag-preview` table. */
+const tableElement = (view: EditorView, pos: number) => {
+  const block = view.nodeDOM(pos);
+  const table = block instanceof HTMLElement ? block.querySelector("tbody[data-content-dom]")?.parentElement : null;
+
+  return table instanceof HTMLTableElement ? table : null;
+};
+
+const colgroupOf = (table: HTMLTableElement) => {
+  const first = table.firstElementChild;
+
+  return first instanceof HTMLTableColElement && first.nodeName === "COLGROUP" ? first : null;
+};
+
 /** The colgroup Crepe's table lacks, so the drag's own preview and the saved widths draw on the same columns; a table with no widths keeps it empty, so the preview never writes into the table body. */
+const paint = (node: DocumentNode, table: HTMLTableElement) => {
+  const colgroup = colgroupOf(table) ?? table.insertBefore(document.createElement("colgroup"), table.firstChild);
+
+  if (columnWidths(node)) {
+    updateColumnsOnResize(node, colgroup, table, minimum);
+
+    return;
+  }
+
+  colgroup.replaceChildren();
+  table.style.width = "";
+  table.style.minWidth = "";
+};
+
 const draw = (view: EditorView, missingOnly = false) => {
   for (const { node, pos } of tables(view.state.doc)) {
-    const block = view.nodeDOM(pos);
-    const table = block instanceof HTMLElement ? block.querySelector("tbody[data-content-dom]")?.parentElement : null;
+    const table = tableElement(view, pos);
 
-    if (!(table instanceof HTMLTableElement)) continue;
-    const first = table.firstElementChild;
-    let colgroup = first instanceof HTMLTableColElement && first.nodeName === "COLGROUP" ? first : null;
-
-    if (missingOnly && colgroup) continue;
-
-    if (!colgroup) {
-      colgroup = document.createElement("colgroup");
-      table.prepend(colgroup);
-    }
-
-    if (columnWidths(node)) {
-      updateColumnsOnResize(node, colgroup, table, minimum);
-    } else {
-      colgroup.replaceChildren();
-      table.style.width = "";
-      table.style.minWidth = "";
-    }
+    if (table && !(missingOnly && colgroupOf(table))) paint(node, table);
   }
 };
 
@@ -220,10 +230,15 @@ const columns = () => {
   });
 };
 
+const resizing = $prose(() => columnResizing({ cellMinWidth: minimum, defaultCellMinWidth: minimum, View: null }));
+
+const columnsPlugin = $prose(columns);
+
 /** P9640a: Crepe's table view has no colgroup, so the library's drag preview would write its columns into the table body; this swaps in the same `columnResizing` with a readable minimum and gives the table the colgroup first. */
 export const tableWidths = (crepe: CrepeBuilder): CrepeBuilder => {
   for (const plugin of [columnResizingPlugin, tableCellSchema, tableHeaderSchema]) void crepe.editor.remove(plugin);
-  crepe.editor.use(widthCell).use(widthHeader).use(tableWidthsRemark).use($prose(() => columnResizing({ cellMinWidth: minimum, defaultCellMinWidth: minimum, View: null }))).use($prose(columns));
+  // One instance each: an editor mounted twice (U6249d) must not add a second keyed `columnResizing`.
+  crepe.editor.use(widthCell).use(widthHeader).use(tableWidthsRemark).use(resizing).use(columnsPlugin);
 
   return crepe;
 };

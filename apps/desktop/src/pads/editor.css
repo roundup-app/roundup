@@ -405,6 +405,20 @@
   color: var(--text);
 }
 
+/* P9640a: a table with column widths lays its columns out at them, so a drag
+   moves the edge in place, and the wrapper scrolls a table wider than the Pad.
+   Unlayered to win over `.reading table`, a block that shrinks its columns to fit. */
+.milkdown .table-wrapper:has(col) {
+  overflow-x: auto;
+  overscroll-behavior: contain;
+}
+.milkdown table:has(col) {
+  display: table;
+  table-layout: fixed;
+  max-width: none;
+  margin-block: 0;
+}
+
 /* A scroll container clips Crepe's inline heading menu; opening it releases
    overflow so the existing library options remain reachable. */
 .milkdown .top-bar-inner:has(.top-bar-heading-dropdown) {

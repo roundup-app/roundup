@@ -62,7 +62,8 @@ const widthsOf = (view: EditorView) => {
   return widths;
 };
 
-const drag = (view: EditorView, column: number, width: number) => {
+/** Sets one column's width in the document, as a finished drag does; the drag itself is P9640a's browser test. */
+const setColumnWidth = (view: EditorView, column: number, width: number) => {
   const tr = view.state.tr;
   view.state.doc.descendants((node, pos) => {
     if (node.type.name === "table") {
@@ -105,8 +106,8 @@ it("p9640d_untouched_table_keeps_its_bytes", async () => {
 
 it("p9640b_resize_rewrites_only_the_delimiter_row", async () => {
   const { view, handle } = await open(around(plain));
-  drag(view, 0, 300);
-  drag(view, 1, 100);
+  setColumnWidth(view, 0, 300);
+  setColumnWidth(view, 1, 100);
   const widths = widthsOf(view);
   expect(widths.every((width) => width && width >= 72)).toBe(true);
   const text = handle.getText() ?? "";
