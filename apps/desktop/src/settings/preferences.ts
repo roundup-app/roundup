@@ -54,6 +54,8 @@ const schema = storageSchema("roundup:app-settings", v.object({
   interfaceScale: v.fallback(v.picklist(["small", "default", "large"]), "default"),
   padWidth: v.fallback(v.picklist(["narrow", "wide", "full"]), "wide"),
   focusMarkers: v.fallback(v.boolean(), false),
+  // U7208h: whether the App looks for roundup and herdr-core versions by itself.
+  lookForUpdates: v.fallback(v.boolean(), true),
   // U6372a: the bundle id of the code editor; "" is Automatic.
   codeEditor: v.fallback(v.string(), ""),
   quickAdd: v.fallback(v.pipe(v.string(), v.regex(/^(?=.*(?:meta|ctrl)\+)(?:ctrl\+)?(?:alt\+)?(?:meta\+)?(?:shift\+)?[A-Za-z][A-Za-z0-9]*$/)), "alt+meta+KeyT"),
