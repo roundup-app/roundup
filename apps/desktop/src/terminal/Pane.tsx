@@ -2,7 +2,7 @@ import type { RailNode } from "@contracts/agent/RailNode";
 import { viewOpening } from "../state/viewHold";
 import { provideFocusTarget } from "../keys/focus";
 import { ChangesView } from "../changes/ChangesView";
-import { ProjectMap } from "../map/ProjectMap";
+import { MapView } from "../map/ProjectMap";
 import { siblingsOf } from "../state/railTopology";
 import { isProvisional } from "../state/rail";
 import { EmptyState } from "../ink/EmptyState";
@@ -108,11 +108,6 @@ export const Pane = (props: { notice?: string | null; retryNotice?: (() => void)
   onSettled(() => { props.screensRef?.(screens); });
 
   const selected = createMemo(() => rail.nodes.find((node) => node.id === rail.selected()) ?? null);
-
-  registerKeys({ kind: "app" }, [{
-    action: CHORDS["map.open"],
-    capture: () => ({ available: () => connected.daemonExit() === null && !modalOpen(), invoke: () => { rail.select(null); connected.showView("map", "key"); } }),
-  }]);
 
   /** Why the selected Workstream's Door is not running, so a stopped, failed or still-starting Door each read differently. */
   const doorState = createMemo(() => {
@@ -326,11 +321,9 @@ export const Pane = (props: { notice?: string | null; retryNotice?: (() => void)
         <Show when={selected() === null && !["attention", "workstreams", "made", "map"].some(connected.hasView)}>
           <EmptyState art="strolling" {...{ title: copy.noSelectionTitle }} line={copy.noSelectionLine} actions={[
             { label: copy.newAgent, chord: CHORDS["agent.new"], run: () => captureActions(document.activeElement).find(action => action.value === "action:chord:⌘N")?.run() },
-            { label: copy.ask, chord: CHORDS["ask.open"], run: () => captureActions(document.activeElement).find(action => action.value === "action:chord:⌘/")?.run() },
-            { label: copy.map, chord: CHORDS["map.open"], run: () => captureActions(document.activeElement).find(action => action.value === "action:chord:⇧⌘G")?.run() },
+            { label: copy.ask, chord: CHORDS["ask.open"], run: () => captureActions(document.activeElement).find(action => action.value === "action:chord:⌘/")?.run() }, { label: copy.map, chord: CHORDS["map.open"], run: () => captureActions(document.activeElement).find(action => action.value === "action:chord:⇧⌘G")?.run() },
           ]} />
-        </Show>
-        <Show when={connected.hasView("map")}><ProjectMap /></Show>
+        </Show><MapView />
         <Show when={selected()?.kind === "group"}>
           <nav class="pane-group" aria-label={selected()!.name}><h3>{selected()!.name}</h3><div class="pane-group-children"><For each={siblingsOf(rail.topology(), selected()!.id)}>{child => <button type="button" class="word pane-action" onClick={() => rail.select(child.id)}>{child.name}</button>}</For></div></nav>
         </Show>

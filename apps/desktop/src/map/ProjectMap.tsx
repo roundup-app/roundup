@@ -3,7 +3,8 @@ import { createMemo, createSignal, flush, For, onCleanup, onSettled, Show } from
 import { createOpenAt } from "../changes/editor";
 import { failureOf } from "../app/failureOf";
 import { Icon } from "../ink/Icon";
-import { activationSource, registerKeys, type ActivationSource } from "../keys/registry";
+import { CHORDS } from "../keys/chords";
+import { activationSource, modalOpen, registerKeys, type ActivationSource } from "../keys/registry";
 import { useConnectedProject } from "../state/connectedProject";
 import { Tip } from "../ui/Tip";
 import { durationMs, easingOutCurve } from "../ui/reorderMotion";
@@ -80,6 +81,19 @@ export const ProjectMap = () => {
     setLeaving(null);
   };
 
+  const zoomHandles = (from: HTMLElement, to: HTMLElement, rect: Rect, direction: "in" | "out", stageSize: Size, ease: ReturnType<typeof easingOutCurve>) => {
+    if (reducedMotion()) {
+      const duration = durationMs("--duration-reduced") / 1000;
+
+      return [animate(from, { opacity: [1, 0] }, { duration }), animate(to, { opacity: [0, 1] }, { duration })];
+    }
+
+    const duration = durationMs("--duration-layout") / 1000;
+    const [leave, enter] = direction === "in" ? [past(rect, stageSize), into(rect, stageSize)] : [into(rect, stageSize), past(rect, stageSize)];
+
+    return [animate(from, { transform: [none, leave], opacity: [1, 0] }, { duration, ease }), animate(to, { transform: [enter, none], opacity: [0, 1] }, { duration, ease })];
+  };
+
   const change = (next: Level[], rect: Rect | null, direction: "in" | "out", source: ActivationSource) => {
     finish();
     const old = level();
@@ -96,11 +110,7 @@ export const ProjectMap = () => {
       const ease = easingOutCurve();
 
       if (from && to) {
-        const handles = reducedMotion()
-          ? [animate(from, { opacity: [1, 0] }, { duration: durationMs("--duration-reduced") / 1000 }), animate(to, { opacity: [0, 1] }, { duration: durationMs("--duration-reduced") / 1000 })]
-          : direction === "in"
-            ? [animate(from, { transform: [none, past(rect, stageSize)], opacity: [1, 0] }, { duration: durationMs("--duration-layout") / 1000, ease }), animate(to, { transform: [into(rect, stageSize), none], opacity: [0, 1] }, { duration: durationMs("--duration-layout") / 1000, ease })]
-            : [animate(from, { transform: [none, into(rect, stageSize)], opacity: [1, 0] }, { duration: durationMs("--duration-layout") / 1000, ease }), animate(to, { transform: [past(rect, stageSize), none], opacity: [0, 1] }, { duration: durationMs("--duration-layout") / 1000, ease })];
+        const handles = zoomHandles(from, to, rect, direction, stageSize, ease);
 
         running = handles;
         const mine = handles;
@@ -200,4 +210,16 @@ export const ProjectMap = () => {
       </div>
     </section>
   );
+};
+
+/** The map's chord and its place in the centre: ⇧⌘G clears the Rail pick and opens it. */
+export const MapView = () => {
+  const { rail, daemonExit, showView, hasView } = useConnectedProject();
+
+  registerKeys({ kind: "app" }, [{
+    action: CHORDS["map.open"],
+    capture: () => ({ available: () => daemonExit() === null && !modalOpen(), invoke: () => { rail.select(null); showView("map", "key"); } }),
+  }]);
+
+  return <Show when={hasView("map")}><ProjectMap /></Show>;
 };
