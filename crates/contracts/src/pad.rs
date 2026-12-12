@@ -26,6 +26,14 @@ pub struct Pad {
     /// LH19: who made the Pad. A Pad from before the Daemon kept it reads as the user's.
     #[serde(default = "Actor::user")]
     pub creator: Actor,
+    /// P18: on `pad.read {revision}` only, the Actor of the call that produced that Revision's text.
+    #[serde(default, rename = "writtenBy", skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = Actor)]
+    pub written_by: Option<Actor>,
+    /// P18: on `pad.read {revision}` only, whether that Revision is the live one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional, type = bool)]
+    pub current: Option<bool>,
 }
 
 /// A Pad as `pad.list` replies: every field of [`Pad`] but `text`, so a list's size does not grow with the text (RE8934b). Read the text with `pad.read`.
@@ -55,6 +63,8 @@ impl From<Pad> for PadRow {
             home,
             visibility,
             creator,
+            written_by: _,
+            current: _,
         } = pad;
         Self {
             incarnation,
@@ -91,9 +101,13 @@ pub struct PadName {
 }
 
 /// Read one Pad. The read logs a read Touch unless `touch` is `false`.
+/// `revision` reads an earlier retained text (P18); `NOT_FOUND` names the current Revision when none matches.
 #[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
 pub struct PadReadParams {
     pub name: String,
+    #[serde(default)]
+    #[specta(optional, type = Option<specta_typescript::Number>)]
+    pub revision: Option<u64>,
     #[serde(default)]
     #[specta(optional, type = bool)]
     pub touch: Option<bool>,
