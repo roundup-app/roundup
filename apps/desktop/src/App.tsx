@@ -54,6 +54,7 @@ import { nameOf, revealTerminal } from "./bubbles/places";
 import { createDockBadge } from "./rail/DockBadge";
 import { createProjectAlerts } from "./state/projectAlerts";
 import { createStateAlerts } from "./rail/stateAlerts";
+import { createBusy } from "./state/busy";
 import { createWriting, WritingContext } from "./state/writing";
 import { Rail } from "./rail/Rail";
 import { createRailPeek } from "./rail/peek";
@@ -78,6 +79,7 @@ import { Feedback } from "./feedback/Feedback";
 import { createToastQueue } from "./toasts/queue";
 import { createMessageToast, createMessageToasts, ToastQueueContext } from "./ink/messageToast";
 import { Toasts } from "./toasts/Toasts";
+import { deletionToasts } from "./toasts/deletions";
 import { UpdatesHost } from "./toasts/UpdatesHost";
 import { watchProject } from "./toasts/watch";
 import { Switcher } from "./switcher/Switcher";
@@ -211,7 +213,7 @@ export const App = (props: {
 
   // U413: roundup is in front while its window has focus and is visible.
   const inFront = () => document.hasFocus() && document.visibilityState === "visible";
-  const toasts = createToastQueue(inFront, untrack(() => props.chime) ?? webChime()), writing = createWriting(inFront);
+  const toasts = createToastQueue(inFront, untrack(() => props.chime) ?? webChime(), Date.now, createBusy()), writing = createWriting(inFront);
   /** U6249d: a failure of OS integration (Dock badge, State alert, menu bar) is not the user's to act on; the log holds its cause and the screen shows nothing. */
   const hide = (cause: string) => logFailure(copy.osIntegrationLog, cause);
   const alerts = createStateAlerts(alert => props.app.stateAlert(alert), inFront, cause => { if (cause !== null) hide(cause); });
@@ -526,7 +528,7 @@ export const App = (props: {
         centre={
           <div class="storage-center">
           <For each={drafts.paths?.() ?? keys()}>{path => {
-            const undo = drafts(path).undo;
+            const undo = deletionToasts(drafts(path).undo, toasts, path);
 
             const failure = () => projects.active() === path ? undo.feedbackFailure() : null;
 

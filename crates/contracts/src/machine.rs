@@ -57,3 +57,16 @@ pub struct UpdateParams {
     /// A name `machine.list` gave; This Mac's own name is refused.
     pub name: String,
 }
+
+/// `machine.install`: the ssh name of the machine whose herdr-core is installed (MC86).
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct InstallParams {
+    /// An ssh name, as `ssh <name>` takes it.
+    pub name: String,
+}
+
+/// `machine.install`'s reply: what `herdr-core --version` printed on the machine (MC86).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct Installed {
+    pub version: String,
+}

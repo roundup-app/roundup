@@ -459,8 +459,6 @@ it.each(["todos", "pads", "shelf-todos", "shelf-pads", "clear-done", "drawer-tod
   const absent = () => {
     expect(document.querySelector(".todo-undo [role=alert]")).toBeNull();
     expect(document.querySelector(".todo-undo button")).toBeNull();
-    expect(screen.queryByText(/^Deleted(?:\s|·)/)).toBeNull();
-    expect([...document.querySelectorAll("button")].filter(button => button.textContent === "Undo")).toEqual([]);
   };
 
   absent();

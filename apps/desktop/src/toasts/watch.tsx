@@ -27,6 +27,7 @@ const padItem = (name: string) => `pad:${name}`;
 /** U410: the Events of one open Project that make a Toast, as Candidates. `select` is how a click reaches the Agent's row, `show` the Project's tab. */
 export const watchProject = (connected: ConnectedProject, pushCandidate: (candidate: Candidate) => void, show: () => void, isActive: () => boolean, settleItem: (item: string) => void, alerts?: StateAlerts, suppress: (key: string) => void = () => {}, project: () => ProjectAlerts = () => "all", writing?: Writing): Unsubscribe => {
   const { rail, events, app, drawer } = connected;
+  const deletedTodos = new Set<number>();
   const owned = (item: string) => JSON.stringify([connected.project.path, item]);
   const settle = (item: string) => settleItem(owned(item));
   const push = (candidate: Candidate) => pushCandidate({ ...candidate, key: owned(candidate.key), item: owned(candidate.item), project: connected.project.path });
@@ -86,6 +87,7 @@ export const watchProject = (connected: ConnectedProject, pushCandidate: (candid
       line: kind === "error" ? "" : copy.needsYou,
       selected,
       silent: raised !== undefined && !raised.chime,
+      gone: () => !rail.nodes.some((each) => each.id === id),
       open: openAgent(id),
     });
   };
@@ -109,6 +111,7 @@ export const watchProject = (connected: ConnectedProject, pushCandidate: (candid
       name: rail.nameOf(actor),
       line,
       selected: isActive() && rail.selected() === actor.id,
+      gone: () => !rail.nodes.some((each) => each.id === actor.id) || (item.startsWith("todo:") && deletedTodos.has(Number(item.slice(5)))),
       // A Todo edit is no `needs-you` or `error`: a Project narrowed below `all` raises no Sound for it.
       silent: project() !== "all",
       open,
@@ -186,6 +189,7 @@ export const watchProject = (connected: ConnectedProject, pushCandidate: (candid
 
       push({ key: item, item, kind: "error", name: event.data.extension, line: event.data.cause, selected: false, open: () => null });
     } else if (event.name === "todo.deleted") {
+      deletedTodos.add(event.data.id);
       settle(todoItem(event.data.id));
     } else if (event.name === "pad.deleted") {
       settle(padItem(event.data.name));

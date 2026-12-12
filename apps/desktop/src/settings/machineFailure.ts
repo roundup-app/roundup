@@ -16,3 +16,17 @@ export const machineFailure = (error: Error, action: MachineAction, name = ""): 
 
   return copy.machineActionFailed[action](name);
 };
+
+/** MC87: the one line for a failed `machine.install` on `host`: ssh's last line as the cause, or that ssh cannot find the installed core. */
+export const installFailure = (error: Error, host: string): string => {
+  const kind = kindOf(error.message);
+
+  if (kind === "not_on_path") return copy.coreNotOnPath(host);
+
+  const cause = kind === "install_failed" ? error.message.slice(kind.length + 2).trim() : "";
+
+  return copy.installCoreFailed(host, cause.includes("{") ? "" : cause);
+};
+
+/** MC85: whether `machine.add` failed because the host has no herdr-core. */
+export const coreMissing = (error: Error): boolean => kindOf(error.message) === "hc_missing";
