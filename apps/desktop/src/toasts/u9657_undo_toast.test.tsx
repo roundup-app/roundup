@@ -60,7 +60,13 @@ it("u9657a_a_todo_delete_raises_one_toast", async () => {
   await undo.remove([5], "todo:5", { 5: "File the five picked Intent ideas…" });
   await settle();
   expect(lines()).toEqual(['Deleted "File the five picked Intent ideas…"']);
-  expect(screen.getByRole("button", { name: /^Undo/ }).textContent).toContain(CHORDS["edit.undo"].keys);
+});
+
+it("u9657a_the_chip_reads_the_chord_registry", async () => {
+  const { undo, settle } = await mount();
+  await undo.removePads([pad("a")], "pad:i");
+  await settle();
+  expect(document.querySelector(".undo-toast kbd")?.textContent).toBe(CHORDS["edit.undo"].keys);
 });
 
 it("u9657a_a_pad_delete_raises_one_toast", async () => {
