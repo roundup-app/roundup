@@ -6,7 +6,8 @@ import { createFakeApp, type FakeApp } from "../testing/fakeApp";
 import { RequestedApp } from "../testing/requestedApp";
 import { ToastHost } from "../testing/toastHost";
 import { copy } from "./copy";
-import { ChooseProject } from "./FirstRun";
+import { copy as sharedCopy } from "../sharedCopy";
+import { ChooseProject, coreInstallCommand } from "./FirstRun";
 
 afterEach(cleanup);
 
@@ -41,14 +42,14 @@ const stateOf = async (name: string) => (await row(name)).dataset.state;
 
 it("u52b_passing_rows_show_version_and_claude_path", async () => {
   mount(a => { a.updateFacts = { roundup: null, core: null }; });
-  const claude = await row(copy.claudeCodeName);
+  const claude = await row(sharedCopy.slashSource);
   expect(claude.dataset.state).toBe("pass");
   expect(claude.textContent).toContain(CLAUDE.version);
   expect(claude.textContent).toContain(CLAUDE.path);
   cleanup();
   mount(a => { a.claudeBinary = async () => null; });
 
-  const core = await row(copy.coreName);
+  const core = await row(sharedCopy.herdrCore);
   expect(core.dataset.state).toBe("pass");
   expect(core.textContent).toContain(CORE.version);
   expect(within(await row(copy.ghName)).getByText(copy.ghSignedIn)).toBeTruthy();
@@ -56,16 +57,16 @@ it("u52b_passing_rows_show_version_and_claude_path", async () => {
 
 it("u52b_a_failing_required_row_shows_its_fix_and_copy_writes_only_that_command", async () => {
   const app = mount(a => { a.claudeBinary = async () => null; a.updateFacts = { roundup: null, core: null }; });
-  const claude = await row(copy.claudeCodeName);
+  const claude = await row(sharedCopy.slashSource);
   expect(claude.dataset.state).toBe("fail");
   expect(within(claude).getByText(copy.notFound)).toBeTruthy();
   expect(within(claude).getByText(copy.claudeFix)).toBeTruthy();
   expect(within(claude).queryByRole("button")).toBeNull();
 
-  const core = await row(copy.coreName);
-  expect(within(core).getByText(copy.coreInstallCommand)).toBeTruthy();
+  const core = await row(sharedCopy.herdrCore);
+  expect(within(core).getByText(coreInstallCommand)).toBeTruthy();
   fireEvent.click(within(core).getByRole("button", { name: /Copy/ }));
-  await waitFor(() => expect(app.clipboardWrites).toEqual([copy.coreInstallCommand]));
+  await waitFor(() => expect(app.clipboardWrites).toEqual([coreInstallCommand]));
 });
 
 it("u52b_a_failing_gh_shows_the_optional_row_and_gh_auth_login", async () => {
@@ -102,7 +103,7 @@ it("u52c_a_later_required_failure_brings_the_checklist_back", async () => {
   await screen.findByText(claudeLine);
   app.claudeBinary = async () => null;
   window.dispatchEvent(new Event("focus"));
-  expect(await stateOf(copy.claudeCodeName)).toBe("fail");
+  expect(await stateOf(sharedCopy.slashSource)).toBe("fail");
   expect(screen.queryByText(claudeLine)).toBeNull();
 });
 
@@ -144,8 +145,8 @@ it("u52d_a_pending_run_ignores_a_second_trigger", async () => {
 
 it("u52d_a_failed_read_fails_only_its_row", async () => {
   mount(a => { a.claudeBinary = async () => { throw new Error("boom"); }; });
-  expect(await stateOf(copy.claudeCodeName)).toBe("fail");
-  expect(await stateOf(copy.coreName)).toBe("pass");
+  expect(await stateOf(sharedCopy.slashSource)).toBe("fail");
+  expect(await stateOf(sharedCopy.herdrCore)).toBe("pass");
   expect(await stateOf(copy.ghName)).toBe("pass");
 });
 
@@ -156,7 +157,7 @@ it("u9658a_first_run_with_missing_tools_recovers_on_focus", async () => {
   app.updateFacts = { roundup: null, core: null };
   const open = vi.spyOn(app, "openProject");
   render(() => <RequestedApp app={app} reducedMotion={() => true} clock={() => 0} />);
-  expect(await stateOf(copy.coreName)).toBe("fail");
+  expect(await stateOf(sharedCopy.herdrCore)).toBe("fail");
   app.claudeBinary = async () => CLAUDE;
   app.updateFacts = { roundup: null, core: CORE };
   window.dispatchEvent(new Event("focus"));
@@ -167,5 +168,5 @@ it("u9658a_first_run_with_missing_tools_recovers_on_focus", async () => {
 
 it("hm7589d_the_checklist_command_is_the_one_hm7589a_names", () => {
   const source = readFileSync(join(import.meta.dirname, "../../../../crates/terminal/src/error.rs"), "utf8");
-  expect(source).toContain(`Install it with: ${copy.coreInstallCommand}"`);
+  expect(source).toContain(`Install it with: ${coreInstallCommand}"`);
 });

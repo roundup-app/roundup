@@ -34,9 +34,6 @@ export const storageCopy = {
   deleteSaved: "Delete saved data",
 } as const;
 
-/** HM7589a: the one install line; the Daemon's refusal in `crates/terminal` says the same. */
-const coreInstallCommand = "curl -fsSL https://releases.herdr.dev/core/install.sh | sh";
-
 const openProjectRetry = "Use Open Project to try again.";
 
 export const copy = {
@@ -60,19 +57,14 @@ export const copy = {
   recentFolders: "Recent Projects",
   welcome: "Welcome to roundup",
   checksLabel: "First-run checks",
-  claudeCodeName: "Claude Code",
-  coreName: "herdr-core",
   ghName: "gh",
   notFound: "not found",
   ghSignedIn: "signed in",
-  ghNotSignedIn: "not signed in (optional)",
+  ghNotSignedIn: "not signed in",
   claudeFix: "Install Claude Code, then press Check again.",
-  ghNeeds: "PR chips and the Door's GitHub tools need it.",
+  ghNeeds: "Pull request status needs it.",
   checkAgain: "Check again",
-  checkingAgain: "Checking…",
-  copyFix: "Copy",
-  copyFixFailed: (cause: string) => `The command was not copied: ${cause}`,
-  coreInstallCommand,
+  copyFixFailed: (cause: string) => `Not copied: ${cause}`,
   ghAuthCommand: "gh auth login",
   todoUndo: sharedCopy.todoUndo,
   redo: sharedCopy.redo,
