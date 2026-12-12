@@ -1,0 +1,105 @@
+/* Keep "styles.css" in the name: vite.config.ts loads only CSS files matching it. */
+
+.map {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  background: var(--ground);
+}
+
+.map-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+}
+
+.map-crumbs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.map-crumb[aria-current] {
+  font-weight: 500;
+}
+
+.map-crumb-divider,
+.map-totals {
+  color: var(--grey);
+}
+
+.map-totals {
+  font-size: var(--text-small);
+  white-space: nowrap;
+}
+
+.map-totals-files::before {
+  content: " \00b7 ";
+}
+
+.map-stage {
+  position: relative;
+  padding: 0 var(--space-4) var(--space-4);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.map-note {
+  margin: var(--space-4);
+  color: var(--grey);
+}
+
+.map-level {
+  position: absolute;
+  inset: 0 var(--space-4) var(--space-4);
+  transform-origin: 0 0;
+}
+
+.map-tile {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: 0;
+  border-radius: 0;
+  background: var(--gray-3);
+  color: var(--grey);
+  font: inherit;
+  text-align: start;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.map-tile:hover {
+  color: var(--text);
+}
+
+.map-tile-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+}
+
+.map-tile-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-tile-description {
+  color: var(--grey);
+  font-size: var(--text-small);
+  overflow: hidden;
+}

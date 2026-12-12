@@ -4,7 +4,7 @@ import { clockTime, copy as sharedCopy } from "../sharedCopy";
 const noun = (count: number) => count === 1 ? sharedCopy.note.toLowerCase() : `${sharedCopy.note.toLowerCase()}s`;
 
 /** The count noun of a file count, said once for every line that counts files. */
-const fileNoun = (count: number) => count === 1 ? "file" : "files";
+const fileNoun = (count: number) => count === 1 ? sharedCopy.fileOne : sharedCopy.fileMany;
 
 const filesOf = (count: number) => `${count} ${fileNoun(count)}`;
 
@@ -146,7 +146,7 @@ export const copy = {
   diffNotLoaded: "Diff not loaded",
   binaryDiff: "Binary file · choose a text file for notes.",
   replacementDiff: "This large comparison shows a complete replacement.",
-  selectedLines: (side: string, range: string, single: boolean) => `${side === "old" ? copy.oldSide : copy.newSide} ${single ? "line" : "lines"} ${range}`,
+  selectedLines: (side: string, range: string, single: boolean) => `${side === "old" ? copy.oldSide : copy.newSide} ${single ? sharedCopy.lineOne : sharedCopy.lineMany} ${range}`,
   submittingNotes: "Submitting notes…",
   notesRestoreFailed: (project: string) => `${project.split("/").filter(Boolean).at(-1)}: Typed text could not be restored. Copy or discard the affected work.`,
   notesRetentionFailed: (project: string, operation: string, cause: string) => `${project.split("/").filter(Boolean).at(-1)}: Typed text ${operation === "restore" ? "could not be restored." : "will not survive reload."} Storage failed because ${cause === "capacity" ? "it reached its 10 MiB limit" : cause === "changed" ? "it changed in another window" : cause === "invalid" ? "stored data is invalid" : cause === "unreadable" ? "it cannot be read" : "it refused a write"}. Copy, retry or discard.`,

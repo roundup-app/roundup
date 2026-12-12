@@ -218,6 +218,9 @@ importers:
       '@xyflow/system':
         specifier: 1.0.1
         version: 1.0.1
+      d3-hierarchy:
+        specifier: 3.1.2
+        version: 3.1.2
       diff:
         specifier: ^9.0.0
         version: 9.0.0
@@ -303,6 +306,9 @@ importers:
       '@testing-library/user-event':
         specifier: ^14.6.8
         version: 14.6.8(@testing-library/dom@10.4.2)
+      '@types/d3-hierarchy':
+        specifier: 3.1.7
+        version: 3.1.7
       '@types/mdast':
         specifier: ^4.0.4
         version: 4.0.4

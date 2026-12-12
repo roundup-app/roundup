@@ -11,7 +11,7 @@ import { padReadStorage } from "../pads/padRead";
 import { todo } from "../todos/testHarness";
 import { WORKTREE } from "../changes/harness";
 
-export const mountNavigation = async (empty = false, projectCount = 1, agentCount = 3) => {
+export const mountNavigation = async (empty = false, projectCount = 1, agentCount = 3, reducedMotion = true) => {
   const app = createFakeApp();
 
   for (let n = 0; n < projectCount; n++) app.add(`/project${n}`);
@@ -31,7 +31,7 @@ export const mountNavigation = async (empty = false, projectCount = 1, agentCoun
   Object.assign(daemon.handlers, todoHandlers(store, () => {}));
   let connected: ConnectedProject | undefined;
   const emulators = fakeEmulators();
-  render(() => <App app={app} reducedMotion={() => true} clock={() => 0} createEmulator={emulators.factory} prepareIdle={open => { connected = open; }} />);
+  render(() => <App app={app} reducedMotion={() => reducedMotion} clock={() => 0} createEmulator={emulators.factory} prepareIdle={open => { connected = open; }} />);
   await screen.findByRole("group", { name: "Nothing selected" });
   await waitFor(() => expect(projectMenu.path).toBe("/p"));
 

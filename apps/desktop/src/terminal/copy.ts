@@ -22,6 +22,7 @@ export const copy = {
   noSelectionTitle: "Nothing selected",
   noSelectionLine: "Pick an Agent in the Rail, or start one.",
   ask: sharedCopy.askBarLabel,
+  map: sharedCopy.map,
   emptyOutputLine: "Output from this Agent appears here while it runs.",
   newTerminal: sharedCopy.newTerminal,
   retry: sharedCopy.retry,

@@ -20,7 +20,7 @@ it("u6244a_rail_has_no_overview_row", async () => {
 it("u6244b_nothing_selected_shows_one_empty_view", async () => {
   const { app } = await mountNavigation();
   const empty = screen.getByRole("group", { name: "Nothing selected" });
-  expect(within(empty).getAllByRole("button").map(button => button.getAttribute("aria-label"))).toEqual(["New Agent", "Ask"]);
+  expect(within(empty).getAllByRole("button").map(button => button.getAttribute("aria-label"))).toEqual(["New Agent", "Ask", "Map"]);
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(document.querySelector(".centre .change-list, .centre .project-overview")).toBeNull();
 
