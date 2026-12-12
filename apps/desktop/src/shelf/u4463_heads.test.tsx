@@ -38,5 +38,6 @@ it("u4463_the_hint_describes_the_switch_and_is_not_a_line", async () => {
   const control = within(document.querySelector<HTMLElement>("[data-shelf-scope]")!).getByRole("switch", { name: "Auto", description: copy.todoAutoHint });
   const description = document.getElementById(control.getAttribute("aria-describedby")!);
 
-  expect(description?.hidden).toBe(true);
+  expect(description?.hidden).toBe(false);
+  expect(description?.textContent).toBe(copy.todoAutoHint);
 });
