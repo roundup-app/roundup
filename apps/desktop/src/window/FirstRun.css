@@ -25,3 +25,22 @@
 .choose-project p {
   margin: var(--space-3) 0 var(--space-5);
 }
+
+.choose-project .first-run-checks {
+  align-items: start;
+  text-align: start;
+  justify-self: center;
+}
+
+.choose-project .first-run-row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.choose-project .first-run-fix {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline-start: var(--space-4);
+}

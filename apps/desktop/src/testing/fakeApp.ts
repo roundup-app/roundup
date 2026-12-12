@@ -244,6 +244,7 @@ export const createFakeApp = (): FakeApp => {
     recentProjects: async () => [],
     claudeBinary: async () => ({ path: "/fake/claude", version: "1.0.0" }),
     opencodeBinary: async () => ({ path: "/fake/opencode", version: "1.0.0" }),
+    ghStatus: async () => ({ signedIn: true }),
     onNativeOpen: listener => {
       nativeListeners.add(listener);
 
@@ -275,7 +276,7 @@ export const createFakeApp = (): FakeApp => {
     installedEditors: [],
     openedEditors: [],
     editorFailure: null,
-    updateFacts: { roundup: null, core: null },
+    updateFacts: { roundup: null, core: { version: "0.1.23", ready: null } },
     updateChecks: 0,
     updateCheckFailure: null,
     updateCheckFacts: null,

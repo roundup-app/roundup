@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/te
 import { afterEach, expect, it, vi } from "vitest";
 import { createFakeApp } from "../testing/fakeApp";
 import { RequestedApp } from "../testing/requestedApp";
-import { notices } from "../testing/notices";
 import { seedApp } from "../testing/seeds";
 import { RpcError } from "./seam";
 
@@ -29,11 +28,10 @@ it("u52_missing_binary_and_failed_recent_open_keep_both_failures_visible", async
   const failure = new RpcError(-32603, "Folder unavailable; choose another folder");
   app.opened.failure = failure;
   render(() => <RequestedApp app={app} reducedMotion={() => true} clock={() => 0} />);
-  await screen.findByText(windowCopy.claudeNotFound, { selector: ".ink" });
-  expect(notices("alert")).toHaveLength(1);
+  await screen.findByText(windowCopy.claudeFix);
   fireEvent.click(await screen.findByRole("button", { name: "/repos/one" }));
   expect(await screen.findByText(failure.message, { selector: ".ink" })).toBeTruthy();
-  expect(screen.getByText(windowCopy.claudeNotFound, { selector: ".ink" })).toBeTruthy();
+  expect(screen.getByText(windowCopy.claudeFix)).toBeTruthy();
 });
 
 it("u52_empty_recents_omit_the_list_and_show_the_returned_binary", async () => {

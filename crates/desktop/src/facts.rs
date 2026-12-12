@@ -39,6 +39,40 @@ pub async fn opencode_binary(config: &Config) -> Option<OpencodeBinary> {
     Some(OpencodeBinary { path, version })
 }
 
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhStatus {
+    signed_in: bool,
+}
+
+/// S6b: only the exit status of `gh auth status` is read; its output is discarded.
+pub async fn gh_status(config: &Config) -> Option<GhStatus> {
+    let search_path = config.search_path.clone();
+    tokio::time::timeout(BINARY_BOUND, async {
+        let path = tokio::task::spawn_blocking(move || {
+            which::which_in("gh", Some(search_path), std::env::current_dir().ok()?).ok()
+        })
+        .await
+        .ok()??;
+        let status = Command::new(&path)
+            .args(["auth", "status"])
+            .env("PATH", &config.search_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .status()
+            .await
+            .ok()?;
+        Some(GhStatus {
+            signed_in: status.success(),
+        })
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 async fn lookup(config: &Config, name: std::ffi::OsString) -> Option<(PathBuf, String)> {
     let search_path = config.search_path.clone();
     tokio::time::timeout(BINARY_BOUND, async {

@@ -32,6 +32,7 @@ pub const NO_TOOL: &[&str] = &[
     "recent_projects",
     "claude_binary",
     "opencode_binary",
+    "gh_status",
     "open_target",
     "open_in_editor",
     "list_editors",

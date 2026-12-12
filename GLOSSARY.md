@@ -534,6 +534,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 |---|---|---|
 | Recent Projects (`recent_projects`, `recentProjects`) | Recent folders | — |
 | Claude binary (`claude_binary`, `claudeBinary`, `ClaudeBinary`, `claudeBinarySchema`) | claude | — |
+| GitHub status (`gh_status`, `ghStatus`, `GhStatus`, `ghStatusSchema`) | gh | — |
 | OpenCode binary (`opencode_binary`, `opencodeBinary`, `OpencodeBinary`, `opencodeBinarySchema`) | opencode | — |
 | Project task (`project_task`, `supervise`, `Supervisor`, `Command`, `Access`, `Attachment`, `Pump`) | none | — |
 | Open cause (`OpenCause`, `User`, `Restore`) | none | — |

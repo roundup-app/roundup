@@ -43,3 +43,12 @@ it("u8334_the_native_adapter_refuses_a_malformed_opencode_fact", async () => {
   mockIPC(() => ({ path: 7, version: "wrong" }));
   await expect(createTauriApp().opencodeBinary()).rejects.toBeInstanceOf(RpcError);
 });
+
+it("s6b_the_native_adapter_reads_gh_status_and_refuses_malformed_answers", async () => {
+  mockIPC(() => ({ signedIn: true }));
+  expect(await createTauriApp().ghStatus()).toEqual({ signedIn: true });
+  mockIPC(() => null);
+  expect(await createTauriApp().ghStatus()).toBeNull();
+  mockIPC(() => ({ signedIn: "yes" }));
+  await expect(createTauriApp().ghStatus()).rejects.toBeInstanceOf(RpcError);
+});
