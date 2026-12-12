@@ -61,17 +61,17 @@
   color: var(--text);
 }
 /* A described switch is one row: label and hint on the left, the switch at the trailing edge. */
-.app-switch:has(.app-switch-description) {
+.app-switch:has(.app-switch-description:not([hidden])) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   column-gap: var(--space-4);
 }
-.app-switch:has(.app-switch-description) .app-switch-track {
+.app-switch:has(.app-switch-description:not([hidden])) .app-switch-track {
   grid-column: 2;
   grid-row: 1 / span 2;
   align-self: center;
 }
-.app-switch:has(.app-switch-description) .app-switch-label {
+.app-switch:has(.app-switch-description:not([hidden])) .app-switch-label {
   grid-column: 1;
   grid-row: 1;
 }

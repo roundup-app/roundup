@@ -5,7 +5,7 @@ import { createUniqueId, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 /** A labelled switch over ui-sdk; the caller supplies the acknowledged value. */
-export const Switch = (props: { class?: string; checked: boolean; disabled?: boolean; invalid?: boolean; description?: string; onCheckedChange: (checked: boolean) => void; children: JSX.Element }): JSX.Element => {
+export const Switch = (props: { class?: string; checked: boolean; disabled?: boolean; invalid?: boolean; description?: string; showDescription?: boolean; onCheckedChange: (checked: boolean) => void; children: JSX.Element }): JSX.Element => {
   const descriptionId = createUniqueId(), labelId = createUniqueId();
 
   return (
@@ -15,7 +15,7 @@ export const Switch = (props: { class?: string; checked: boolean; disabled?: boo
         <SwitchThumb class="app-switch-thumb" />
       </UiSwitch>
       <span id={labelId} class="app-switch-label">{props.children}</span>
-      <Show when={props.description}><span id={descriptionId} class="app-switch-description">{props.description}</span></Show>
+      <Show when={props.description}><span id={descriptionId} class="app-switch-description" hidden={!props.showDescription}>{props.description}</span></Show>
     </label>
   );
 };
