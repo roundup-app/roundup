@@ -51,6 +51,8 @@ pub enum ShareError {
     NotProven,
     #[error("not attested")]
     NotAttested,
+    #[error("{0}")]
+    Tailcat(#[from] tailcat::TailcatError),
 }
 
 /// The keys GitHub lists for a login, as `ssh-<algorithm> <base64>` lines: the owner's own `gh api users/<login>/keys`.
@@ -127,6 +129,8 @@ pub struct Share {
     owner_key: String,
     clock: Arc<dyn Fn() -> i64 + Send + Sync>,
     github: Arc<dyn GithubKeys>,
+    tailcat: Option<Arc<tailcat::Tailcat>>,
+    relay: Mutex<String>,
     state: Mutex<State>,
 }
 
@@ -147,8 +151,22 @@ impl Share {
             owner_key,
             clock,
             github,
+            tailcat: None,
+            relay: Mutex::default(),
             state: Mutex::default(),
         }
+    }
+
+    /// Serve each shared Workstream through one Tailcat child; its full address heads the link.
+    #[must_use]
+    pub fn with_tailcat(mut self, tailcat: Arc<tailcat::Tailcat>) -> Self {
+        self.tailcat = Some(tailcat);
+        self
+    }
+
+    /// The relay URL of Settings → Sharing; empty means Tailscale's free relays. A Workstream already shared keeps its key's relay.
+    pub fn set_relay(&self, relay: &str) {
+        relay.clone_into(&mut self.relay.lock());
     }
 
     fn live(&self, link: &Link) -> bool {
@@ -156,7 +174,14 @@ impl Share {
     }
 
     /// `share.start`: the live Share link of `workstream`, made when it has none.
-    pub fn start(&self, workstream: &str) -> ShareLink {
+    pub fn start(&self, workstream: &str) -> Result<ShareLink, ShareError> {
+        let base = match &self.tailcat {
+            Some(tailcat) => {
+                let relay = self.relay.lock().clone();
+                tailcat.start(workstream, &relay)?
+            }
+            None => self.owner_key.clone(),
+        };
         let mut state = self.state.lock();
         if !state
             .links
@@ -177,12 +202,12 @@ impl Share {
             .find(|l| l.workstream == workstream)
             .map(|l| (l.id.clone(), l.made_at))
             .unwrap_or_default();
-        ShareLink {
+        Ok(ShareLink {
             workstream: workstream.to_owned(),
-            address: format!("{}/{}", self.owner_key, link.0),
+            address: format!("{base}/{}", link.0),
             expires_at: link.1 + LINK_DAYS_MS,
             revoked: false,
-        }
+        })
     }
 
     /// `share.revoke`: the link takes no new knock; accepted Guests stay.
@@ -196,6 +221,9 @@ impl Share {
 
     /// `share.stop`: the link is gone; accepted Guests stay.
     pub fn stop(&self, workstream: &str) {
+        if let Some(tailcat) = &self.tailcat {
+            tailcat.stop(workstream);
+        }
         self.state
             .lock()
             .links

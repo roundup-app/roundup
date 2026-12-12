@@ -47,6 +47,7 @@ fn share(github: Result<Vec<String>, String>) -> (Share, Arc<AtomicI64>) {
 fn link_id(share: &Share) -> String {
     share
         .start(WS)
+        .unwrap()
         .address
         .rsplit('/')
         .next()
@@ -479,6 +480,26 @@ mod sh12 {
         assert_eq!(*log.killed.lock(), vec!["roundup-ws-1".to_owned()]);
         assert_eq!(*log.keys.lock(), vec!["roundup-ws-2".to_owned()]);
         assert_eq!(t.serving(), vec!["ws-2".to_owned()]);
+    }
+
+    #[test]
+    fn sh12_share_start_and_stop_drive_the_child() {
+        let (t, log, _) = tailcat();
+        let t = Arc::new(t);
+        let share = super::super::Share::new(
+            "owner".into(),
+            Arc::new(|| 1_000),
+            Arc::new(super::super::Gh),
+        )
+        .with_tailcat(Arc::clone(&t));
+        let link = share.start("ws-1").unwrap();
+        assert!(link.address.starts_with("tailcat:full-address/"));
+        assert_eq!(t.serving(), vec!["ws-1".to_owned()]);
+        share.stop("ws-1");
+        assert!(t.serving().is_empty());
+        assert!(log.keys.lock().is_empty());
+        *log.version.lock() = "tailcat v0.9.1".into();
+        assert!(share.start("ws-2").is_err());
     }
 
     fn sources(dir: &Path, out: &mut Vec<String>) {
