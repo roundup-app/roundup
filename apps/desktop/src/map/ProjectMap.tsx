@@ -199,7 +199,7 @@ export const ProjectMap = () => {
             </Show>
           </>}</For>
         </nav>
-        <span class="map-totals"><span>{copy.lines(totals().lines)}</span><span aria-hidden="true"> · </span><span>{copy.files(totals().files)}</span></span>
+        <span class="map-totals"><span>{copy.lines(totals().lines)}</span><span>{copy.files(totals().files)}</span></span>
         <button type="button" class="map-close" data-button="quiet" onClick={() => hideView("map")}>{copy.close}</button>
       </header>
       <div class="map-stage" ref={stage} onClick={event => {

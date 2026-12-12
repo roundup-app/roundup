@@ -40,6 +40,10 @@
   white-space: nowrap;
 }
 
+.map-totals > span + span::before {
+  content: " \00b7 ";
+}
+
 .map-stage {
   position: relative;
   padding: 0 var(--space-4) var(--space-4);
