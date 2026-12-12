@@ -295,18 +295,10 @@ const drawing = (elements: number) => {
 };
 
 const fakeCanvas = () => {
-  const seen: string[] = [];
-
   useRenderers({
     ...bundledRenderers,
-    canvas: async () => ({ Excalidraw: () => null, convertToExcalidrawElements: () => [], restoreElements: (elements) => {
-      seen.push("restored");
-
-      return elements;
-    }, fromMermaid: async () => [], exportToSvg: async () => "<svg><text>drawn</text></svg>" }),
+    canvas: async () => ({ Excalidraw: () => null, convertToExcalidrawElements: () => [], restoreElements: () => [], fromMermaid: async () => [], exportToSvg: async () => "<svg><text>drawn</text></svg>" }),
   });
-
-  return seen;
 };
 
 it("pk8_two_drawing_options_draw_select_and_pick_whatever_their_size", async () => {
