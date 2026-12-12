@@ -13,6 +13,7 @@ const Sheet = (props: { app: ReturnType<typeof useConnectedProject>["app"]; cwd:
   const [open, setOpen] = createSignal(false);
   const [failure, setFailure] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
+  let actions: HTMLDivElement | undefined;
   const prompt = () => describePrompt(props.project, props.folders);
 
   const start = async () => {
@@ -30,12 +31,12 @@ const Sheet = (props: { app: ReturnType<typeof useConnectedProject>["app"]; cwd:
 
   return <>
     <button type="button" class="map-describe" data-button="quiet" onClick={() => { setFailure(null); setOpen(true); }}>{copy.describe(props.folders.length)}</button>
-    <Dialog.Root open={open()} onOpenChange={details => setOpen(details.open)}>
+    <Dialog.Root open={open()} initialFocusEl={() => actions?.querySelector<HTMLElement>("button[data-busy-button]")} onOpenChange={details => setOpen(details.open)}>
       <Dialog.Content class="app-dialog-form">
         <Dialog.Title>{copy.describeTitle}</Dialog.Title>
         <pre class="map-describe-prompt" tabindex="0" aria-label={copy.describePrompt}>{prompt()}</pre>
         <DialogFailure message={failure()} dismiss={() => setFailure(null)} />
-        <div class="app-dialog-actions">
+        <div class="app-dialog-actions" ref={actions}>
           <Dialog.CloseTrigger type="button" data-button="quiet">{copy.cancel}</Dialog.CloseTrigger>
           <BusyButton kind="primary" busy={busy()} busyLabel={copy.starting} onClick={start}>{copy.startAgent}</BusyButton>
         </div>
