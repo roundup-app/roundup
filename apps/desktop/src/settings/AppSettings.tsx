@@ -28,7 +28,7 @@ import { MachinesSettings } from "./MachinesSettings";
 import { PhoneSettings } from "./PhoneSettings";
 import { settingsEntries } from "./entries";
 import { markControls } from "./place";
-import { UpdateRow, updateFailure } from "./UpdateRow";
+import { LookForUpdates, UpdateRow, updateFailure } from "./UpdateRow";
 import { SettingsGroup, SettingsResults, SettingsShell } from "./SettingsShell";
 import { type ConnectedProject } from "../state/connectedProject";
 import { ProjectContent, ProjectTab } from "./ProjectPage";
@@ -318,13 +318,7 @@ export const AppSettings = (props: { app: App; project: () => string | null; con
     fontSize: fontSizeControl,
     lineHeight: lineHeightControl,
     letterSpacing: letterSpacingControl,
-    lookForUpdates: () => <Switch
-      class="settings-look-for-updates"
-      showDescription
-      description={updates.looking() ? copy.lookForUpdatesHint : copy.updatesOff}
-      checked={updates.looking()}
-      onCheckedChange={lookForUpdates => save({ lookForUpdates })}
-    >{copy.lookForUpdates}</Switch>,
+    lookForUpdates: () => <LookForUpdates updates={updates} onChange={lookForUpdates => save({ lookForUpdates })} />,
     updateRoundup: () => <UpdateRow program="roundup" updates={updates} />, updateCore: () => <UpdateRow program="core" updates={updates} />,
     focusMarkers: () => (
         <Switch description={copy.focusMarkersHint} checked={appSettings().focusMarkers} onCheckedChange={focusMarkers => save({ focusMarkers })}>{copy.focusMarkers}</Switch>
