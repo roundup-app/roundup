@@ -1,6 +1,8 @@
 import { tokenColour, tokenValue } from "../ui/tokenColour";
 import { boxesOf, boxPlace, drawnSource } from "./boxLines";
+import { appDark } from "../settings/preferences";
 import { copy } from "./copy";
+import { mapMermaidColours } from "./drawingColours";
 import type { VisualMount } from "./visualBlocks";
 
 /** The calls the Pad makes of Mermaid. */
@@ -72,7 +74,7 @@ export const renderMermaid = async (mermaid: MermaidApi, text: string) => {
     xyChart: { height: chartHeight },
   });
   // `parse` first: a failed `render` leaves its error diagram in the document.
-  const drawn = drawnSource(text);
+  const drawn = mapMermaidColours(drawnSource(text), appDark() ? "dark" : "light");
 
   await mermaid.parse(drawn);
 

@@ -61,7 +61,16 @@
 
 .reading hr {
   border: 0;
-  border-block-start: var(--hairline-width) solid var(--hairline);
+  --divider-line: var(--hairline);
+  position: relative;
+  block-size: var(--hairline-width);
+}
+
+.reading hr::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--divider-line);
 }
 
 .reading code {
