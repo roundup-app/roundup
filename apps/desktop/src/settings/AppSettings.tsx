@@ -319,8 +319,7 @@ export const AppSettings = (props: { app: App; project: () => string | null; con
     lineHeight: lineHeightControl,
     letterSpacing: letterSpacingControl,
     lookForUpdates: () => <Switch description={updates.looking() ? copy.lookForUpdatesHint : copy.updatesOff} checked={updates.looking()} onCheckedChange={lookForUpdates => save({ lookForUpdates })}>{copy.lookForUpdates}</Switch>,
-    updateRoundup: () => <UpdateRow program="roundup" updates={updates} />,
-    updateCore: () => <UpdateRow program="core" updates={updates} />,
+    updateRoundup: () => <UpdateRow program="roundup" updates={updates} />, updateCore: () => <UpdateRow program="core" updates={updates} />,
     focusMarkers: () => (
         <Switch description={copy.focusMarkersHint} checked={appSettings().focusMarkers} onCheckedChange={focusMarkers => save({ focusMarkers })}>{copy.focusMarkers}</Switch>
     ),
