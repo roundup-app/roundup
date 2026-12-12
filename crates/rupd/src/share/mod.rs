@@ -1,0 +1,401 @@
+//! SH5 to SH9: the knock. A Share link takes a Knock, hands back a one-time nonce bound to the
+//! caller's peer nodekey, and `prove` admits the login only when a key GitHub lists for it signed
+//! the message that names every party. The owner's own App accepts a proven Knock by an attested click.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use contracts::share::{Knock, KnockChallenge, KnockState, ProveParams, ShareLink};
+use parking_lot::Mutex;
+use ssh_key::{HashAlg, PublicKey, SshSig};
+
+use crate::Conn;
+use crate::route::{policy::Gate, require_attested};
+
+pub mod words;
+
+#[cfg(test)]
+mod tests;
+
+pub const NAMESPACE: &str = "roundup-knock@1";
+pub const LINK_DAYS_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+pub const NONCE_MS: i64 = 5 * 60 * 1000;
+pub const QUEUE_MAX: usize = 20;
+
+/// Why the owner's Mac refused a call.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ShareError {
+    #[error("the Share link is closed")]
+    LinkClosed,
+    #[error("{QUEUE_MAX} knocks are waiting")]
+    QueueFull,
+    #[error("no such knock")]
+    NoKnock,
+    #[error("the knock is not waiting for a proof")]
+    NotProving,
+    #[error("the nonce expired")]
+    NonceExpired,
+    #[error("the connection's nodekey is not the knock's")]
+    OtherNodekey,
+    #[error("the signature does not prove this knock")]
+    BadSignature,
+    #[error("GitHub does not list {key} for {login}")]
+    KeyNotListed { login: String, key: String },
+    #[error("GitHub is unreachable: {0}")]
+    GithubUnreachable(String),
+    #[error("not a GitHub login")]
+    BadLogin,
+    #[error("the knock is not proven")]
+    NotProven,
+    #[error("not attested")]
+    NotAttested,
+}
+
+/// The keys GitHub lists for a login, as `ssh-<algorithm> <base64>` lines: the owner's own `gh api users/<login>/keys`.
+pub trait GithubKeys: Send + Sync {
+    fn keys(&self, login: &str) -> Result<Vec<String>, String>;
+}
+
+/// The owner's `gh`, through the Daemon's own environment.
+pub struct Gh;
+
+impl GithubKeys for Gh {
+    fn keys(&self, login: &str) -> Result<Vec<String>, String> {
+        let out = std::process::Command::new("gh")
+            .args(["api", &format!("users/{login}/keys"), "--jq", ".[].key"])
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            return Err(err.lines().next().unwrap_or("gh failed").to_owned());
+        }
+        Ok(String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::to_owned)
+            .collect())
+    }
+}
+
+/// EP1's proof in hand: only a connection that sent the start's secret holds one.
+pub struct Attestation(());
+
+impl Attestation {
+    pub fn of(conn: &Conn) -> Result<Self, ShareError> {
+        require_attested(Gate::Attested, conn).map_err(|_| ShareError::NotAttested)?;
+        Ok(Self(()))
+    }
+}
+
+/// A person the owner accepted: the login, the key GitHub listed and the Tailcat key of their Mac.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Guest {
+    pub login: String,
+    pub fingerprint: String,
+    pub nodekey: String,
+}
+
+struct Link {
+    workstream: String,
+    id: String,
+    made_at: i64,
+    revoked: bool,
+}
+
+struct Pending {
+    knock: Knock,
+    link: String,
+    nodekey: String,
+    nonce: String,
+    issued_at: i64,
+    message: Option<Vec<u8>>,
+    fingerprint: Option<String>,
+}
+
+#[derive(Default)]
+struct State {
+    links: Vec<Link>,
+    knocks: Vec<Pending>,
+    guests: HashMap<String, Vec<Guest>>,
+}
+
+pub struct Share {
+    owner_key: String,
+    clock: Arc<dyn Fn() -> i64 + Send + Sync>,
+    github: Arc<dyn GithubKeys>,
+    state: Mutex<State>,
+}
+
+fn random_hex(bytes: usize) -> String {
+    let mut buf = vec![0u8; bytes];
+    // A failed system random source leaves a zero id, which the caller's link lookup then never matches twice.
+    let _ = getrandom::fill(&mut buf);
+    hex::encode(buf)
+}
+
+impl Share {
+    pub fn new(
+        owner_key: String,
+        clock: Arc<dyn Fn() -> i64 + Send + Sync>,
+        github: Arc<dyn GithubKeys>,
+    ) -> Self {
+        Self {
+            owner_key,
+            clock,
+            github,
+            state: Mutex::default(),
+        }
+    }
+
+    fn live(&self, link: &Link) -> bool {
+        !link.revoked && (self.clock)() < link.made_at + LINK_DAYS_MS
+    }
+
+    /// `share.start`: the live Share link of `workstream`, made when it has none.
+    pub fn start(&self, workstream: &str) -> ShareLink {
+        let mut state = self.state.lock();
+        if !state
+            .links
+            .iter()
+            .any(|l| l.workstream == workstream && self.live(l))
+        {
+            state.links.retain(|l| l.workstream != workstream);
+            state.links.push(Link {
+                workstream: workstream.to_owned(),
+                id: random_hex(16),
+                made_at: (self.clock)(),
+                revoked: false,
+            });
+        }
+        let link = state
+            .links
+            .iter()
+            .find(|l| l.workstream == workstream)
+            .map(|l| (l.id.clone(), l.made_at))
+            .unwrap_or_default();
+        ShareLink {
+            workstream: workstream.to_owned(),
+            address: format!("{}/{}", self.owner_key, link.0),
+            expires_at: link.1 + LINK_DAYS_MS,
+            revoked: false,
+        }
+    }
+
+    /// `share.revoke`: the link takes no new knock; accepted Guests stay.
+    pub fn revoke(&self, workstream: &str) {
+        for link in &mut self.state.lock().links {
+            if link.workstream == workstream {
+                link.revoked = true;
+            }
+        }
+    }
+
+    /// `share.stop`: the link is gone; accepted Guests stay.
+    pub fn stop(&self, workstream: &str) {
+        self.state
+            .lock()
+            .links
+            .retain(|l| l.workstream != workstream);
+    }
+
+    /// `share.knock`: queue a Knock and hand back its nonce, bound to the connection's `peer` nodekey.
+    pub fn knock(
+        &self,
+        link: &str,
+        peer: &str,
+        claimed: &str,
+    ) -> Result<KnockChallenge, ShareError> {
+        if peer != claimed {
+            return Err(ShareError::OtherNodekey);
+        }
+        let mut state = self.state.lock();
+        let found = state
+            .links
+            .iter()
+            .find(|l| l.id == link && self.live(l))
+            .ok_or(ShareError::LinkClosed)?;
+        let workstream = found.workstream.clone();
+        let open = state
+            .knocks
+            .iter()
+            .filter(|k| k.knock.workstream == workstream && is_open(k.knock.state))
+            .count();
+        if open >= QUEUE_MAX {
+            return Err(ShareError::QueueFull);
+        }
+        let now = (self.clock)();
+        let id = random_hex(8);
+        let nonce = random_hex(32);
+        state.knocks.push(Pending {
+            knock: Knock {
+                id: id.clone(),
+                workstream,
+                login: None,
+                words: None,
+                state: KnockState::Proving,
+                at: now,
+            },
+            link: link.to_owned(),
+            nodekey: peer.to_owned(),
+            nonce: nonce.clone(),
+            issued_at: now,
+            message: None,
+            fingerprint: None,
+        });
+        Ok(KnockChallenge { knock: id, nonce })
+    }
+
+    /// The bytes a Guest signs: every party and the nonce, in one fixed order.
+    pub fn signed_message(
+        &self,
+        workstream: &str,
+        link: &str,
+        guest_key: &str,
+        login: &str,
+        nonce: &str,
+    ) -> Vec<u8> {
+        message(workstream, link, &self.owner_key, guest_key, login, nonce)
+    }
+
+    /// `share.prove` on the connection whose peer nodekey is `peer`.
+    pub fn prove(&self, peer: &str, params: &ProveParams) -> Result<Knock, ShareError> {
+        let login = params.login.to_ascii_lowercase();
+        if login.is_empty() || !login.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            return Err(ShareError::BadLogin);
+        }
+        let (message, key) = {
+            let state = self.state.lock();
+            let pending = state
+                .knocks
+                .iter()
+                .find(|k| k.knock.id == params.knock)
+                .ok_or(ShareError::NoKnock)?;
+            if pending.knock.state != KnockState::Proving {
+                return Err(ShareError::NotProving);
+            }
+            if (self.clock)() - pending.issued_at >= NONCE_MS {
+                return Err(ShareError::NonceExpired);
+            }
+            if pending.nodekey != peer {
+                return Err(ShareError::OtherNodekey);
+            }
+            let message = message(
+                &pending.knock.workstream,
+                &pending.link,
+                &self.owner_key,
+                &pending.nodekey,
+                &login,
+                &pending.nonce,
+            );
+            let sig = SshSig::from_pem(&params.signature).map_err(|_| ShareError::BadSignature)?;
+            let key = PublicKey::from(sig.public_key().clone());
+            key.verify(NAMESPACE, &message, &sig)
+                .map_err(|_| ShareError::BadSignature)?;
+            (message, key)
+        };
+        let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
+        let listed = self
+            .github
+            .keys(&login)
+            .map_err(ShareError::GithubUnreachable)?;
+        let is_listed = listed
+            .iter()
+            .filter_map(|line| PublicKey::from_openssh(line).ok())
+            .any(|k| k.key_data() == key.key_data());
+        if !is_listed {
+            return Err(ShareError::KeyNotListed {
+                login,
+                key: fingerprint,
+            });
+        }
+        let mut state = self.state.lock();
+        let pending = state
+            .knocks
+            .iter_mut()
+            .find(|k| k.knock.id == params.knock)
+            .ok_or(ShareError::NoKnock)?;
+        if pending.knock.state != KnockState::Proving {
+            return Err(ShareError::NotProving);
+        }
+        pending.knock.login = Some(login);
+        pending.knock.words = Some(words::of(&message));
+        pending.knock.state = KnockState::Waiting;
+        pending.message = Some(message);
+        pending.fingerprint = Some(fingerprint);
+        Ok(pending.knock.clone())
+    }
+
+    /// `share.knocks`: the Knocks of one shared Workstream.
+    pub fn knocks(&self, workstream: &str) -> Vec<Knock> {
+        self.state
+            .lock()
+            .knocks
+            .iter()
+            .filter(|k| k.knock.workstream == workstream)
+            .map(|k| k.knock.clone())
+            .collect()
+    }
+
+    /// `share.accept`: the owner's attested click on a proven Knock of a live link.
+    pub fn accept(&self, _attested: &Attestation, knock: &str) -> Result<Guest, ShareError> {
+        let mut state = self.state.lock();
+        let at = state
+            .knocks
+            .iter()
+            .position(|k| k.knock.id == knock)
+            .ok_or(ShareError::NoKnock)?;
+        let pending = state.knocks.get(at).ok_or(ShareError::NoKnock)?;
+        if pending.knock.state != KnockState::Waiting {
+            return Err(ShareError::NotProven);
+        }
+        let open = state
+            .links
+            .iter()
+            .any(|l| l.id == pending.link && self.live(l));
+        if !open {
+            return Err(ShareError::LinkClosed);
+        }
+        let guest = Guest {
+            login: pending.knock.login.clone().unwrap_or_default(),
+            fingerprint: pending.fingerprint.clone().unwrap_or_default(),
+            nodekey: pending.nodekey.clone(),
+        };
+        let workstream = pending.knock.workstream.clone();
+        if let Some(pending) = state.knocks.get_mut(at) {
+            pending.knock.state = KnockState::Accepted;
+        }
+        state
+            .guests
+            .entry(workstream)
+            .or_default()
+            .push(guest.clone());
+        Ok(guest)
+    }
+
+    /// The Guests accepted into `workstream`.
+    pub fn guests(&self, workstream: &str) -> Vec<Guest> {
+        self.state
+            .lock()
+            .guests
+            .get(workstream)
+            .cloned()
+            .unwrap_or_default()
+    }
+}
+
+fn is_open(state: KnockState) -> bool {
+    matches!(state, KnockState::Proving | KnockState::Waiting)
+}
+
+fn message(
+    workstream: &str,
+    link: &str,
+    owner_key: &str,
+    guest_key: &str,
+    login: &str,
+    nonce: &str,
+) -> Vec<u8> {
+    format!(
+        "{NAMESPACE}\nworkstream={workstream}\nlink={link}\nowner={owner_key}\nguest={guest_key}\nlogin={login}\nnonce={nonce}\n"
+    )
+    .into_bytes()
+}

@@ -84,6 +84,7 @@ mod rt8881_tests;
 mod selectors;
 mod settlement;
 mod settlement_clear;
+pub mod share;
 mod ssh_hosts;
 #[cfg(test)]
 mod storage_tests;
