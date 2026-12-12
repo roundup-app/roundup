@@ -166,7 +166,8 @@ export const Walk = (props: { /** PV1: the Pad's header, drawn in the step's col
     const shift = Number.parseFloat(tokens.getPropertyValue("--space-4"));
 
     if (!(seconds > 0)) return;
-    motion = animate(slide, { opacity: [0, 1], transform: [`translateX(${to > from ? shift : -shift}px)`, "translateX(0px)"] }, { duration: seconds, ease: easingOutCurve(slide) });
+    // The step moves on `x`, which Motion leaves as `transform: none` at rest; a leftover `translateX(0px)` kept the step a layer of its own, and WKWebView drew the head's part of it black once PW10's fade dropped at the end of the scroll.
+    motion = animate(slide, { opacity: [0, 1], x: [to > from ? shift : -shift, 0] }, { duration: seconds, ease: easingOutCurve(slide) });
   };
 
   const finish = () => {
