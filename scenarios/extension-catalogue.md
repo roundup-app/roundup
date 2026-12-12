@@ -5,7 +5,7 @@ Module: `crates/rupd` (`src/extensions/`, `hello`), `crates/contracts` (`src/ext
 Decided by the owner (2026-11-28):
 
 - The look is hum's panel: one question per wait, two to four fact rows, one default action, runs, pull request and Pad behind one fold.
-- The catalogue only grows: `stack`, `heading`, `text`, `row`, `chip`, `button` and `input` keep every name and field (EP3); no field takes a note (notes go through the Ask bar, EP20); a panel shows no token, cost or cap numbers (EP10, P14).
+- The catalogue only grows: `stack`, `heading`, `text`, `row`, `chip`, `button` and `input` keep every name and field (EP3); no field takes a note (notes go through the Ask bar, EP20); a panel shows no cost or cap numbers, and no token numbers except the Session chart's own labels (EP10, P14).
 - A wait's list row is a kind icon and a title: no time, count or badge.
 
 **Precedence.** A design check that reads a decision here as a defect changes how it is drawn, never the decision. When both cannot hold, `ask` (`flag:needs-user`).

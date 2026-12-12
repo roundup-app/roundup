@@ -52,8 +52,26 @@ const PROBE = () => {
   }).observe(document, { childList: true, subtree: true });
 };
 
-/** One fresh page start in a warm browser cache (the App's files are local), then one first open once idle has passed. */
-const measureLoad = async (context: BrowserContext, origin: string, surface: Surface) => {
+/** Opens the surface for the first time, once its shelf tab or the fake Daemon's change list has been set up. */
+const openSurface = async (page: Page, surface: Surface) => {
+  const { prepare } = OPEN[surface];
+
+  if (prepare !== "changes") await page.evaluate(tab => document.querySelector<HTMLElement>(`#shelf-tab-${tab}`)?.click(), prepare);
+
+  if (prepare === "changes") {
+    await page.evaluate(() => {
+      window.__fake.app.handlers["agent.ownedChanges"] = () => ({ groups: [{ repo: "/p", checkout: "/p", branch: "main", base: "main", files: [{ path: "a.ts", status: "modified", line: 1, counts: { added: 3, removed: 1 }, blob: null }] }] });
+      window.__fake.setStatus("agent-1", "idle", "idle");
+    });
+  }
+
+  await page.waitForSelector(OPEN[surface].target, { state: "attached" });
+
+  return timeOpen(page, OPEN[surface]);
+};
+
+/** One fresh page start in a warm browser cache (the App's files are local), then, once idle has passed, the first open of each surface on that page: they share the start's cost, so one start reads every surface. */
+const measureLoad = async (context: BrowserContext, origin: string) => {
   const page = await context.newPage();
 
   try {
@@ -66,26 +84,17 @@ const measureLoad = async (context: BrowserContext, origin: string, surface: Sur
 
     if (firstRailRow === undefined) throw new Error("the page never showed a Rail row");
 
-    const { prepare } = OPEN[surface];
+    const opens = { pad: 0, todo: 0, changes: 0 };
 
-    if (prepare !== "changes") await page.evaluate(tab => document.querySelector<HTMLElement>(`#shelf-tab-${tab}`)?.click(), prepare);
+    for (const surface of SURFACES) opens[surface] = await openSurface(page, surface);
 
-    if (prepare === "changes") {
-      await page.evaluate(() => {
-        window.__fake.app.handlers["agent.ownedChanges"] = () => ({ groups: [{ repo: "/p", checkout: "/p", branch: "main", base: "main", files: [{ path: "a.ts", status: "modified", line: 1, counts: { added: 3, removed: 1 }, blob: null }] }] });
-        window.__fake.setStatus("agent-1", "idle", "idle");
-      });
-    }
-
-    await page.waitForSelector(OPEN[surface].target, { state: "attached" });
-
-    return { firstRailRow, open: await timeOpen(page, OPEN[surface]) };
+    return { firstRailRow, opens };
   } finally {
     await page.close();
   }
 };
 
-/** R8935d: `loads` page starts of each surface in Chromium against the built harnesses of the merge-base and of head, one warm-up start of each first, the two interleaved, the order swapped on each load (base, head, head, base, …) so neither side always follows the other's page close and a slow stretch of the host weighs on both. */
+/** R8935d: `loads` page starts in Chromium against the built harnesses of the merge-base and of head, one warm-up start of each first, the two interleaved, the order swapped on each load (base, head, head, base, …) so neither side always follows the other's page close and a slow stretch of the host weighs on both. Each start reads the first Rail row and the first open of every surface. */
 export const measureStart = async (browser: Browser, origins: { base: string; head: string }, loads: number): Promise<StartPair> => {
   const context = await browser.newContext({ viewport: { width: 1512, height: 950 } });
   const empty = (): StartReadings => ({ firstRailRowMs: [], clickToLayoutMs: { pad: [], todo: [], changes: [] } });
@@ -93,17 +102,16 @@ export const measureStart = async (browser: Browser, origins: { base: string; he
 
   try {
     await context.addInitScript(PROBE);
-    await measureLoad(context, origins.base, "todo");
-    await measureLoad(context, origins.head, "todo");
+    await measureLoad(context, origins.base);
+    await measureLoad(context, origins.head);
 
-    for (const surface of SURFACES) {
-      for (let load = 0; load < loads; load++) {
-        for (const side of load % 2 === 0 ? (["base", "head"] as const) : (["head", "base"] as const)) {
-          const { firstRailRow, open } = await measureLoad(context, origins[side], surface);
+    for (let load = 0; load < loads; load++) {
+      for (const side of load % 2 === 0 ? (["base", "head"] as const) : (["head", "base"] as const)) {
+        const { firstRailRow, opens } = await measureLoad(context, origins[side]);
 
-          pair[side].firstRailRowMs.push(firstRailRow);
-          pair[side].clickToLayoutMs[surface].push(open);
-        }
+        pair[side].firstRailRowMs.push(firstRailRow);
+
+        for (const surface of SURFACES) pair[side].clickToLayoutMs[surface].push(opens[surface]);
       }
     }
   } finally {

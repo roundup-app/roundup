@@ -395,3 +395,28 @@ impl Default for NamingSettings {
         }
     }
 }
+
+/// PM1a: one tracked file of the Project folder that exists on disk.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct MapFile {
+    /// Relative to the Project folder.
+    pub path: String,
+    /// Lines in the working tree; 0 for an empty file, a binary file, a symlink and a submodule.
+    #[specta(type = specta_typescript::Number)]
+    pub lines: u64,
+}
+
+/// PM1b: a directory of the Project, with what it says about itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct MapDirectory {
+    /// Relative to the Project folder; empty for the Project folder.
+    pub path: String,
+    pub description: Option<String>,
+}
+
+/// `project.map`: the Project's tracked files and what each directory holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct ProjectMap {
+    pub files: Vec<MapFile>,
+    pub directories: Vec<MapDirectory>,
+}

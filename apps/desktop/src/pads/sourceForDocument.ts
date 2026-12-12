@@ -6,13 +6,45 @@ import type { MarkdownNode } from "@milkdown/kit/transformer";
 // Reuse: jsdiff 9.0.0 (the npm latest, modified 2026-04-13) aligns block arrays with an identity-aware comparator. Milkdown's
 // prosemirror-changeset 2.4.4 diffs document steps, not arrays under a caller comparator, and remark offers no diff.
 import { diffArrays } from "diff";
+import { withWidths } from "./tableWidths";
 
 const comparable = (node: DocumentNode): DocumentNode => {
   if (node.isLeaf) return node;
   const content: DocumentNode[] = [];
   node.forEach((child) => content.push(comparable(child)));
 
-  return node.type.create(node.type.name === "heading" ? { ...node.attrs, id: "" } : node.attrs, content, node.marks);
+  const cell = node.type.name === "table_cell" || node.type.name === "table_header";
+  const attrs = node.type.name === "heading" ? { ...node.attrs, id: "" } : cell ? { ...node.attrs, colwidth: null } : node.attrs;
+
+  return node.type.create(attrs, content, node.marks);
+};
+
+/** P9640b: kept blocks whose table was resized take the new delimiter row; the text before the first such block is carried over from `cursor`. */
+const resizeKept = (source: string, blocks: { from: number; to: number }[], nodes: DocumentNode[], cursor: number) => {
+  let text = "";
+
+  blocks.forEach((block, i) => {
+    const kept = source.slice(block.from, block.to);
+    const resized = withWidths(kept, nodes[i]!);
+
+    if (resized === kept) return;
+    text += source.slice(cursor, block.from) + resized;
+    cursor = block.to;
+  });
+
+  return { text, cursor };
+};
+
+const afterStartsOf = (changes: { added?: boolean; removed?: boolean; count: number }[]) => {
+  let at = 0;
+
+  return changes.map((change) => {
+    const start = at;
+
+    if (!change.removed) at += change.count;
+
+    return start;
+  });
 };
 
 const equal = (left: DocumentNode, right: DocumentNode) => comparable(left).eq(comparable(right));
@@ -113,6 +145,7 @@ export const sourceForDocument = (
 
   const removed = new Set<DocumentNode>();
   let index = 0;
+  const afterStarts = afterStartsOf(changes);
 
   for (const change of changes) {
     if (change.removed) change.value.forEach((node) => removed.add(node));
@@ -134,10 +167,10 @@ export const sourceForDocument = (
       const block = candidates[0]!;
       moved.add(before[blocks.indexOf(block)]!);
 
-      return originalSource.slice(block.from, block.to);
+      return withWidths(originalSource.slice(block.from, block.to), node);
     }
 
-    return serialize([node]);
+    return withWidths(serialize([node]), node);
   }).join(newline + newline);
 
   let result = "";
@@ -147,6 +180,10 @@ export const sourceForDocument = (
     const change = changes[c]!;
 
     if (!change.added && !change.removed) {
+      const resized = resizeKept(originalSource, blocks.slice(index, index + change.count), after.slice(afterStarts[c], afterStarts[c]! + change.count), cursor);
+      result += resized.text;
+      cursor = resized.cursor;
+
       index += change.count;
       continue;
     }
