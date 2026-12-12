@@ -91,6 +91,14 @@ export const settingsEntries = ({
       description: copy.codeEditorHint,
     },
     {
+      id: "linksHeader",
+      page: copy.settingsEditor,
+      group: copy.settingsEditor,
+      label: copy.linksHeader,
+      description: copy.linksHeaderHint,
+      hiddenHint: true,
+    },
+    {
       id: "quickAdd",
       page: copy.settingsShortcuts,
       group: copy.groupQuickAdd,

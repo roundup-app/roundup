@@ -371,6 +371,17 @@
   font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;
 }
+.worktree-chip-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+.worktree-chip-open:hover {
+  color: var(--text);
+}
 .worktree-chips {
   display: flex;
   flex: none;

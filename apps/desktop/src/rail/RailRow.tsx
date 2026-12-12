@@ -7,6 +7,7 @@ import { isDoor } from "../state/doorNode";
 import { useConnectedProject } from "../state/connectedProject";
 import "../keys/styles.css";
 import { copy } from "./copy";
+import { logFailureAs } from "../app/log";
 import { requestFeedback } from "../feedbackRequest";
 import { BusyButton } from "../ui/BusyButton";
 import { Show, createMemo, onCleanup } from "solid-js";
@@ -61,7 +62,16 @@ const WorktreeChips = (props: { id: string }) => {
 
   return <span class="worktree-chips row-secondary" data-no-drag="">
         <Show when={facts()?.ci}>{ci => <Tip kind="changing" text={copy.worktreeReadAgo(aged(ci()).trim())} disabled={!ci().stale}>{trigger => <span {...trigger()} class="worktree-chip" role="img" data-state={ci().state} data-stale={String(ci().stale)} aria-label={copy.worktreeCiText(ci().state, ci().stale, true) + aged(ci())}>{copy.worktreeCiGlyph(ci().state)} {copy.ci}<Show when={ci().stale}><span class="worktree-stale">{copy.worktreeStale}</span></Show></span>}</Tip>}</Show>
-        <Show when={facts()?.pr}>{pr => <Tip kind="changing" text={copy.worktreeReadAgo(aged(pr()).trim())} disabled={!pr().stale}>{trigger => <span {...trigger()} class="worktree-chip" role="img" data-state={pr().draft === undefined ? "pr" : pr().draft ? "draft" : "open"} data-stale={String(pr().stale)} aria-label={[copy.worktreePrState(pr().number, pr().stale) + aged(pr()), ...(pr().draft === undefined ? [] : [copy.worktreePrKind(pr().draft!)])].join(copy.comma)}>{copy.worktreePrText(pr().number, false)}<Show when={pr().draft !== undefined}> {copy.worktreePrKind(pr().draft!)}</Show><Show when={pr().stale}><span class="worktree-stale">{copy.worktreeStale}</span></Show></span>}</Tip>}</Show>
+        <Show when={facts()?.pr}>{pr => {
+          const label = () => [copy.worktreePrState(pr().number, pr().stale) + aged(pr()), ...(pr().draft === undefined ? [] : [copy.worktreePrKind(pr().draft!)])];
+          const body = () => <>{copy.worktreePrText(pr().number, false)}<Show when={pr().draft !== undefined}> {copy.worktreePrKind(pr().draft!)}</Show><Show when={pr().stale}><span class="worktree-stale">{copy.worktreeStale}</span></Show></>;
+          const state = () => pr().draft === undefined ? "pr" : pr().draft ? "draft" : "open";
+
+          // U7371d: with a url the chip is a button; a click opens it once and selects nothing.
+          return <Tip kind="changing" text={copy.worktreeReadAgo(aged(pr()).trim())} disabled={!pr().stale}>{trigger => <Show when={pr().url} fallback={<span {...trigger()} class="worktree-chip" role="img" data-state={state()} data-stale={String(pr().stale)} aria-label={label().join(copy.comma)}>{body()}</span>}>{url =>
+            <button {...trigger()} {...ownKeys} type="button" class="worktree-chip worktree-chip-open" data-state={state()} data-stale={String(pr().stale)} aria-label={[...label(), copy.worktreePrOpens].join(copy.comma)}
+              onClick={event => { event.stopPropagation(); void connected.app.openTarget({ kind: "url", url: url() }).catch(logFailureAs(copy.openPrLog, undefined)); }}>{body()}</button>}</Show>}</Tip>;
+        }}</Show>
   </span>;
 };
 

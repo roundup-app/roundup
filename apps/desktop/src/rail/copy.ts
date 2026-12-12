@@ -137,6 +137,8 @@ export const copy = {
   ci: sharedCopy.ci,
   worktreePrText: sharedCopy.worktreePrText,
   worktreePrState: (number: number, stale: boolean) => `PR ${sharedCopy.worktreePrText(number, stale)}`,
+  worktreePrOpens: "opens in the browser",
+  openPrLog: "Pull request open failed",
   worktreePrKind: (draft: boolean) => draft ? "draft" : "open",
   worktreeStale: staleSuffix,
   worktreeAge: (age: string) => ` ${age}`,

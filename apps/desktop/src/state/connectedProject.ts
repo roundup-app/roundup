@@ -5,7 +5,7 @@ import { createTodoUndo } from "./undo";
 import type { RpcMethodName } from "@contracts/methods";
 import { retryRead } from "../app/seam";
 import { notesFor } from "../changes/notes";
-import { withAppSettings } from "../settings/preferences";
+import { appSettings, withAppSettings } from "../settings/preferences";
 import { createImport } from "./importState";
 import { draftStorage } from "./storage";
 import { copy } from "./copy";
@@ -271,6 +271,9 @@ export const connectProject = async (
 
     throw closed();
   }
+
+  // LH30: the Daemon learns the Links header preference on connecting and on each change.
+  runWithOwner(children, () => createEffect(() => appSettings().linksHeader, on => { void app.rpc("agent.linksHeader", { on }).catch(cause => logFailure(copy.linksHeaderLog, cause)); }));
 
   // NA6: from here the Daemon can relay `action.list` and `action.run` to this window.
   serveActions(app).catch(error => logFailure(copy.actionsUnregistered, error));

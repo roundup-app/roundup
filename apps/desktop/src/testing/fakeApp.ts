@@ -60,6 +60,7 @@ const emptyReads: Handlers = {
   "agent.printedCommands": () => ({ commands: [] }),
   "agent.made": () => [],
   "agent.dir": () => ({ path: "/p" }),
+  "agent.linksHeader": () => null,
   "terminal.list": () => [],
   "workstream.queue": () => ({ entries: [], running: 0, cap: 1 }),
   "project.resources": ({ id }) => ({ id, memory_bytes: -1, cpu_percent: -1, disk_bytes: null }),
