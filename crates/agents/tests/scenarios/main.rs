@@ -40,6 +40,7 @@ mod oc8788_state_held;
 mod orders;
 mod osw_owned_by_shell;
 mod parked_signal;
+mod pm1_project_map;
 mod prepared_observer;
 mod prepared_support;
 mod ps9;

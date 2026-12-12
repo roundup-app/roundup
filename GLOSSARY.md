@@ -34,6 +34,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Extra directories (`extraDirs`, `agent.spawn`, `rup agent spawn --dir`: folders a parent names at spawn, each a vendor `--add-dir`) | Extra folders | — |
 | Project start (`StartParams`, `StartKind`, `StartedRow`, `project.start`, `StartFailed`) | same | — |
 | Cross-Project Todo call (`TodoUpdateParams`, `TodoAssignParams`, `project.todoUpdate`, `project.todoAssign`: a Todo of another open Project changed through the App, starting no Agent there) | same | — |
+| Project map (`project.map`, `ProjectMap`, `MapFile`, `MapDirectory`: the Project's tracked files with their lines, and what each directory says about itself, read on each call) | Map | — |
 | Opened Project (`Opened`, `project.open`, `openRequested`) | same | — |
 | Project opening (`createProjectOpening`, `ProjectOpening`, `ProjectRequest`, `Confirmation`) | Open Project | — |
 | App registration (`registration`, `action.closed`) | none | — |
@@ -353,6 +354,11 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | CI note (`AgentNode.takes_notes`, `ci_notes`: a note to a running CI Agent, pushed to `refs/roundup/notes/<run key>/<n>` and given to the Agent once when its turn ends; `takes_notes` says on a CI Agent's node whether the Project's switch lets it take one) | Note to a running CI Agent | — |
 | Exec (`herdr::Conn::exec`, `worktree::Machines`) | same | — |
 | Bridge (`Bridges`, `bridge::Link`) | same | tunnel |
+| Share (`share` module, `share.*`: a Workstream the owner shares with Guests over Tailcat, reached through the Bridge) | Share | invite, collaborator, member |
+| Share link (`ShareLink`: the link that lets a person knock; it admits nobody, takes no new knock after 7 days or once revoked, and accepted Guests stay) | Share link | invite |
+| Knock (`Knock`, `share.knock`, `share.prove`: a person's request through a Share link, proving their GitHub login with an ssh key GitHub lists) | Knock | invite |
+| Knock words (`KnockWords`: the 4 words both screens show, which the owner compares before accepting) | Compare 4 words | — |
+| Guest (`ActorKind::Guest`: an accepted person, named by GitHub login, whose Agents run on their own Mac and login) | same | collaborator, member |
 | Spool (`rup`'s `spool`, `~/.rupq/spool`) | same | — |
 | Away (a Machine's `away`) | away | — |
 | Daemon | same | — |

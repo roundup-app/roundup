@@ -151,6 +151,7 @@ export const CONTRACT = {
     "project.get": "9e13168ca3fdc9f9",
     "project.importCommit": "4e0b7f511051067a",
     "project.importDiscover": "5e6586583f8fc491",
+    "project.map": "c1e6648f6faa5fee",
     "project.open": "62e397d20a7fe6d1",
     "project.prepareDirectory": "ff411b9863d8ade2",
     "project.rename": "3de99d829e97277f",
