@@ -403,6 +403,10 @@ fn with_github(state: &mut WorktreeState, github: &github_fold::Folded, head: Op
             stale: behind,
             draft: pull.draft,
             read_at: github.read_at,
+            url: pull
+                .html_url
+                .starts_with("https://")
+                .then(|| pull.html_url.clone()),
         })
     });
 }

@@ -53,7 +53,7 @@ async fn lh1_link_like_text_calls_the_model() {
         "see roundup://agent/1?project=p".to_owned(),
     ] {
         let model = model(Ok(LinkSet::default()));
-        let got = answer(&model, &text, &LinkSet::default(), None).await;
+        let got = answer(&model, true, &text, &LinkSet::default(), None).await;
         assert_eq!(got, Ok(Some(LinkSet::default())), "{text}");
         assert_eq!(model.calls.load(Ordering::SeqCst), 1, "{text}");
     }
@@ -65,7 +65,11 @@ async fn lh1_text_without_a_link_calls_no_model_and_keeps_the_set() {
     let last = set([entry(LinkKind::Pr, PR)]);
     // Lower case, no hyphen-digits, no port: nothing link-like.
     for text in ["plain prose, abc-123 and localhost only", "a blinker"] {
-        assert_eq!(answer(&model, text, &last, None).await, Ok(None), "{text}");
+        assert_eq!(
+            answer(&model, true, text, &last, None).await,
+            Ok(None),
+            "{text}"
+        );
     }
     assert_eq!(model.calls.load(Ordering::SeqCst), 0);
 }
@@ -101,7 +105,7 @@ async fn lh2_an_answer_becomes_the_agents_set() {
     ]);
     let model = model(Ok(wanted.clone()));
     assert_eq!(
-        answer(&model, &text, &LinkSet::default(), None).await,
+        answer(&model, true, &text, &LinkSet::default(), None).await,
         Ok(Some(wanted))
     );
 }
@@ -109,7 +113,7 @@ async fn lh2_an_answer_becomes_the_agents_set() {
 #[tokio::test]
 async fn lh2_a_bad_or_failed_answer_keeps_the_set_and_logs() {
     let model = model(Err("absent or invalid structured output: eof".into()));
-    let got = answer(&model, PR, &set([entry(LinkKind::Pr, PR)]), None).await;
+    let got = answer(&model, true, PR, &set([entry(LinkKind::Pr, PR)]), None).await;
     // The cause reaches the caller, which logs it and changes nothing.
     assert_eq!(
         got,
@@ -226,14 +230,28 @@ impl LinksModel for Slow {
 #[tokio::test(start_paused = true)]
 async fn lh16_a_slow_answer_within_the_limit_becomes_the_set() {
     let model = Slow(std::time::Duration::from_secs(4));
-    let got = answer(&model, &format!("opened {PR}"), &LinkSet::default(), None).await;
+    let got = answer(
+        &model,
+        true,
+        &format!("opened {PR}"),
+        &LinkSet::default(),
+        None,
+    )
+    .await;
     assert_eq!(got, Ok(Some(set([entry(LinkKind::Pr, PR)]))));
 }
 
 #[tokio::test(start_paused = true)]
 async fn lh16_a_call_past_the_limit_is_killed() {
     let model = Slow(std::time::Duration::from_secs(16 + 60));
-    let got = answer(&model, &format!("opened {PR}"), &LinkSet::default(), None).await;
+    let got = answer(
+        &model,
+        true,
+        &format!("opened {PR}"),
+        &LinkSet::default(),
+        None,
+    )
+    .await;
     assert_eq!(got, Err("timed out after 15 s".to_owned()));
 }
 
@@ -280,7 +298,7 @@ async fn sn1_a_failed_call_retries_once_and_logs_only_the_second_failure() {
         calls: AtomicUsize::new(0),
     };
     assert_eq!(
-        answer(&twice, &text, &LinkSet::default(), None).await,
+        answer(&twice, true, &text, &LinkSet::default(), None).await,
         Err("boom".to_owned())
     );
     assert_eq!(twice.calls.load(Ordering::SeqCst), 2);
@@ -292,7 +310,14 @@ async fn sn1_a_retry_that_answers_writes_no_line() {
         fails: 1,
         calls: AtomicUsize::new(0),
     };
-    let got = answer(&once, &format!("opened {PR}"), &LinkSet::default(), None).await;
+    let got = answer(
+        &once,
+        true,
+        &format!("opened {PR}"),
+        &LinkSet::default(),
+        None,
+    )
+    .await;
     assert_eq!(got, Ok(Some(LinkSet::default())));
     assert_eq!(once.calls.load(Ordering::SeqCst), 2);
 }
@@ -391,4 +416,28 @@ fn lh28_a_path_outside_the_folder_or_a_missing_file_is_dropped() {
         Some(&inside),
     );
     assert_eq!(got.entries, vec![entry(LinkKind::Pr, PR)]);
+}
+
+#[tokio::test]
+async fn lh30_off_runs_no_gate_and_no_model_call() {
+    let model = model(Ok(LinkSet::default()));
+    let last = set([entry(LinkKind::Pr, PR)]);
+    let got = answer(&model, false, &format!("opened {PR}"), &last, None).await;
+    assert_eq!(got, Ok(None));
+    assert_eq!(model.calls.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn lh30_on_again_runs_the_gate_from_the_next_turn() {
+    let model = model(Ok(LinkSet::default()));
+    let text = format!("opened {PR}");
+    assert_eq!(
+        answer(&model, false, &text, &LinkSet::default(), None).await,
+        Ok(None)
+    );
+    assert_eq!(
+        answer(&model, true, &text, &LinkSet::default(), None).await,
+        Ok(Some(LinkSet::default()))
+    );
+    assert_eq!(model.calls.load(Ordering::SeqCst), 1);
 }

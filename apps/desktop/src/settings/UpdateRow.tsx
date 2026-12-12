@@ -86,7 +86,6 @@ export const UpdateRow = (props: { program: Program; updates: Updates }) => {
 /** U7208h: the Look for updates switch, its hint shown under the label. */
 export const LookForUpdates = (props: { updates: Updates; onChange: (looking: boolean) => void }) => (
   <Switch
-    class="settings-look-for-updates"
     showDescription
     description={props.updates.looking() ? copy.lookForUpdatesHint : copy.updatesOff}
     checked={props.updates.looking()}

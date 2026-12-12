@@ -27,6 +27,7 @@
     Method { name: "agent.adopt", params: "agent_AdoptParams", result: "agent_RailNode" },
     Method { name: "agent.discard", params: "agent_NodeId", result: "null" },
     Method { name: "agent.links", params: "agent_NodeId", result: "links_LinkSet" },
+    Method { name: "agent.linksHeader", params: "links_LinksHeaderParams", result: "null" },
     Method { name: "agent.commands", params: "agent_NodeId", result: "agent_SessionCommands" },
     Method { name: "agent.spawnPrompt", params: "agent_NodeId", result: "agent_SpawnPrompt" },
     Method { name: "agent.setOrder", params: "agent_SetOrderParams", result: "agent_RailNode" },

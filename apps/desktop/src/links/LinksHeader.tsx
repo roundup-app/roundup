@@ -12,6 +12,7 @@ import { IconButton } from "../ui/IconButton";
 import { inlineFor, LinksView, specOf } from "./catalogue";
 import { copy } from "./copy";
 import { logFailureAs } from "../app/log";
+import { appSettings } from "../settings/preferences";
 
 
 /**
@@ -95,7 +96,7 @@ export const LinksHeader = (props: { active: () => boolean }) => {
   };
 
   return (
-    <Show when={props.active() && door()}>
+    <Show when={appSettings().linksHeader && props.active() && door()}>
       {node => (
         <div ref={watch} class="links-header" role="group" aria-label={copy.region} data-open={open() ? "" : undefined} data-agent={node().id}>
           <Show when={open()}><LinksView spec={spec(node().id)} env={env} shown={inlineFor(width(), total(node().id))} /></Show>

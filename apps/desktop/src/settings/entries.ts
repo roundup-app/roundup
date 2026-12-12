@@ -23,6 +23,45 @@ type Live = {
   numericFields: readonly { name: string; label: string; hint: string }[];
 };
 
+/** The entries no live fact gates: shortcuts, Pads and appearance. */
+const shortcutAndLookEntries: Entry[] = [
+  {
+    id: "quickAdd",
+    page: copy.settingsShortcuts,
+    group: copy.groupQuickAdd,
+    label: copy.quickAddTodo,
+    description: copy.quickAddHint,
+  },
+  {
+    id: "quickAddAnywhere",
+    page: copy.settingsShortcuts,
+    group: copy.groupQuickAdd,
+    label: copy.quickAddAnywhere,
+    description: copy.quickAddAnywhereHint,
+  },
+  {
+    id: "padWidth",
+    page: copy.settingsPads,
+    group: copy.settingsPads,
+    label: copy.defaultWidth,
+    description: copy.defaultWidthHint,
+  },
+  {
+    id: "mode",
+    page: copy.settingsAppearance,
+    group: copy.groupTheme,
+    label: copy.settingsAppearance,
+    description: copy.modeHint,
+  },
+  {
+    id: "interfaceScale",
+    page: copy.settingsAppearance,
+    group: copy.groupTheme,
+    label: copy.interfaceScale,
+    description: copy.interfaceScaleHint,
+  },
+];
+
 /** U5243a: every control the search ranks, whether its page is showing or not. */
 export const settingsEntries = ({
   project,
@@ -91,40 +130,14 @@ export const settingsEntries = ({
       description: copy.codeEditorHint,
     },
     {
-      id: "quickAdd",
-      page: copy.settingsShortcuts,
-      group: copy.groupQuickAdd,
-      label: copy.quickAddTodo,
-      description: copy.quickAddHint,
+      id: "linksHeader",
+      page: copy.settingsEditor,
+      group: copy.settingsEditor,
+      label: copy.linksHeader,
+      description: copy.linksHeaderHint,
+      hiddenHint: true,
     },
-    {
-      id: "quickAddAnywhere",
-      page: copy.settingsShortcuts,
-      group: copy.groupQuickAdd,
-      label: copy.quickAddAnywhere,
-      description: copy.quickAddAnywhereHint,
-    },
-    {
-      id: "padWidth",
-      page: copy.settingsPads,
-      group: copy.settingsPads,
-      label: copy.defaultWidth,
-      description: copy.defaultWidthHint,
-    },
-    {
-      id: "mode",
-      page: copy.settingsAppearance,
-      group: copy.groupTheme,
-      label: copy.settingsAppearance,
-      description: copy.modeHint,
-    },
-    {
-      id: "interfaceScale",
-      page: copy.settingsAppearance,
-      group: copy.groupTheme,
-      label: copy.interfaceScale,
-      description: copy.interfaceScaleHint,
-    },
+    ...shortcutAndLookEntries,
     {
       id: "lookForUpdates",
       page: copy.settingsUpdates,

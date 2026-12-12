@@ -190,6 +190,8 @@ export const copy = {
   codeEditor: "Code editor",
   codeEditorHint: "Opens the text files you click in Terminals, changes and the Rail.",
   editorAutomatic: "Automatic",
+  linksHeader: "Links header",
+  linksHeaderHint: "Show each Agent's links above its Terminal.",
   settingsShortcuts: "Shortcuts",
   settingsAppearance: "Appearance",
   settingsAlerts: sharedCopy.alerts,

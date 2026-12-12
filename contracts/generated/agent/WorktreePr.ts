@@ -8,4 +8,6 @@ export type WorktreePr = {
 	draft?: boolean,
 	/**  WF8928g: when GitHub last answered, in seconds since the Unix epoch. */
 	read_at?: number,
+	/**  U7371d: the pull's `html_url`, an `https` GitHub address. Omitted when GitHub gave none. */
+	url?: string,
 };

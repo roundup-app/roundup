@@ -69,14 +69,16 @@ pub(crate) fn bounded(text: &str) -> &str {
     text.get(start..).unwrap_or_default()
 }
 
-/// LH1–LH3: the Agent's new set for `text`, or `None` when no call ran.
+/// LH1–LH3: the Agent's new set for `text`, or `None` when no call ran. LH30: with the header off
+/// (`header`), no gate read and no call run.
 pub(crate) async fn answer(
     model: &dyn LinksModel,
+    header: bool,
     text: &str,
     last: &LinkSet,
     dir: Option<&Path>,
 ) -> Result<Option<LinkSet>, String> {
-    if !gate(text) {
+    if !header || !gate(text) {
         return Ok(None);
     }
     let text = bounded(text);

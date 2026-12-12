@@ -265,6 +265,18 @@ impl Agents {
         self.spots(&p.id, p.group).await
     }
 
+    async fn agent_links_header(
+        &self,
+        ctx: &Ctx,
+        p: contracts::links::LinksHeaderParams,
+    ) -> Result<(), RpcError> {
+        if ctx.actor.kind == contracts::ActorKind::Agent {
+            return Err(RpcError::forbidden("only the user sets the Links header"));
+        }
+        self.shared.events.links.set_header(p.on);
+        Ok(())
+    }
+
     async fn agent_dir(
         &self,
         ctx: &Ctx,

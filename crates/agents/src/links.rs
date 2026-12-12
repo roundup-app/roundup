@@ -36,6 +36,8 @@ impl LinksModel for Absent {
 /// LH4: the last set of each Agent, and how far each Agent's transcript has been read.
 #[derive(Default)]
 pub(crate) struct Links {
+    /// LH30: the App's `Links header` preference, kept as Off so a Daemon that was never told reads On.
+    header_off: std::sync::atomic::AtomicBool,
     sets: Mutex<HashMap<String, LinkSet>>,
     read: Mutex<HashMap<String, (PathBuf, u64)>>,
 }
@@ -183,6 +185,17 @@ pub(crate) fn log_failure(path: &Path, id: &str, name: &str, effect: &str, cause
     let _ = std::fs::write(path, format!("{text}{line}\n"));
 }
 
+impl Links {
+    pub(crate) fn header_on(&self) -> bool {
+        !self.header_off.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub(crate) fn set_header(&self, on: bool) {
+        self.header_off
+            .store(!on, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 impl Shared {
     /// LH1: at an Agent's Stop, read the turn text and, for link-like text, run the call off every
     /// lock. A turn that runs no call, a failed call or an unparsable answer keeps the set and
@@ -211,6 +224,7 @@ impl Shared {
             let dir = shared.dir_of(&id).await.ok().map(PathBuf::from);
             match claude_code::links::answer(
                 &*shared.events.links_model,
+                shared.events.links.header_on(),
                 &text,
                 &last,
                 dir.as_deref(),

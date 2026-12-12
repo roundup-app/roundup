@@ -6,15 +6,15 @@ import type { JSX } from "@solidjs/web";
 
 /** A labelled switch over ui-sdk; the caller supplies the acknowledged value. */
 export const Switch = (props: { class?: string; checked: boolean; disabled?: boolean; invalid?: boolean; description?: string; showDescription?: boolean; onCheckedChange: (checked: boolean) => void; children: JSX.Element }): JSX.Element => {
-  const descriptionId = createUniqueId();
+  const descriptionId = createUniqueId(), labelId = createUniqueId();
 
   return (
     <label class={`app-switch ${props.class ?? ""}`} data-disabled={props.disabled ? "" : undefined} data-invalid={props.invalid ? "" : undefined}>
-      <UiSwitch class="app-switch-track" checked={props.checked} disabled={props.disabled ?? false} data-invalid={props.invalid ? "" : undefined} aria-invalid={props.invalid ? "true" : undefined} aria-describedby={props.description ? descriptionId : undefined}
+      <UiSwitch class="app-switch-track" checked={props.checked} disabled={props.disabled ?? false} data-invalid={props.invalid ? "" : undefined} aria-invalid={props.invalid ? "true" : undefined} aria-labelledby={labelId} aria-describedby={props.description ? descriptionId : undefined}
         onCheckedChange={checked => props.onCheckedChange(checked)}>
         <SwitchThumb class="app-switch-thumb" />
       </UiSwitch>
-      <span class="app-switch-label">{props.children}</span>
+      <span id={labelId} class="app-switch-label">{props.children}</span>
       <Show when={props.description}><span id={descriptionId} class="app-switch-description" aria-hidden={props.showDescription ? "true" : undefined} hidden={!props.showDescription}>{props.description}</span></Show>
     </label>
   );
