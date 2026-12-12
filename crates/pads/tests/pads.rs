@@ -6,6 +6,8 @@ mod creator;
 mod deletion_keys;
 #[path = "pads/export_images.rs"]
 mod export_images;
+#[path = "pads/history.rs"]
+mod history;
 #[path = "pads/homes.rs"]
 mod homes;
 #[path = "pads/list_rows.rs"]
