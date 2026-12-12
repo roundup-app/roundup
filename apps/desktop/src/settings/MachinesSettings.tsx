@@ -8,7 +8,7 @@ import { createMessageToast } from "../ink/messageToast";
 import { AddMachineDialog, type AddOutcome, type InstallOutcome } from "./AddMachineDialog";
 import { copy } from "./copy";
 import { BusyButton } from "../ui/BusyButton";
-import { installFailure, kindOf, machineFailure } from "./machineFailure";
+import { coreMissing, installFailure, machineFailure } from "./machineFailure";
 
 type Page = { machines: Machine[]; version: string; failure: string | null };
 
@@ -82,7 +82,7 @@ export const MachinesSettings = (props: { app: App; project: () => string | null
     } catch (error) {
       if (!(error instanceof Error)) throw error;
 
-      if (host && kindOf(error.message) === "hc_missing") return { missing: true };
+      if (host && coreMissing(error)) return { missing: true };
 
       return { failure: machineFailure(error, "add", name) };
     }

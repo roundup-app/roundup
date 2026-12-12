@@ -27,3 +27,6 @@ export const installFailure = (error: Error, host: string): string => {
 
   return copy.installCoreFailed(host, cause.includes("{") ? "" : cause);
 };
+
+/** MC85: whether `machine.add` failed because the host has no herdr-core. */
+export const coreMissing = (error: Error): boolean => kindOf(error.message) === "hc_missing";
