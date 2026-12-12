@@ -4,6 +4,7 @@ import { Field } from "../ui/Field";
 import { DialogFailure } from "../ink/MountedLine";
 import { copy } from "./copy";
 import { BusyButton } from "../ui/BusyButton";
+import { Icon } from "../ink/Icon";
 
 /** What adding a Machine came to: it is on the page, it failed with a sentence, or its Host has no herdr-core (MC85). */
 export type AddOutcome = { added: true } | { failure: string } | { missing: true };
@@ -99,7 +100,7 @@ export const AddMachineDialog = (props: {
                     </div>
                   </Show>
                   <div class="add-machine-offer">
-                    <Show when={offer().step === "offer"} fallback={<p class={["settings-hint", { ink: offer().step === "failed" }]} data-kind={offer().step === "failed" ? "error" : undefined} role="status">{offerText(host, offer())}</p>}>
+                    <Show when={offer().step === "offer"} fallback={<p class={["settings-hint", { ink: offer().step === "failed" }]} data-kind={offer().step === "failed" ? "error" : undefined} role="status">{offer().step === "failed" ? <Icon name="x" /> : null}{offerText(host, offer())}</p>}>
                       <p class="settings-hint">{copy.coreNotInstalled(host)}</p>
                       <pre class="add-machine-command"><code>{copy.installCoreCommand}</code></pre>
                       <p class="settings-hint">{copy.installThenPath}</p>
