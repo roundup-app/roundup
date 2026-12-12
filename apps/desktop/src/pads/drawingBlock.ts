@@ -22,7 +22,7 @@ export type CanvasProps = {
   UIOptions: { canvasActions: Record<string, boolean> };
   onChange(elements: readonly CanvasElement[], view?: CanvasView): void;
   /** Called once with the canvas handle; the Pad fits the scene to the canvas through it. */
-  excalidrawAPI(api: { updateScene(scene: { elements: readonly CanvasElement[] }): void; scrollToContent(target: readonly CanvasElement[], options: { fitToViewport: boolean; viewportZoomFactor: number }): void }): void;
+  excalidrawAPI(api: { refresh(): void; updateScene(scene: { elements?: readonly CanvasElement[]; appState?: CanvasView }): void; scrollToContent(target: readonly CanvasElement[], options: { fitToViewport: boolean; viewportZoomFactor: number }): void }): void;
 };
 
 /** The calls the Pad makes of Excalidraw. */
@@ -213,6 +213,26 @@ export const mountDrawing = (canvas: CanvasApi): VisualMount => (host, { text, r
       }),
       );
     };
+
+    // VF1: the box changes size in and out of full screen. Excalidraw re-measures it, then the scene fits the room it has; leaving puts the view back where the Pad had it.
+    let inline: CanvasView | undefined;
+
+    // listener-owner: the host belongs to this block, which the Pad drops with it.
+    host.addEventListener("visual-full", (event) => {
+      const open = event instanceof CustomEvent && event.detail?.open === true;
+
+      if (open) inline ??= { ...view };
+      requestAnimationFrame(() => {
+        api?.refresh();
+        requestAnimationFrame(() => {
+          if (open) api?.scrollToContent(elements, { fitToViewport: true, viewportZoomFactor: 0.9 });
+          else if (inline) {
+            api?.updateScene({ appState: inline });
+            inline = undefined;
+          }
+        });
+      });
+    });
 
     const { mark } = boxTargets({ host, surface, elements, boxes: isScene(text) ? new Map() : boxesOf(text), view: () => view, editing: () => editing });
 
