@@ -143,22 +143,29 @@ const before = (row: DocumentNode, column: number) => {
   return size;
 };
 
+const tableOf = (view: EditorView, pos: number) => {
+  const block = view.nodeDOM(pos);
+  const table = block instanceof HTMLElement ? block.querySelector("tbody[data-content-dom]")?.parentElement : null;
+
+  return table instanceof HTMLTableElement ? table : null;
+};
+
+const colgroupOf = (table: HTMLTableElement) => {
+  const first = table.firstElementChild;
+
+  return first instanceof HTMLTableColElement && first.nodeName === "COLGROUP" ? first : null;
+};
+
 /** The colgroup Crepe's table lacks, so the drag's own preview and the saved widths draw on the same columns; a table with no widths keeps it empty, so the preview never writes into the table body. */
 const draw = (view: EditorView, missingOnly = false) => {
   for (const { node, pos } of tables(view.state.doc)) {
-    const block = view.nodeDOM(pos);
-    const table = block instanceof HTMLElement ? block.querySelector("tbody[data-content-dom]")?.parentElement : null;
+    const table = tableOf(view, pos);
+    const existing = table && colgroupOf(table);
 
-    if (!(table instanceof HTMLTableElement)) continue;
-    const first = table.firstElementChild;
-    let colgroup = first instanceof HTMLTableColElement && first.nodeName === "COLGROUP" ? first : null;
+    if (!table || (missingOnly && existing)) continue;
+    const colgroup = existing || table.prepend(document.createElement("colgroup")) || colgroupOf(table);
 
-    if (missingOnly && colgroup) continue;
-
-    if (!colgroup) {
-      colgroup = document.createElement("colgroup");
-      table.prepend(colgroup);
-    }
+    if (!colgroup) continue;
 
     if (columnWidths(node)) {
       updateColumnsOnResize(node, colgroup, table, minimum);
