@@ -280,16 +280,13 @@ export const AppSettings = (props: { app: App; project: () => string | null; con
     ),
     naming: () => <Deferred load={() => import("./NamingSettings")} label={copy.automaticRenaming}>{module => <module.NamingSettings app={props.app} />}</Deferred>,
     codeEditor: () => {
-      const saved = appSettings().codeEditor;
-      const installed = editors() ?? [];
+      const saved = appSettings().codeEditor, installed = editors() ?? [];
 
       return <Select label={copy.codeEditor} description={copy.codeEditorHint} value={saved}
         choices={[{ value: "", label: copy.editorAutomatic }, ...installed.map(({ id, name }) => ({ value: id, label: name })), ...saved && !installed.some(({ id }) => id === saved) ? [{ value: saved, label: saved }] : []]}
         onValueChange={codeEditor => void save({ codeEditor })} />;
     },
-    linksHeader: () => (
-        <Switch description={copy.linksHeaderHint} checked={appSettings().linksHeader} onCheckedChange={linksHeader => save({ linksHeader })}>{copy.linksHeader}</Switch>
-    ),
+    linksHeader: () => <Switch description={copy.linksHeaderHint} checked={appSettings().linksHeader} onCheckedChange={linksHeader => save({ linksHeader })}>{copy.linksHeader}</Switch>,
     fontFamily: () => <>
         <Select label={copy.fontFamily} description={setByFile("fontFamily") ? copy.setByFile("look.json") : copy.fontFamilyHint} disabled={setByFile("fontFamily")} value={appSettings().fontFamily}
           choices={[{ value: "", label: copy.settingsDefault }, ...[...new Set(["Fira Code", "Menlo", "Monaco", "monospace", appSettings().fontFamily].filter(Boolean))].map(value => ({ value, label: value }))]}
