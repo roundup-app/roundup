@@ -5,6 +5,7 @@ import { createMemo, createSignal, For, Show, untrack } from "solid-js";
 import { SegmentGroup } from "../ui/SegmentGroup";
 import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from "@ui-sdk/solid/slider";
 import { copy } from "./copy";
+import { showUnreadable } from "./visualBlocks";
 import type { VisualMount } from "./visualBlocks";
 
 type Control = { name: string; unit: string; value: number | string; slider: { min: number; max: number; step: number } | null; choices: string[] };
@@ -177,18 +178,7 @@ export const mountToy = (onUse: (agent: string | null, fill: string) => void): V
 
   host.classList.add("visual-toy");
 
-  if ("error" in toy) {
-    const line = document.createElement("p");
-    const source = document.createElement("pre");
-
-    line.className = "visual-error";
-    line.textContent = toy.error;
-    line.setAttribute("role", "alert");
-    source.textContent = text;
-    host.replaceChildren(source, line);
-
-    return () => {};
-  }
+  if ("error" in toy) return showUnreadable(host, text, toy.error);
 
   const [values, setValues] = createSignal<Record<string, number | string>>(Object.fromEntries(toy.controls.map((control) => [control.name, control.value])));
   const read = (name: string) => toy.controls.find((control) => control.name === name);

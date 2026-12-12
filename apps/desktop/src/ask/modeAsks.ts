@@ -51,22 +51,35 @@ const watchAsks = (asking: Accessor<{ mode: string; item: string } | null>, spen
   });
 });
 
-/** PK3: a pick puts its text in the bar and the caret after it; an earlier pick's text is replaced, the user's own words stay after it. */
-const watchFills = (filling: Accessor<{ text: string } | null>, spend: () => void, bar: {
+type Fills = Pick<Panels, "filling" | "spendFill" | "placedFill" | "placeFill">;
+
+/** The bar's text without the pick's text that leads it. */
+const withoutFill = (text: string, fill: string) => fill !== "" && text.startsWith(fill) ? text.slice(fill.length) : text;
+
+/** PK3: a pick puts its text in the bar and the caret after it; an earlier pick's text is replaced, the user's own words stay after it. A closed bar, dismissed or sent, holds no pick's text. */
+const watchFills = (fills: Fills, bar: {
   open: () => void;
+  over: Accessor<boolean>;
   text: () => string;
   setText: (value: string) => void;
   field: () => HTMLTextAreaElement | undefined;
   setCaret: (at: number) => void;
 }): void => {
-  let last = "";
+  createEffect(createMemo(bar.over), open => {
+    if (open) return;
+    const kept = withoutFill(bar.text(), fills.placedFill());
 
-  createEffect(filling, request => {
+    fills.placeFill("");
+
+    if (kept !== bar.text()) bar.setText(kept);
+  });
+
+  createEffect(fills.filling, request => {
     if (!request) return;
-    spend();
-    const kept = last !== "" && bar.text().startsWith(last) ? bar.text().slice(last.length) : bar.text();
+    fills.spendFill();
+    const kept = withoutFill(bar.text(), fills.placedFill());
 
-    last = request.text;
+    fills.placeFill(request.text);
     bar.open();
     bar.setText(request.text + kept);
 
@@ -84,7 +97,7 @@ const watchFills = (filling: Accessor<{ text: string } | null>, spend: () => voi
 };
 
 /** EP20, PK3: what a panel's ask button or a Pad's pick puts in the Ask bar. Each request applies once: opening the bar later never replays it. */
-export const watchPanelAsks = (panels: Pick<Panels, "asking" | "spendAsk" | "filling" | "spendFill">, bar: Parameters<typeof watchAsks>[2]): void => {
+export const watchPanelAsks = (panels: Pick<Panels, "asking" | "spendAsk"> & Fills, bar: Parameters<typeof watchAsks>[2] & Parameters<typeof watchFills>[1]): void => {
   watchAsks(panels.asking, panels.spendAsk, bar);
-  watchFills(panels.filling, panels.spendFill, bar);
+  watchFills(panels, bar);
 };

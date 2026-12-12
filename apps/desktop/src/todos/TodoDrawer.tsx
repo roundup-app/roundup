@@ -256,7 +256,7 @@ const TodoDrawerBody = (props: DrawerProps & { navigation: string | null }) => {
     const opening = drawer.content();
     const focus = captureFocus();
     setDeleting(true);
-    void drafts.undo.remove([id], `todo:${id}`).then(async removed => {
+    void drafts.undo.remove([id], `todo:${id}`, { [id]: todo()?.title ?? "" }).then(async removed => {
       if (removed) { setRemovedByMe(true);
  await props.todos.reload();
 

@@ -201,7 +201,7 @@ export const Todos = () => {
     noun: copy.todos,
     replace: selection.replace, clear: selection.clear, cancelSelection: selection.cancel,
     blocked: () => connected.drafts.undo.pending() || connected.drafts.undo.uncertain(),
-    remove: ids => connected.drafts.undo.removeTodos(ids, shelf ? "shelf" : "todos"),
+    remove: ids => connected.drafts.undo.removeTodos(ids, shelf ? "shelf" : "todos", Object.fromEntries([...listed(), ...foldedDone(), ...done()].map(todo => [todo.id, todo.title]))),
     reload: async () => {
       await todos.reload();
 
