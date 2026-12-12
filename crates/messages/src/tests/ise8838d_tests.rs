@@ -143,3 +143,56 @@ async fn b9724_a_send_answers_before_the_receivers_resume_finishes() {
     tokio::time::sleep(std::time::Duration::from_secs(40)).await;
     assert_eq!(*slow.0.lock().unwrap(), 1);
 }
+
+#[tokio::test(start_paused = true)]
+async fn b9724_a_send_answers_before_a_slow_nudge_finishes() {
+    struct SlowNudge(StdMutex<bool>, RailNode);
+    #[async_trait]
+    impl Module for SlowNudge {
+        fn namespaces(&self) -> &'static [&'static str] {
+            &["agent", "rail"]
+        }
+        async fn call(&self, _: &Ctx, method: &str, _: Value) -> Result<Value, RpcError> {
+            match method {
+                "rail.tree" => {
+                    if *self.0.lock().unwrap() {
+                        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                    }
+                    Ok(serde_json::to_value(vec![self.1.clone()]).unwrap())
+                }
+                "agent.resume" => {
+                    *self.0.lock().unwrap() = true;
+                    Ok(Value::Null)
+                }
+                _ => Err(RpcError::method_not_found(method)),
+            }
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let agents = Arc::new(SlowNudge(
+        StdMutex::new(false),
+        ended_job(contracts::agent::IDLE_END_LABEL),
+    ));
+    let bus = Bus::new();
+    let dynamic: Arc<dyn Module> = agents.clone();
+    let messages = Messages::open(dir.path(), bus.clone(), dynamic).unwrap();
+    let ctx = Ctx {
+        actor: Actor::user(),
+        bus,
+        touches: Arc::new(Touches::in_memory().unwrap()),
+    };
+    let mut completed = messages.inner.completed.subscribe();
+    while completed.recv().await.unwrap() != "initial" {}
+    let started = tokio::time::Instant::now();
+    let sent = messages
+        .call(
+            &ctx,
+            "message.send",
+            json!({"to":"job","kind":"note","body":"report"}),
+        )
+        .await
+        .unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    assert_eq!(sent["status"], "pending");
+    assert_eq!(sent["body"], "report");
+}
