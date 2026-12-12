@@ -79,7 +79,7 @@
 
 .map-tile[data-kind="file"] {
   background: var(--ground);
-  box-shadow: inset 0 0 0 1px var(--sunken);
+  border: var(--hairline-width) solid var(--sunken);
 }
 
 .map-tile:hover {

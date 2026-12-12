@@ -7,6 +7,6 @@ export const copy = {
   reading: "Reading the Project…",
   readFailed: (error: string) => `Could not read the Project; the reason is ${error}.`,
   smaller: (count: number) => `+${count} smaller`,
-  lines: (count: number) => `${count.toLocaleString("en-US")} ${count === 1 ? "line" : "lines"}`,
-  files: (count: number) => `${count.toLocaleString("en-US")} ${count === 1 ? "file" : "files"}`,
+  lines: (count: number) => `${count.toLocaleString("en-US")} ${count === 1 ? sharedCopy.lineOne : sharedCopy.lineMany}`,
+  files: (count: number) => `${count.toLocaleString("en-US")} ${count === 1 ? sharedCopy.fileOne : sharedCopy.fileMany}`,
 };
