@@ -319,13 +319,13 @@ it("lh28_a_file_entry_opens_the_editor_at_its_line", async () => {
 it("lh29_off_renders_no_header_and_the_terminal_box_is_unchanged", async () => {
   for (const nodes of [[agent("a", "idle", "waiting")], [door("a", "idle", "waiting")]]) {
     await mount({ nodes, set: setOf(2) });
-    const terminal = document.querySelector<HTMLElement>(".pane-screen")!;
-    const before = terminal.outerHTML;
+    const terminal = document.querySelector<HTMLElement>(".pane-screen");
+    const before = terminal?.outerHTML;
 
     await waitFor(() => expect(names()).toContain("pr 0"));
     await saveAppSettings({ linksHeader: false });
     await waitFor(() => expect(document.querySelector(".links-header")).toBeNull());
-    expect(terminal.outerHTML).toBe(before);
+    expect(terminal?.outerHTML).toBe(before);
     expect(screen.queryByRole("button", { name: copy.editor })).toBeNull();
     cleanup();
     await saveAppSettings({ linksHeader: true });

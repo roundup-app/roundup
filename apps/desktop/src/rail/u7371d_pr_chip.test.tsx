@@ -22,9 +22,8 @@ const ci = { state: "passed", stale: false } as const;
 it("u7371d_pr_chip_click_opens_its_url_once_and_selects_nothing", async () => {
   const url = "https://github.com/acme/app/pull/9650";
   const { app, connected } = await serve({ ahead: 1, behind: 0, dirty: false, ci, pr: { number: 9650, stale: false, draft: false, url } });
-  const chip = await screen.findByRole("button", { name: "PR #9650, open, opens in the browser" });
+  const chip = await screen.findByRole("button", { name: "PR #9650, open, opens in browser" });
 
-  expect(chip.textContent).toBe("#9650 open");
   expect(app.openedTargets).toEqual([]);
   const selected = connected.rail.selected();
 

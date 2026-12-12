@@ -65,7 +65,11 @@ async fn lh1_text_without_a_link_calls_no_model_and_keeps_the_set() {
     let last = set([entry(LinkKind::Pr, PR)]);
     // Lower case, no hyphen-digits, no port: nothing link-like.
     for text in ["plain prose, abc-123 and localhost only", "a blinker"] {
-        assert_eq!(answer(&model, true, text, &last, None).await, Ok(None), "{text}");
+        assert_eq!(
+            answer(&model, true, text, &last, None).await,
+            Ok(None),
+            "{text}"
+        );
     }
     assert_eq!(model.calls.load(Ordering::SeqCst), 0);
 }
@@ -226,14 +230,28 @@ impl LinksModel for Slow {
 #[tokio::test(start_paused = true)]
 async fn lh16_a_slow_answer_within_the_limit_becomes_the_set() {
     let model = Slow(std::time::Duration::from_secs(4));
-    let got = answer(&model, true, &format!("opened {PR}"), &LinkSet::default(), None).await;
+    let got = answer(
+        &model,
+        true,
+        &format!("opened {PR}"),
+        &LinkSet::default(),
+        None,
+    )
+    .await;
     assert_eq!(got, Ok(Some(set([entry(LinkKind::Pr, PR)]))));
 }
 
 #[tokio::test(start_paused = true)]
 async fn lh16_a_call_past_the_limit_is_killed() {
     let model = Slow(std::time::Duration::from_secs(16 + 60));
-    let got = answer(&model, true, &format!("opened {PR}"), &LinkSet::default(), None).await;
+    let got = answer(
+        &model,
+        true,
+        &format!("opened {PR}"),
+        &LinkSet::default(),
+        None,
+    )
+    .await;
     assert_eq!(got, Err("timed out after 15 s".to_owned()));
 }
 
@@ -292,7 +310,14 @@ async fn sn1_a_retry_that_answers_writes_no_line() {
         fails: 1,
         calls: AtomicUsize::new(0),
     };
-    let got = answer(&once, true, &format!("opened {PR}"), &LinkSet::default(), None).await;
+    let got = answer(
+        &once,
+        true,
+        &format!("opened {PR}"),
+        &LinkSet::default(),
+        None,
+    )
+    .await;
     assert_eq!(got, Ok(Some(LinkSet::default())));
     assert_eq!(once.calls.load(Ordering::SeqCst), 2);
 }
@@ -406,7 +431,10 @@ async fn lh30_off_runs_no_gate_and_no_model_call() {
 async fn lh30_on_again_runs_the_gate_from_the_next_turn() {
     let model = model(Ok(LinkSet::default()));
     let text = format!("opened {PR}");
-    assert_eq!(answer(&model, false, &text, &LinkSet::default(), None).await, Ok(None));
+    assert_eq!(
+        answer(&model, false, &text, &LinkSet::default(), None).await,
+        Ok(None)
+    );
     assert_eq!(
         answer(&model, true, &text, &LinkSet::default(), None).await,
         Ok(Some(LinkSet::default()))
