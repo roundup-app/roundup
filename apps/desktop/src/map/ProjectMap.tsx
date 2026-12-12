@@ -77,9 +77,9 @@ export const ProjectMap = () => {
 
   const measure = () => {
     const style = getComputedStyle(stage);
-    const inset = (side: "Left" | "Right" | "Bottom") => Number.parseFloat(style[`padding${side}`]) || 0;
+    const px = (value: string) => Number.parseFloat(value) || 0;
 
-    setSize({ width: stage.clientWidth - inset("Left") - inset("Right"), height: stage.clientHeight - inset("Bottom") });
+    setSize({ width: stage.clientWidth - px(style.paddingLeft) - px(style.paddingRight), height: stage.clientHeight - px(style.paddingBottom) });
 
     if (unfocused) {
       flush();
@@ -199,7 +199,7 @@ export const ProjectMap = () => {
             </Show>
           </>}</For>
         </nav>
-        <span class="map-totals">{copy.lines(totals().lines)} · {copy.files(totals().files)}</span>
+        <span class="map-totals">{copy.totals(totals().lines, totals().files)}</span>
         <button type="button" class="map-close" data-button="quiet" onClick={() => hideView("map")}>{copy.close}</button>
       </header>
       <div class="map-stage" ref={stage} onClick={event => {
@@ -207,7 +207,7 @@ export const ProjectMap = () => {
 
         if (background && trail().length > 1) zoomOut(trail().length - 2, activationSource(event));
       }}>
-        <Show when={failure()}>{error => <p class="map-note" role="alert">{copy.readFailed(error())}</p>}</Show>
+        <Show when={failure()}>{error => <p class="map-note" role="status">{copy.readFailed(error())}</p>}</Show>
         <Show when={failure() === null && trail().length === 0}><p class="map-note">{copy.reading}</p></Show>
         <For each={shown()}>{each => {
           const placed = createMemo(() => new Map(tiles(each).map(tile => [tile.item, tile])));
