@@ -341,6 +341,8 @@ async fn u2773c_matching_change_commits_once_in_its_original_project() {
             if method == "todo.setBlockers" {
                 expected["blocked"] = json!(true);
             }
+            // SH2: each committed Change moves the Revision.
+            expected["revision"] = json!(2);
             // T30: a committed Change moves `updated_at`.
             assert!(committed["updated_at"].as_i64() >= expected["updated_at"].as_i64());
             expected["updated_at"] = committed["updated_at"].clone();

@@ -110,6 +110,8 @@ async fn u4547d_restart_uses_the_saved_prompt_and_preserves_contents() {
     let mut row = todo.clone();
     row.as_object_mut().unwrap().remove("body");
     let todos = run.user.request("todo.list", ()).await.unwrap();
+    // SH2: the restart's own Changes move the Revision; the contents are what it preserves.
+    row["revision"] = todos[0]["revision"].clone();
     assert!(todos.as_array().unwrap().contains(&row));
     let pads = run.user.request("pad.list", ()).await.unwrap();
     assert!(
