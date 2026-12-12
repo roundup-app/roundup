@@ -1,11 +1,13 @@
 //! U7208: the facts Settings › Updates shows, and the hourly look for both newer versions.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use semver::Version;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tokio::sync::Notify;
 
 use crate::{AppState, Unpoisoned, core_update, updater};
 
@@ -14,6 +16,48 @@ const EVENT: &str = "updates-changed";
 
 /// How often both feeds are read after the first read at launch.
 const EVERY: Duration = Duration::from_secs(60 * 60);
+
+/// How long the first look waits for the webview to say whether `Look for updates` is On.
+const GRACE: Duration = Duration::from_secs(2);
+
+/// U7208h: whether the App looks for versions by itself. On until the webview says otherwise.
+struct Looking {
+    on: AtomicBool,
+    told: AtomicBool,
+    now: Notify,
+}
+
+/// U7208h: whether the hourly look and the menu's `Update available` are on.
+pub(crate) fn on<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<Looking>()
+        .is_none_or(|looking| looking.on.load(Ordering::SeqCst))
+}
+
+/// U7208h, U7208i: sets whether the App looks for versions at launch and each hour. On looks at
+/// once; Off drops every ready version and the menu item, and sends the facts.
+pub(crate) async fn set_on<R: Runtime>(app: &AppHandle<R>, on: bool) {
+    let Some(looking) = app.try_state::<Looking>() else {
+        return;
+    };
+    let was = looking.on.swap(on, Ordering::SeqCst);
+    let first = !looking.told.swap(true, Ordering::SeqCst);
+    if on {
+        if !was || first {
+            looking.now.notify_one();
+        }
+    } else if was {
+        forget(app);
+        tell(app).await;
+    }
+}
+
+/// Drops what the last look found: no roundup or herdr-core version is ready, and no menu item.
+fn forget<R: Runtime>(app: &AppHandle<R>) {
+    updater::forget(app);
+    if let Some(newest) = app.try_state::<CoreNewest>() {
+        *newest.0.lock().unpoisoned() = None;
+    }
+}
 
 /// One program's version and the newer one ready, if any.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -38,6 +82,11 @@ struct CoreNewest(Mutex<Option<Version>>);
 /// roundup feed (`feed` false) reads herdr-core's alone; with no `core_feed` too, nothing is read.
 pub(crate) fn watch<R: Runtime>(app: &AppHandle<R>, feed: bool, core_feed: Option<String>) {
     app.manage(CoreNewest::default());
+    app.manage(Looking {
+        on: AtomicBool::new(true),
+        told: AtomicBool::new(false),
+        now: Notify::new(),
+    });
     if feed {
         app.manage(updater::Offered::default());
     }
@@ -50,11 +99,23 @@ pub(crate) fn watch<R: Runtime>(app: &AppHandle<R>, feed: bool, core_feed: Optio
     });
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let mut every = tokio::time::interval(EVERY);
+        let mut every = tokio::time::interval_at(tokio::time::Instant::now() + GRACE, EVERY);
+        let looking = app.state::<Looking>();
         loop {
-            every.tick().await;
+            tokio::select! {
+                _ = every.tick() => {}
+                () = looking.now.notified() => every.reset(),
+            }
+            if !on(&app) {
+                continue;
+            }
             if let Err(why) = look(&app).await {
                 crate::diagnostics::report("read the update feeds", &why);
+            }
+            // Off may have been chosen while the feeds were being read.
+            if !on(&app) {
+                forget(&app);
+                tell(&app).await;
             }
         }
     });

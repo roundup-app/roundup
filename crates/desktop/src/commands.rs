@@ -31,6 +31,7 @@ pub(crate) fn invoke_handler<R: Runtime>()
         exit_for_update,
         updates,
         check_updates,
+        look_for_updates,
         install_update,
         update_core,
         fork_branch,
@@ -142,6 +143,13 @@ async fn check_updates<R: Runtime>(app: AppHandle<R>) -> Result<(), RpcError> {
         crate::diagnostics::report("read the update feeds", &why);
         RpcError::new(rpc::code::INTERNAL, why)
     })
+}
+
+/// U7208h: sets whether the App looks for versions at launch and each hour.
+#[tauri::command]
+async fn look_for_updates<R: Runtime>(app: AppHandle<R>, on: bool) -> Result<(), RpcError> {
+    crate::updates::set_on(&app, on).await;
+    Ok(())
 }
 
 /// U7208b: installs the offered roundup update, leaves every Daemon, then relaunches.

@@ -3,6 +3,7 @@ use super::*;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A `herdr-core` on a `PATH` of its own, so its script uses shell built-ins only: `--version` prints
 /// the version kept in `core-version`, and `update` runs `update_body` after noting that it ran.
@@ -26,6 +27,14 @@ fn fake_core(fx: &mut Fixture, version: &str, update_body: &str) {
 
 /// A release feed that answers every request with `body`, once `go` is sent; its URL.
 fn serve_feed(body: &'static str) -> (String, mpsc::Sender<()>) {
+    let (url, go, _reads) = serve_counted(body);
+    (url, go)
+}
+
+/// `serve_feed`, and the count of the requests it has answered.
+fn serve_counted(body: &'static str) -> (String, mpsc::Sender<()>, Arc<AtomicUsize>) {
+    let reads = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&reads);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/core/latest.json", listener.local_addr().unwrap());
     let (go, wait) = mpsc::channel::<()>();
@@ -34,6 +43,7 @@ fn serve_feed(body: &'static str) -> (String, mpsc::Sender<()>) {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
             let _ = stream.read(&mut [0; 1024]);
+            counted.fetch_add(1, Ordering::SeqCst);
             let _ = write!(
                 stream,
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -41,7 +51,7 @@ fn serve_feed(body: &'static str) -> (String, mpsc::Sender<()>) {
             );
         }
     });
-    (url, go)
+    (url, go, reads)
 }
 
 /// Every payload of the Tauri event `name`, as the App sends it.
@@ -258,7 +268,7 @@ fn updater_config(feed: &str) -> Value {
 
 /// A Stable App reading the roundup feed at `url`, once its launch look has sent its facts.
 struct Stable {
-    _app: App<MockRuntime>,
+    app: App<MockRuntime>,
     webview: WebviewWindow<MockRuntime>,
     /// The facts the launch look sent.
     launch: Value,
@@ -286,7 +296,7 @@ fn stable_app(fx: &mut Fixture, url: &str) -> Stable {
         .recv_timeout(WAIT)
         .expect("the look sent no `updates-changed`");
     Stable {
-        _app: app,
+        app,
         webview,
         launch,
         looked,
@@ -448,4 +458,149 @@ fn u7208b_with_nothing_newer_at_the_click_the_app_is_up_to_date() {
         invoke(&stable.webview, "updates", json!({})).unwrap()["roundup"]["ready"],
         Value::Null
     );
+}
+
+/// A fake herdr-core 0.1.21 whose release feed offers 0.1.22, read once `go` is sent; the App is
+/// built and its event loop started, and the reads the feed has answered are counted.
+struct Counted {
+    _fx: Fixture,
+    app: App<MockRuntime>,
+    webview: WebviewWindow<MockRuntime>,
+    looked: mpsc::Receiver<Value>,
+    reads: Arc<AtomicUsize>,
+}
+
+fn counted_core() -> Counted {
+    let mut fx = Fixture::new(SERVE_AND_WAIT);
+    fake_core(&mut fx, "0.1.21", "");
+    let (url, go, reads) = serve_counted(r#"{"version":"0.1.22"}"#);
+    go.send(()).unwrap();
+    fx.config.core_feed = Some(url);
+    let (mut app, webview) = app(fx.config.clone(), None);
+    let looked = payloads(&app, "updates-changed");
+    #[allow(deprecated)]
+    app.run_iteration(|_, _| {});
+    Counted {
+        _fx: fx,
+        app,
+        webview,
+        looked,
+        reads,
+    }
+}
+
+fn look_for_updates(webview: &WebviewWindow<MockRuntime>, on: bool) {
+    assert_eq!(
+        invoke(webview, "look_for_updates", json!({"on": on})),
+        Ok(Value::Null)
+    );
+}
+
+/// Longer than the wait the first look gives the webview to say the switch is Off.
+const PAST_LAUNCH: Duration = Duration::from_millis(3500);
+
+const READY: fn() -> Value =
+    || json!({"roundup": null, "core": {"version": "0.1.21", "ready": "0.1.22"}});
+
+#[test]
+fn u7208h_look_for_updates_is_one_command_for_both_feeds() {
+    let fx = Fixture::new(SERVE_AND_WAIT);
+    let (_app, webview) = app(fx.config.clone(), None);
+
+    look_for_updates(&webview, false);
+    look_for_updates(&webview, true);
+}
+
+#[test]
+fn u7208i_off_clears_the_ready_versions_and_sends_the_facts() {
+    let fx = counted_core();
+    assert_eq!(
+        invoke(&fx.webview, "check_updates", json!({})),
+        Ok(Value::Null)
+    );
+    assert_eq!(fx.looked.recv_timeout(WAIT).unwrap(), READY());
+
+    look_for_updates(&fx.webview, false);
+
+    let off = json!({"roundup": null, "core": {"version": "0.1.21", "ready": null}});
+    assert_eq!(fx.looked.recv_timeout(WAIT).unwrap(), off);
+    assert_eq!(invoke(&fx.webview, "updates", json!({})).unwrap(), off);
+}
+
+#[test]
+fn u7208i_off_stops_the_hourly_look_and_the_menu_item() {
+    let mut fx = Fixture::new(SERVE_AND_WAIT);
+    let (_feed, stable) = offered(
+        &mut fx,
+        Feed {
+            offer: Some("99.0.0"),
+            ..Feed::default()
+        },
+    );
+    let held = || {
+        let MenuItemKind::Submenu(application) =
+            stable.app.menu().unwrap().items().unwrap().remove(0)
+        else {
+            panic!("no application menu")
+        };
+        application.get("install-update").is_some()
+    };
+    assert!(held(), "Update available is shown while On");
+
+    look_for_updates(&stable.webview, false);
+
+    assert!(!held(), "Update available stays after Off");
+    assert_eq!(
+        stable.looked.recv_timeout(WAIT).unwrap()["roundup"]["ready"],
+        Value::Null
+    );
+    assert_eq!(
+        invoke(&stable.webview, "check_updates", json!({})),
+        Ok(Value::Null)
+    );
+    stable
+        .looked
+        .recv_timeout(WAIT)
+        .expect("the check sent no facts");
+    assert!(!held(), "a check while Off shows Update available");
+    look_for_updates(&stable.webview, true);
+    assert_eq!(
+        stable.looked.recv_timeout(WAIT).unwrap()["roundup"]["ready"],
+        "99.0.0"
+    );
+    assert!(held(), "turning On looks and shows Update available");
+}
+
+#[test]
+fn u7208j_check_while_off_reads_once_and_starts_no_hourly_look() {
+    let fx = counted_core();
+    look_for_updates(&fx.webview, false);
+    fx.looked.recv_timeout(WAIT).expect("Off sent no facts");
+    std::thread::sleep(PAST_LAUNCH);
+    assert_eq!(fx.reads.load(Ordering::SeqCst), 0, "Off still looked");
+
+    assert_eq!(
+        invoke(&fx.webview, "check_updates", json!({})),
+        Ok(Value::Null)
+    );
+
+    assert_eq!(fx.reads.load(Ordering::SeqCst), 1);
+    assert_eq!(fx.looked.recv_timeout(WAIT).unwrap(), READY());
+    std::thread::sleep(PAST_LAUNCH);
+    assert_eq!(fx.reads.load(Ordering::SeqCst), 1, "a look followed");
+}
+
+#[test]
+fn u7208j_turning_on_looks_at_once_then_hourly() {
+    let fx = counted_core();
+    look_for_updates(&fx.webview, false);
+    fx.looked.recv_timeout(WAIT).expect("Off sent no facts");
+    std::thread::sleep(PAST_LAUNCH);
+    assert_eq!(fx.reads.load(Ordering::SeqCst), 0);
+
+    look_for_updates(&fx.webview, true);
+
+    assert_eq!(fx.looked.recv_timeout(WAIT).unwrap(), READY());
+    assert_eq!(fx.reads.load(Ordering::SeqCst), 1);
+    drop(fx.app);
 }
