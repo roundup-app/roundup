@@ -1,7 +1,7 @@
 import { MessageBody, type Candidate } from "../ink/messageToast";
 import type { ActivationSource } from "../keys/registry";
 import { createEventListener } from "@solid-primitives/event-listener";
-import { createMemo, createSignal, getOwner, runWithOwner, type Accessor } from "solid-js";
+import { createMemo, createSignal, getOwner, onCleanup, runWithOwner, type Accessor } from "solid-js";
 import type { MessageCard } from "../ink/messageToast";
 import type { Kind } from "@contracts/Kind";
 import { copy } from "./copy";
@@ -13,6 +13,12 @@ import type { Chime } from "./chime";
 const MOST_SHOWN = 3;
 
 const CHIME_GAP_MS = 1000;
+
+/** U9681a: how often queued Toasts look again at whether the user is still busy; no timer runs with none queued. */
+const BUSY_POLL_MS = 250;
+
+/** U9681a: `needs-you` first, then `error`, then a changed Todo. */
+const importance = (candidate: Candidate): number => (candidate.kind === "needs-you" ? 0 : candidate.kind === "error" ? 1 : 2);
 
 /** P3557c: a failure about an item has no time; it leaves when the item is deleted or saved, or the user closes it. */
 const NO_TIME = Number.POSITIVE_INFINITY;
@@ -53,8 +59,77 @@ export type ToastQueue = {
 };
 
 
+const card = (entry: Entry) => ({
+  id: entry.id,
+  type: entry.kind === "error" ? ("error" as const) : undefined,
+  label: entry.name === "" ? entry.line : entry.line === "" ? entry.name : copy.toastLine(entry.name, entry.line),
+  glyph: <KindGlyph kind={entry.kind} decorative />,
+  name: entry.name,
+  content: entry.line,
+});
+
+/** Same Project/scope/read replaces its cause and item; other owners stay independent. */
+const failureCard = (toast: ReturnType<typeof createToast>, entry: Entry, message: string) => {
+  const id = JSON.stringify([FAILURE, entry.project ?? "", "item", "read"]);
+
+  toast.remove(id);
+
+  return { id, show: () => toast.show({ id, name: "", content: "", body: () => <MessageBody message={message} dismiss={() => toast.dismiss(id)} />, duration: NO_TIME, extra: true }) };
+};
+
+/** U7310d: a message card has no time; the returned call takes it down and forgets its close handler. */
+const showMessage = (toast: ReturnType<typeof createToast>, messages: Map<string, () => void>, { id, body, closed, started, timed }: MessageCard) => {
+  if (!started) return unstarted(id);
+
+  toast.remove(id);
+  messages.set(id, closed);
+  toast.show({ id, name: "", content: "", body, extra: true, duration: timed ? undefined : NO_TIME });
+
+  return () => {
+    messages.delete(id);
+    toast.remove(id);
+  };
+};
+
+/** U9681a/b: Toasts waiting while the user is busy in the centre, shown one at a time: one card while busy, up to the limit after, most important first and the oldest among equals. A gone target shows nothing (U6249c). With none waiting, no timer runs. */
+const createHold = (busy: () => boolean, room: (busy: boolean) => number, show: (candidate: Candidate) => void) => {
+  const queued = new Map<string, { candidate: Candidate; at: number }>();
+  let poll: ReturnType<typeof setTimeout> | undefined;
+  let next = 0;
+
+  const release = () => {
+    clearTimeout(poll);
+    poll = undefined;
+
+    for (const [key, { candidate }] of queued) if (candidate.gone?.()) queued.delete(key);
+
+    while (room(busy()) > 0) {
+      const [first] = [...queued].sort(([, a], [, b]) => importance(a.candidate) - importance(b.candidate) || a.at - b.at);
+
+      if (!first) break;
+
+      queued.delete(first[0]);
+      show(first[1].candidate);
+    }
+
+    if (queued.size > 0 && busy()) poll = setTimeout(release, BUSY_POLL_MS);
+  };
+
+  onCleanup(() => clearTimeout(poll));
+
+  return {
+    release,
+    drop: (key: string) => queued.delete(key),
+    hold: (candidate: Candidate) => {
+      next += 1;
+      queued.set(candidate.key, { candidate, at: next });
+      release();
+    },
+  };
+};
+
 /** U410 to U414. Event policy lives here: queued Toasts while away, coalescing by Agent, the summary card and the one-per-second sound. Lifetimes belong to the shared Toast; with nothing pushed, nothing runs. */
-export const createToastQueue = (inFront: () => boolean, chime: Chime, now: () => number = Date.now): ToastQueue => {
+export const createToastQueue = (inFront: () => boolean, chime: Chime, now: () => number = Date.now, busy: () => boolean = () => false): ToastQueue => {
   // `sync` plans from the list straight after a change, before a signal would commit it, so the list lives here and the signal only publishes it.
   let list: readonly Entry[] = [];
   const [published, publish] = createSignal(list);
@@ -102,6 +177,7 @@ export const createToastQueue = (inFront: () => boolean, chime: Chime, now: () =
       else change((all) => all.filter((entry) => entry.id !== id));
 
       sync();
+      waiting.release();
     },
     onActivate: (id, source) => {
       if (id === MORE || failures.has(id)) return;
@@ -127,15 +203,13 @@ export const createToastQueue = (inFront: () => boolean, chime: Chime, now: () =
     setFailure([...failures.values()].at(-1)?.message ?? null);
   }
 
-  /** Same Project/scope/read replaces its cause and item; other owners stay independent. */
   function showFailure(message: string, entry: Entry) {
-    const id = JSON.stringify([FAILURE, entry.project ?? "", "item", "read"]);
+    const card = failureCard(toast, entry, message);
 
-    toast.remove(id);
-    failures.delete(id);
-    failures.set(id, { item: entry.item, message });
+    failures.delete(card.id);
+    failures.set(card.id, { item: entry.item, message });
     setFailure(message);
-    toast.show({ id, name: "", content: "", body: () => <MessageBody message={message} dismiss={() => toast.dismiss(id)} />, duration: NO_TIME, extra: true });
+    card.show();
   }
 
   const shown = createMemo(() => Math.min(published().length, MOST_SHOWN));
@@ -163,9 +237,11 @@ export const createToastQueue = (inFront: () => boolean, chime: Chime, now: () =
       if (displayed.has(entry.id)) continue;
 
       displayed.add(entry.id);
-      toast.show({ id: entry.id, type: entry.kind === "error" ? "error" : undefined, label: entry.name === "" ? entry.line : entry.line === "" ? entry.name : copy.toastLine(entry.name, entry.line), glyph: <KindGlyph kind={entry.kind} decorative />, name: entry.name, content: entry.line });
+      toast.show(card(entry));
     }
   }
+
+  const waiting = createHold(busy, (isBusy) => (isBusy ? (list.length === 0 && failures.size === 0 ? 1 : 0) : MOST_SHOWN - list.length), (candidate) => show(candidate));
 
   const show = (candidate: Candidate) => {
     const old = list.find((entry) => entry.key === candidate.key);
@@ -191,7 +267,13 @@ export const createToastQueue = (inFront: () => boolean, chime: Chime, now: () =
     const waiting = [...kept.values()];
 
     kept.clear();
-    waiting.forEach(show);
+    waiting.forEach(admit);
+  };
+
+  /** U9681a: while the user is busy a Toast waits in the hold; otherwise it shows. */
+  const admit = (candidate: Candidate) => {
+    if (busy()) waiting.hold(candidate);
+    else show(candidate);
   };
 
   createEventListener(window, () => listening() ? "focus" : [], comeBack);
@@ -213,6 +295,7 @@ export const createToastQueue = (inFront: () => boolean, chime: Chime, now: () =
     settle,
     suppress: (key) => {
       kept.delete(key);
+      waiting.drop(key);
       const removed = list.filter(entry => entry.key === key);
 
       for (const entry of removed) {
@@ -224,32 +307,19 @@ export const createToastQueue = (inFront: () => boolean, chime: Chime, now: () =
       change(all => all.filter(entry => entry.key !== key));
       sync();
     },
-    notify: (candidate) => {
-      show(candidate);
-    },
-    message: ({ id, body, closed, started, timed }) => {
-      if (!started) return unstarted(id);
-
-      toast.remove(id);
-      messages.set(id, closed);
-      toast.show({ id, name: "", content: "", body, extra: true, duration: timed ? undefined : NO_TIME });
-
-      return () => {
-        messages.delete(id);
-        toast.remove(id);
-      };
-    },
+    notify: (candidate) => show(candidate),
+    message: (card) => showMessage(toast, messages, card),
     push: (candidate) => {
       if (inFront()) {
         if (candidate.selected) return;
 
-        show(candidate);
+        admit(candidate);
       } else {
         kept.set(candidate.key, candidate);
         setListening(true);
       }
 
-      if (!candidate.silent) sound();
+      if (!candidate.silent && !busy()) sound();
     },
   };
 };

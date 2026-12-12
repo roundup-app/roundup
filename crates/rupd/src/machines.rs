@@ -8,7 +8,9 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use contracts::machine::{AddParams, Machine, MachineList, RemoveParams, UpdateParams};
+use contracts::machine::{
+    AddParams, InstallParams, Installed, Machine, MachineList, RemoveParams, UpdateParams,
+};
 use rpc::RpcError;
 use serde_json::Value;
 
@@ -238,6 +240,19 @@ impl Daemon {
                 .map_err(|f| RpcError::internal(format!("{}: {}", f.code, f.message)))?;
         }
         self.listed_now(&core).await
+    }
+
+    /// MC86: installs herdr-core on the machine through the user's own ssh. It adds no Machine;
+    /// the App adds it with `machine.add` once this answers.
+    pub(super) async fn machine_install(
+        &self,
+        _conn: &mut Conn,
+        params: InstallParams,
+    ) -> Result<Installed, RpcError> {
+        herdr::install_core("ssh", params.name.trim())
+            .await
+            .map(|version| Installed { version })
+            .map_err(failed)
     }
 
     /// MC71: forgets `name` in the core, then answers the core's list as it stands. This Mac is

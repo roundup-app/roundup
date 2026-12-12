@@ -125,6 +125,8 @@ import type { LinkSet as links_LinkSet } from "./links/LinkSet";
 import type { LinksHeaderParams as links_LinksHeaderParams } from "./links/LinksHeaderParams";
 import type { MadeItem as links_MadeItem } from "./links/MadeItem";
 import type { AddParams as machine_AddParams } from "./machine/AddParams";
+import type { InstallParams as machine_InstallParams } from "./machine/InstallParams";
+import type { Installed as machine_Installed } from "./machine/Installed";
 import type { Machine as machine_Machine } from "./machine/Machine";
 import type { MachineList as machine_MachineList } from "./machine/MachineList";
 import type { RemoveParams as machine_RemoveParams } from "./machine/RemoveParams";
@@ -415,6 +417,7 @@ export type RpcMethods = {
   "machine.sshHosts": { params: null; result: string[] };
   "machine.add": { params: machine_AddParams; result: machine_Machine[] };
   "machine.remove": { params: machine_RemoveParams; result: machine_Machine[] };
+  "machine.install": { params: machine_InstallParams; result: machine_Installed };
   "machine.update": { params: machine_UpdateParams; result: machine_Machine[] };
   "rail.deletion": { params: agent_DeletionParams; result: agent_Removal | null };
   "rail.redo": { params: agent_RedoParams; result: agent_Removal };
