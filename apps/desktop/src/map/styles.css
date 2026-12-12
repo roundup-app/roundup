@@ -77,7 +77,6 @@
   color: var(--grey);
   font: inherit;
   text-align: start;
-  overflow: hidden;
   isolation: isolate;
   cursor: pointer;
 }

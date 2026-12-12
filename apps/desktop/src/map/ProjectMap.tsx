@@ -26,11 +26,11 @@ const METRICS = (["lines", "files"] as const).map(value => ({ value, label: copy
 
 const LENSES = (["folders", "kinds"] as const).map(value => ({ value, label: copy.lenses[value] }));
 
-const Layer = (props: { tiles: Tile[]; inert: boolean; onMount: (element: HTMLElement) => void; onOpen: (tile: Tile, source: ActivationSource) => void }) => {
+const Layer = (props: { tiles: Tile[]; metric: Metric; inert: boolean; onMount: (element: HTMLElement) => void; onOpen: (tile: Tile, source: ActivationSource) => void }) => {
   const placed = createMemo(() => new Map(props.tiles.map(tile => [tile.item, tile])));
 
   return <div class="map-level" inert={props.inert} ref={props.onMount}>
-    <For each={[...placed().values()]} keyed={tile => tile.item.kind === "smaller" ? "smaller" : tile.item}>{at => <TileButton tile={at()} onOpen={props.onOpen} />}</For>
+    <For each={[...placed().values()]} keyed={tile => tile.item.kind === "smaller" ? "smaller" : tile.item}>{at => <TileButton tile={at()} metric={props.metric} onOpen={props.onOpen} />}</For>
   </div>;
 };
 
@@ -63,13 +63,13 @@ const Switches = (props: { metric: Metric; lens: Lens; onMetric: (next: Metric) 
   </div>
 );
 
-const TileButton = (props: { tile: Tile; onOpen: (tile: Tile, source: ActivationSource) => void }) => (
-  <Tip kind="changing" text={`${props.tile.item.label} · ${copy.lines(props.tile.item.lines)}`}>{trigger =>
+const TileButton = (props: { tile: Tile; metric: Metric; onOpen: (tile: Tile, source: ActivationSource) => void }) => (
+  <Tip kind="changing" text={`${props.tile.item.label} · ${props.metric === "lines" ? copy.lines(props.tile.item.lines) : copy.files(props.tile.item.files)}`}>{trigger =>
     <button {...trigger()} type="button" class="map-tile" data-kind={props.tile.item.kind}
       style={{ left: `${props.tile.x}px`, top: `${props.tile.y}px`, width: `calc(${props.tile.width}px - var(--space-1))`, height: `calc(${props.tile.height}px - var(--space-1))` }}
       onClick={event => { event.stopPropagation(); props.onOpen(props.tile, activationSource(event)); }}>
       <span class="map-tile-ground" />
-      <span class="map-tile-head"><Icon name={props.tile.item.kind === "file" ? "file" : "folder"} /><span class="map-tile-name">{props.tile.item.label}</span></span>
+      <span class="map-tile-head"><Show when={props.tile.item.kind !== "filekind"}><Icon name={props.tile.item.kind === "file" ? "file" : "folder"} /></Show><span class="map-tile-name">{props.tile.item.label}</span></span>
       <Show when={props.tile.item.description !== null && props.tile.height >= 100 && props.tile.width >= 160}><span class="map-tile-description">{props.tile.item.description}</span></Show>
     </button>}</Tip>
 );
@@ -265,7 +265,7 @@ export const ProjectMap = () => {
       }}>
         <Show when={failure()}>{error => <p class="map-note" role="status">{copy.readFailed(error())}</p>}</Show>
         <Show when={failure() === null && trail().length === 0}><p class="map-note">{copy.reading}</p></Show>
-        <For each={shown()}>{each => <Layer tiles={tiles(each)} inert={each === leaving()} onMount={element => { layers.set(each, element); onCleanup(() => layers.delete(each)); }} onOpen={zoomIn} />}</For>
+        <For each={shown()}>{each => <Layer tiles={tiles(each)} metric={metric()} inert={each === leaving()} onMount={element => { layers.set(each, element); onCleanup(() => layers.delete(each)); }} onOpen={zoomIn} />}</For>
       </div>
     </section>
   );

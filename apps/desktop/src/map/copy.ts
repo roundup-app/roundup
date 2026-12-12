@@ -8,7 +8,7 @@ export const copy = {
   reading: "Reading the Project…",
   readFailed: (error: string) => `Could not read the Project; the reason is ${error}.`,
   switches: { metric: "Size by", lens: "Group by" },
-  metrics: { lines: sharedCopy.lineMany, files: sharedCopy.fileMany },
+  metrics: { lines: "Lines", files: "Files" },
   lenses: { folders: "Folders", kinds: "Kinds" },
   kinds: { code: "Code", tests: changesCopy.lenses.tests, docs: "Docs", config: "Build and config", styling: "Styling", data: "Data", scripts: "Scripts", media: "Media", vendored: "Vendored", generated: changesCopy.generated, other: "Other" },
   smaller: (count: number) => `+${count} smaller`,

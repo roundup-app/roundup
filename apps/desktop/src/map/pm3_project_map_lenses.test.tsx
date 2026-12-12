@@ -79,23 +79,23 @@ it("pm3a_files_resizes_the_level_in_view_without_a_new_read", async () => {
   expect(names()).toEqual(["big", "docs", "many"]);
   expect(area("big")).toBeGreaterThan(area("many"));
 
-  fireEvent.click(screen.getByRole("radio", { name: "files" }), { detail: 1 });
+  fireEvent.click(screen.getByRole("radio", { name: "Files" }), { detail: 1 });
   await waitFor(() => expect(names()).toEqual(["many", "docs", "big"]));
   expect(area("many")).toBeGreaterThan(area("big"));
   expect(crumbs()).toEqual([root]);
 
-  fireEvent.click(screen.getByRole("radio", { name: "lines" }), { detail: 1 });
+  fireEvent.click(screen.getByRole("radio", { name: "Lines" }), { detail: 1 });
   await waitFor(() => expect(names()).toEqual(["big", "docs", "many"]));
   expect(railCallsTo(view.app, "project.map")).toHaveLength(1);
 });
 
 it("pm3a_arrow_keys_and_space_change_the_switch_at_once", async () => {
   await opened(false);
-  const lines = screen.getByRole("radio", { name: "lines" });
+  const lines = screen.getByRole("radio", { name: "Lines" });
 
   lines.focus();
   fireEvent.keyDown(lines, { key: "ArrowRight", code: "ArrowRight" });
-  fireEvent.click(screen.getByRole("radio", { name: "files" }), { detail: 0 });
+  fireEvent.click(screen.getByRole("radio", { name: "Files" }), { detail: 0 });
 
   expect(names()).toEqual(["many", "docs", "big"]);
   expect(animateLayout).not.toHaveBeenCalled();
@@ -104,7 +104,7 @@ it("pm3a_arrow_keys_and_space_change_the_switch_at_once", async () => {
 
 it("pm3a_a_pointer_switch_lays_out_every_tile_and_reduced_motion_fades", async () => {
   await opened(false);
-  fireEvent.click(screen.getByRole("radio", { name: "files" }), { detail: 1 });
+  fireEvent.click(screen.getByRole("radio", { name: "Files" }), { detail: 1 });
 
   await waitFor(() => expect(animateLayout).toHaveBeenCalledTimes(1));
   expect(vi.mocked(animateLayout).mock.calls[0]?.[0]).toBe(document.querySelector(".map-level"));
@@ -113,7 +113,7 @@ it("pm3a_a_pointer_switch_lays_out_every_tile_and_reduced_motion_fades", async (
 
   vi.mocked(animateLayout).mockClear();
   await opened(true);
-  fireEvent.click(screen.getByRole("radio", { name: "files" }), { detail: 1 });
+  fireEvent.click(screen.getByRole("radio", { name: "Files" }), { detail: 1 });
 
   await waitFor(() => expect(animate).toHaveBeenCalledTimes(1));
   expect(Object.keys(vi.mocked(animate).mock.calls[0]?.[1] ?? {})).toEqual(["opacity"]);
@@ -127,7 +127,7 @@ it("pm3b_kinds_shows_one_tile_per_file_kind_without_a_new_read", async () => {
   await waitFor(() => expect(names()).toEqual(["Code", "Docs", "Tests"]));
   expect(crumbs()).toEqual([view.connected().project.name]);
 
-  fireEvent.click(screen.getByRole("radio", { name: "files" }), { detail: 1 });
+  fireEvent.click(screen.getByRole("radio", { name: "Files" }), { detail: 1 });
   await waitFor(() => expect(names()).toEqual(["Code", "Docs", "Tests"]));
   expect(area("Code")).toBeGreaterThan(area("Tests"));
   expect(railCallsTo(view.app, "project.map")).toHaveLength(1);
