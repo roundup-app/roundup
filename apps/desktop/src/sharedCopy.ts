@@ -114,6 +114,7 @@ export const copy = {
   reopen: "Reopen",
   minimise: "Minimise",
   close: "Close",
+  map: "Map",
   drawer: "Drawer",
   closeQuestion: (value1: CopyValue) => `Close ${value1}?`,
   importAgentName: "Import",

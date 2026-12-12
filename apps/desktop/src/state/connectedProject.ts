@@ -343,6 +343,9 @@ export const connectProject = async (
       flush();
     }
 
+    // PM2f: picking a row closes the Map.
+    if (id !== null && projectView.hasView("map")) projectView.hideView("map");
+
     select(id, intent, focus);
   };
 

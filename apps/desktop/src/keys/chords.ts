@@ -75,6 +75,7 @@ const CHORD_TABLE = {
   "help.open": { name: "help.open", keys: "?", what: copy.help, presses: [] },
   "agent.restart-mode": { name: "agent.restart-mode", keys: "R", what: copy.restartMode, presses: ["KeyR"], inRail: true },
   "rail.remove": { name: "rail.remove", keys: "⇧⌘⌫", what: copy.remove, presses: ["meta+shift+Backspace"], hint: { label: copy.remove, at: { rail: 2 } } },
+  "map.open": { name: "map.open", keys: "⇧⌘G", what: copy.openTheMap, presses: ["meta+shift+KeyG"] },
   "ask.open": { name: "ask.open", keys: "⌘/", what: copy.askBarShortcut, presses: ["meta+Slash"], hint: { label: copy.askBarShortcut, at: { rail: 4, agent: 3, bubble: 2, pad: 2, drawer: 2, shelf: 6 } } },
   "todo.assign-slot": { name: "todo.assign-slot", keys: "1–9", what: copy.todoAssignDigit, presses: Array.from({ length: 9 }, (_, at) => `Digit${at + 1}`), args: [{ key: "slot", type: "integer", min: 1, max: 9, required: true, press: (slot: ActionValue) => `Digit${slot}` }], inShelf: true, hint: { label: copy.assign, at: { shelf: 2 } } },
   "todo.open-draft": { name: "todo.open-draft", keys: "⏎", what: copy.openDraft, presses: ["Enter"], inShelf: true },

@@ -1,0 +1,107 @@
+import { hierarchy, treemap, treemapSquarify } from "d3-hierarchy";
+import type { ProjectMap } from "@contracts/project/ProjectMap";
+import { copy } from "./copy";
+
+/** One tile's subject: a folder or a file of a level, or the "+N smaller" tile holding the rest. */
+export type Item = {
+  kind: "folder" | "file" | "smaller";
+  /** What a crumb reads; for a folded folder the inner folder's name. */
+  name: string;
+  /** What the tile reads; for a folded folder `apps/desktop`. */
+  label: string;
+  path: string;
+  lines: number;
+  files: number;
+  description: string | null;
+  children: Item[];
+};
+
+export type Tile = { item: Item; x: number; y: number; width: number; height: number };
+
+const MIN_SIDE = 46;
+
+const MAX_TILES = 90;
+
+const folderOf = (path: string, description: string | null): Item => ({ kind: "folder", name: path.split("/").pop() ?? "", label: path.split("/").pop() ?? "", path, lines: 0, files: 0, description, children: [] });
+
+/** The Project's top level, as `project.map` lists it. */
+export const treeOf = ({ files, directories }: ProjectMap): Item => {
+  const descriptions = new Map(directories.map(directory => [directory.path, directory.description]));
+  const root = folderOf("", descriptions.get("") ?? null);
+  const folders = new Map<string, Item>([["", root]]);
+
+  const folder = (path: string): Item => {
+    const known = folders.get(path);
+
+    if (known) return known;
+    const made = folderOf(path, descriptions.get(path) ?? null);
+    const slash = path.lastIndexOf("/");
+
+    folder(slash < 0 ? "" : path.slice(0, slash)).children.push(made);
+    folders.set(path, made);
+
+    return made;
+  };
+
+  for (const file of files) {
+    const slash = file.path.lastIndexOf("/");
+    const name = file.path.slice(slash + 1);
+    const parent = folder(slash < 0 ? "" : file.path.slice(0, slash));
+
+    parent.children.push({ kind: "file", name, label: name, path: file.path, lines: file.lines, files: 1, description: null, children: [] });
+  }
+
+  const total = (item: Item) => {
+    if (item.kind === "folder") for (const child of item.children) { total(child); item.lines += child.lines; item.files += child.files; }
+  };
+
+  total(root);
+
+  return root;
+};
+
+/** A folder holding one folder and nothing else folds into it. */
+const folded = (item: Item): Item => {
+  let at = item;
+  let label = item.label;
+
+  while (at.kind === "folder" && at.children.length === 1 && at.children[0]?.kind === "folder") {
+    at = at.children[0];
+    label = `${label}/${at.label}`;
+  }
+
+  return at === item ? item : { ...at, label };
+};
+
+/** The items of a folder's level, largest first. */
+export const itemsOf = (folder: Item): Item[] => folder.children.map(folded).sort((a, b) => b.lines - a.lines || a.label.localeCompare(b.label));
+
+type Datum = { item: Item | null; value: number; children: Datum[] | undefined };
+
+const place = (items: readonly Item[], width: number, height: number): Tile[] => {
+  const root = treemap<Datum>().tile(treemapSquarify).size([width, height])(
+    hierarchy<Datum>({ item: null, value: 0, children: items.map(item => ({ item, value: Math.max(item.lines, 1), children: undefined })) }).sum(datum => datum.value),
+  );
+
+  return root.leaves().flatMap(leaf => leaf.data.item ? [{ item: leaf.data.item, x: leaf.x0, y: leaf.y0, width: leaf.x1 - leaf.x0, height: leaf.y1 - leaf.y0 }] : []);
+};
+
+const smallerOf = (items: readonly Item[]): Item => ({
+  kind: "smaller", name: copy.smaller(items.length), label: copy.smaller(items.length), path: "",
+  lines: items.reduce((sum, item) => sum + item.lines, 0), files: items.reduce((sum, item) => sum + item.files, 0), description: null, children: [...items],
+});
+
+/** Lays a level out; tiles too small to read, and those past the 90th, gather in one "+N smaller" tile and the level is laid out once more. */
+export const layoutOf = (items: readonly Item[], width: number, height: number): Tile[] => {
+  if (items.length === 0 || width <= 0 || height <= 0) return [];
+
+  const first = place(items, width, height);
+  let kept = first.filter((tile, at) => at < MAX_TILES && tile.width >= MIN_SIDE && tile.height >= MIN_SIDE).map(tile => tile.item);
+
+  // A level whose every tile is small stays whole, so opening "+N smaller" never shows itself again.
+  if (kept.length === 0) kept = items.slice(0, MAX_TILES);
+
+  if (kept.length === items.length) return first;
+
+  return place([...kept, smallerOf(items.filter(item => !kept.includes(item)))], width, height);
+};
