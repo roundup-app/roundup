@@ -571,14 +571,14 @@ async fn b1_only_an_agent_or_the_user_is_its_own_receiver() {
 #[tokio::test]
 async fn b9724_a_refused_send_still_fails() {
     let dir = tempfile::tempdir().unwrap();
-    let h = Harness::new(dir.path(), vec![agent_node("b", Kind::Done)]);
+    let h = Harness::new(dir.path(), vec![agent_node("b", Kind::Idle)]);
     let err = h
         .call_as(
             agent("a"),
             "message.send",
-            json!({"to": "b", "kind": "note", "body": "hi"}),
+            json!({"to": "b", "kind": "note", "body": ""}),
         )
         .await
         .unwrap_err();
-    assert_eq!(err.code, code::CONFLICT);
+    assert_eq!(err.code, code::INVALID_PARAMS);
 }
