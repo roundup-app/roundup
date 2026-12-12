@@ -13,9 +13,6 @@ import { createMessageToast } from "../ink/messageToast";
 import { BusyButton } from "../ui/BusyButton";
 import { CopyButton } from "../ui/CopyButton";
 
-/** HM7589a: the one install line; the Daemon's refusal in `crates/terminal` says the same. */
-export const coreInstallCommand = "curl -fsSL https://releases.herdr.dev/core/install.sh | sh";
-
 const Row = (props: { state: "pass" | "fail" | "optional"; mark: string; name: string; text: string; detail?: string | undefined; fix?: { text?: string; command?: string } | undefined; app: App; onFailure: (message: string) => void }) => (
   <li data-state={props.state}>
     <span class="first-run-row"><span>{props.mark}</span> <span>{props.name}</span> <span>{props.text}</span><Show when={props.detail}> <span>{props.detail}</span></Show></span>
@@ -82,7 +79,7 @@ export const ChooseProject = (props: { app: App; failure: string | null; onOpen:
         <h2 id="first-run-welcome">{copy.welcome}</h2>
         <ul aria-label={copy.checksLabel} class="first-run-checks">
           <Row state={now().claude ? "pass" : "fail"} mark={now().claude ? "✓" : "✕"} name={sharedCopy.slashSource} text={now().claude ? now().claude!.version : copy.notFound} detail={now().claude?.path} fix={now().claude ? undefined : { text: copy.claudeFix }} app={props.app} onFailure={setCopyFailure} />
-          <Row state={now().core ? "pass" : "fail"} mark={now().core ? "✓" : "✕"} name={sharedCopy.herdrCore} text={now().core ?? copy.notFound} fix={now().core ? undefined : { command: coreInstallCommand }} app={props.app} onFailure={setCopyFailure} />
+          <Row state={now().core ? "pass" : "fail"} mark={now().core ? "✓" : "✕"} name={sharedCopy.herdrCore} text={now().core ?? copy.notFound} fix={now().core ? undefined : { command: copy.coreInstallCommand }} app={props.app} onFailure={setCopyFailure} />
           <Row state={now().gh ? "pass" : "optional"} mark={now().gh ? "✓" : "○"} name={copy.ghName} text={now().gh ? copy.ghSignedIn : copy.ghNotSignedIn} fix={now().gh ? undefined : { text: copy.ghNeeds, command: copy.ghAuthCommand }} app={props.app} onFailure={setCopyFailure} />
         </ul>
         <BusyButton kind="quiet" busyLabel={sharedCopy.checking} busy={running()} onClick={() => check()}>{copy.checkAgain}</BusyButton>

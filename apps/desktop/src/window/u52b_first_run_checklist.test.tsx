@@ -7,7 +7,7 @@ import { RequestedApp } from "../testing/requestedApp";
 import { ToastHost } from "../testing/toastHost";
 import { copy } from "./copy";
 import { copy as sharedCopy } from "../sharedCopy";
-import { ChooseProject, coreInstallCommand } from "./FirstRun";
+import { ChooseProject } from "./FirstRun";
 
 afterEach(cleanup);
 
@@ -64,9 +64,9 @@ it("u52b_a_failing_required_row_shows_its_fix_and_copy_writes_only_that_command"
   expect(within(claude).queryByRole("button")).toBeNull();
 
   const core = await row(sharedCopy.herdrCore);
-  expect(within(core).getByText(coreInstallCommand)).toBeTruthy();
+  expect(within(core).getByText(copy.coreInstallCommand)).toBeTruthy();
   fireEvent.click(within(core).getByRole("button", { name: /Copy/ }));
-  await waitFor(() => expect(app.clipboardWrites).toEqual([coreInstallCommand]));
+  await waitFor(() => expect(app.clipboardWrites).toEqual([copy.coreInstallCommand]));
 });
 
 it("u52b_a_failing_gh_shows_the_optional_row_and_gh_auth_login", async () => {
@@ -168,5 +168,5 @@ it("u9658a_first_run_with_missing_tools_recovers_on_focus", async () => {
 
 it("hm7589d_the_checklist_command_is_the_one_hm7589a_names", () => {
   const source = readFileSync(join(import.meta.dirname, "../../../../crates/terminal/src/error.rs"), "utf8");
-  expect(source).toContain(`Install it with: ${coreInstallCommand}"`);
+  expect(source).toContain(`Install it with: ${copy.coreInstallCommand}"`);
 });
