@@ -40,7 +40,7 @@
   white-space: nowrap;
 }
 
-.map-totals > span + span::before {
+.map-totals-files::before {
   content: " \00b7 ";
 }
 
