@@ -206,7 +206,6 @@ export const ProjectMap = () => {
           return <div class="map-level" inert={each === leaving()} ref={element => { layers.set(each, element); onCleanup(() => layers.delete(each)); }}>
             <For each={[...placed().values()]}>{at => <Tip kind="changing" text={`${at.item.label} · ${copy.lines(at.item.lines)}`}>{trigger =>
               <button {...trigger()} type="button" class="map-tile" data-kind={at.item.kind}
-                ref={() => { queueMicrotask(() => { if (each === level() && !region?.contains(document.activeElement)) focusFirst(); }); }}
                 style={{ left: `${at.x}px`, top: `${at.y}px`, width: `calc(${at.width}px - var(--space-1))`, height: `calc(${at.height}px - var(--space-1))` }}
                 onClick={event => { event.stopPropagation(); zoomIn(at, activationSource(event)); }}>
                 <span class="map-tile-head"><Icon name={at.item.kind === "file" ? "file" : "folder"} /><span class="map-tile-name">{at.item.label}</span></span>

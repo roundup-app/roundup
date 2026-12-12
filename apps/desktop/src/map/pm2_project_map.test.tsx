@@ -154,6 +154,25 @@ it("pm2c_tab_walks_tiles_in_size_order_and_enter_opens_at_once", async () => {
   expect(calls()).toHaveLength(before);
 });
 
+it("pm2c_a_resize_while_focus_is_outside_the_map_leaves_focus_where_it_was", async () => {
+  const observed: ((entries: unknown[]) => void)[] = [];
+
+  vi.stubGlobal("ResizeObserver", class { constructor(callback: (entries: unknown[]) => void) { observed.push(callback); } observe() {} unobserve() {} disconnect() {} });
+  await open(await mounted());
+  const outside = document.body.appendChild(document.createElement("button"));
+
+  outside.focus();
+  stage(700, 500);
+
+  for (const resized of observed) resized([]);
+  await waitFor(() => expect(tiles()[0]?.style.width).not.toBe(""));
+  await Promise.resolve();
+
+  expect(document.activeElement).toBe(outside);
+  outside.remove();
+  vi.unstubAllGlobals();
+});
+
 it("pm2c_a_click_during_a_zoom_ends_it_and_starts_the_next", async () => {
   animations.settle = false;
   await open(await mounted(PROJECT, false));
