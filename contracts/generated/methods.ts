@@ -185,6 +185,7 @@ import type { OpenParams as project_OpenParams } from "./project/OpenParams";
 import type { Opened as project_Opened } from "./project/Opened";
 import type { PrepareParams as project_PrepareParams } from "./project/PrepareParams";
 import type { Prepared as project_Prepared } from "./project/Prepared";
+import type { ProjectMap as project_ProjectMap } from "./project/ProjectMap";
 import type { ProjectModels as project_ProjectModels } from "./project/ProjectModels";
 import type { ProjectSettings as project_ProjectSettings } from "./project/ProjectSettings";
 import type { RenameParams as project_RenameParams } from "./project/RenameParams";
@@ -306,6 +307,7 @@ export type RpcMethods = {
   "project.importCommit": { params: project_ImportCommitParams; result: project_ImportResult };
   "project.prepareDirectory": { params: project_PrepareParams; result: null };
   "project.get": { params: null; result: project_ProjectSettings };
+  "project.map": { params: null; result: project_ProjectMap };
   "project.setModels": { params: project_ProjectModels; result: null };
   "models.list": { params: null; result: project_ModelList };
   "project.rename": { params: project_RenameParams; result: null };

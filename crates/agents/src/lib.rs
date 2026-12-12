@@ -72,6 +72,7 @@ mod pick;
 #[cfg(feature = "test-support")]
 pub use peer::{classifications, parent_lookups};
 mod prepared;
+mod project_map;
 mod queue;
 mod rail;
 pub use rail::{home_in, is_home_in, maker_in, registered_in};
