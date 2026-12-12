@@ -104,7 +104,7 @@ it("u3787a_quiet_deletion_keeps_the_lists_and_drawers_reachable", async () => {
       })()`);
       await lane.capture(id, "pad-before");
       await lane.browser("press", "d");
-      await lane.until("!document.body.textContent.includes('Chosen Pad')");
+      await lane.until("![...document.querySelectorAll('.pads-tab .pad-name')].some(row => row.textContent.includes('Chosen Pad'))");
     } else {
       await lane.capture(id, "list-before");
       await lane.browser("press", "d");

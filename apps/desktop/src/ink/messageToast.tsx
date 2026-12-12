@@ -19,11 +19,13 @@ export type Candidate = {
   selected: boolean;
   /** U5232c: the owner turned `Sound` off for this Kind. */
   silent?: boolean;
+  /** U9681b: the Agent or Todo it names is gone, so a queued Toast shows nothing. */
+  gone?: () => boolean;
   open: (source: ActivationSource) => Promise<string | null> | string | null;
 };
 
 /** U7310d: a message card has no time; `closed` answers the user closing the card. */
-export type MessageCard = { id: string; body: () => JSX.Element; closed: () => void; started: boolean };
+export type MessageCard = { id: string; body: () => JSX.Element; closed: () => void; started: boolean; /** U9657a: the card leaves after the Toast's own time, with its bar. */ timed?: boolean };
 
 /** U8004d: whether the user started the work that failed (a key, click, drag or paste they made, a Retry they pressed included); a message of work they did not start goes to the App log and shows nothing. */
 export type Started = { started: boolean };
