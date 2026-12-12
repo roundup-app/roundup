@@ -51,7 +51,8 @@ const open = async () => {
 
 const handle = () => evaluate(`(() => {
   const cell = document.querySelector('.ProseMirror table tr:first-child > *').getBoundingClientRect();
-  return { edge: cell.right, middle: (cell.top + cell.bottom) / 2 };
+  const all = [...document.querySelectorAll('.ProseMirror table tr:first-child > *')].map(c => c.getBoundingClientRect().width);
+  return { edge: cell.right, middle: (cell.top + cell.bottom) / 2, total: Math.round(all.reduce((a, b) => a + b, 0)), third: Math.round(all[2]) };
 })()`);
 
 const widths = () => evaluate("[...document.querySelectorAll('.ProseMirror table tr:first-child > *')].map(cell => Number(cell.getAttribute('data-colwidth')))");
@@ -82,7 +83,8 @@ it("p9640a_drag_resizes_columns_in_place_with_a_minimum", async () => {
   const [first = 0, second = 0, third = 0] = await widths();
 
   expect(first).toBeGreaterThan(second + 40);
-  expect(second).toBe(third);
+  expect(first + second + third).toBe(start.total);
+  expect(third).toBe(start.third);
   expect(await evaluate("[...document.querySelectorAll('.ProseMirror > *')].map(block => block.tagName)")).toEqual(["P", "DIV", "P"]);
 
   const wide = await handle();
