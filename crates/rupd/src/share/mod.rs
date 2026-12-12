@@ -13,6 +13,7 @@ use crate::Conn;
 use crate::route::{policy::Gate, require_attested};
 
 pub mod sshsig;
+pub mod tailcat;
 pub mod words;
 
 #[cfg(test)]

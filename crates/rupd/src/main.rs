@@ -82,6 +82,15 @@ async fn run(runtime_ms: f64) -> io::Result<()> {
         }
     });
 
+    if let Some(binary) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| rupd::share::tailcat::Binary::beside(&exe))
+        && let Err(err) = rupd::share::tailcat::check(&binary)
+    {
+        let _ = writeln!(io::stderr(), "rupd: refusing to start: {err}");
+        std::process::exit(1)
+    }
+
     let path = rpc::socket_path()?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
