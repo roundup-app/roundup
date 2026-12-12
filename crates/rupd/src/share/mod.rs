@@ -12,6 +12,7 @@ use parking_lot::Mutex;
 use crate::Conn;
 use crate::route::{policy::Gate, require_attested};
 
+pub mod guest;
 pub mod sshsig;
 pub mod words;
 
