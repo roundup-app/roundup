@@ -163,7 +163,7 @@ pub struct Daemon {
     /// A3196: what the Workstream Queue remembers between passes.
     queue: Arc<queue::Memory>,
     /// SH14: the Guests the owner accepted; a Guest call is served only while its row is here.
-    guests: route::guest::Members,
+    guests: route::guest::GuestRoster,
     auto: auto::Auto,
     /// U6243a: the derived Rail values last told, shared with the watcher that tells them.
     rail_told: Arc<workstream_state::Tell>,

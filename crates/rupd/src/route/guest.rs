@@ -1,6 +1,6 @@
 //! SH14 to SH17: what a Guest connection may call. `RULES` is the only table a Guest reads; a
 //! method it lacks is METHOD_NOT_FOUND even when `policy` serves it. Every call checks the Guest's
-//! row in `Members` first, takes its Actor from the connection and sees only the shared
+//! row in `GuestRoster` first, takes its Actor from the connection and sees only the shared
 //! Workstream's items.
 
 use std::collections::HashMap;
@@ -36,9 +36,9 @@ pub(crate) fn cut_signal(conn: &Conn) -> Option<Arc<tokio::sync::Notify>> {
 
 /// The accepted Guests: (Workstream id, login) to the Tailcat node key the Guest was bound to.
 #[derive(Default)]
-pub(crate) struct Members(parking_lot::Mutex<HashMap<(String, String), String>>);
+pub(crate) struct GuestRoster(parking_lot::Mutex<HashMap<(String, String), String>>);
 
-impl Members {
+impl GuestRoster {
     fn holds(&self, workstream: &str, login: &str, nodekey: &str) -> bool {
         self.0
             .lock()
