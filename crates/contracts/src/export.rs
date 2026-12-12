@@ -158,6 +158,7 @@ pub fn types() -> specta::Types {
         .register::<crate::links::LinkEntry>()
         .register::<crate::links::LinkSet>()
         .register::<crate::links::LinksEvent>()
+        .register::<crate::links::LinksHeaderParams>()
         .register::<crate::extension::FromExtension>()
         .register::<crate::extension::ToExtension>()
         .register::<crate::extension::Panel>()

@@ -122,6 +122,7 @@ import type { LinkContent as link_LinkContent } from "./link/LinkContent";
 import type { LinkUrl as link_LinkUrl } from "./link/LinkUrl";
 import type { ShortcutFileExport as link_ShortcutFileExport } from "./link/ShortcutFileExport";
 import type { LinkSet as links_LinkSet } from "./links/LinkSet";
+import type { LinksHeaderParams as links_LinksHeaderParams } from "./links/LinksHeaderParams";
 import type { MadeItem as links_MadeItem } from "./links/MadeItem";
 import type { AddParams as machine_AddParams } from "./machine/AddParams";
 import type { Machine as machine_Machine } from "./machine/Machine";
@@ -280,6 +281,7 @@ export type RpcMethods = {
   "agent.adopt": { params: agent_AdoptParams; result: agent_RailNode };
   "agent.discard": { params: agent_NodeId; result: null };
   "agent.links": { params: agent_NodeId; result: links_LinkSet };
+  "agent.linksHeader": { params: links_LinksHeaderParams; result: null };
   "agent.commands": { params: agent_NodeId; result: agent_SessionCommands };
   "agent.spawnPrompt": { params: agent_NodeId; result: agent_SpawnPrompt };
   "agent.setOrder": { params: agent_SetOrderParams; result: agent_RailNode };

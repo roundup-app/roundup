@@ -53,6 +53,12 @@ pub struct LinkSet {
     pub entries: Vec<LinkEntry>,
 }
 
+/// What `agent.linksHeader` takes (LH30): the App's `Links header` preference.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
+pub struct LinksHeaderParams {
+    pub on: bool,
+}
+
 /// The `agent.links` event: Agent `id` now holds `set`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct LinksEvent {

@@ -365,6 +365,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Made list (`links::MadeItem`, `MadeKind`, `MAX_MADE`, `agent.made`, the `agent.made` event, `Pad.creator`, `rupd::made`) | links (an Agent's header) | — |
 | Resources changed (`agent.resourcesChanged` event, `EventData::AgentResourcesChanged`, `Daemon::push_resource_changes`, `Sampler::changed`: the Daemon's push that an Agent's memory, CPU or disk moved; carries the Agent's id and no numbers) | same | — |
 | Agent dir (`agent.dir`, `AgentDir`) | folder | — |
+| Links header switch (`agent.linksHeader`, `LinksHeaderParams`, `Links::set_header`: the App tells the Daemon whether the Links header is on) | links (an Agent's header) | — |
 | Context menu (`show_context_menu`, `MenuItem`, `MenuEntry`, `Item`, `project_kind`, `context_menu`) | same | — |
 | openTarget | none | — |
 | open_in_editor | none | — |

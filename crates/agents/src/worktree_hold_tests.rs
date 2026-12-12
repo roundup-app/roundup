@@ -609,7 +609,7 @@ fn wf8928g_folded_state_shows_its_age() {
     let fresh = wire(HEAD);
     assert_eq!(
         fresh["pr"],
-        json!({"number":23,"stale":false,"draft":false,"read_at":100})
+        json!({"number":23,"stale":false,"draft":false,"read_at":100,"url":"https://github.com/acme/one/pull/23"})
     );
     assert_eq!(
         fresh["ci"],
@@ -622,7 +622,7 @@ fn wf8928g_folded_state_shows_its_age() {
     let behind = wire(HEAD);
     assert_eq!(
         behind["pr"],
-        json!({"number":23,"stale":true,"draft":false,"read_at":100})
+        json!({"number":23,"stale":true,"draft":false,"read_at":100,"url":"https://github.com/acme/one/pull/23"})
     );
     assert_eq!(
         behind["ci"],
@@ -630,6 +630,28 @@ fn wf8928g_folded_state_shows_its_age() {
     );
     assert_eq!(behind["evidence"]["stale"], true);
     assert_eq!(behind["evidence"]["read_at"], 100);
+}
+
+#[test]
+fn u7371d_the_pr_fact_carries_the_pulls_html_url() {
+    let gh = Gh::new("https://github.com/acme/one/pull/23", HEAD, &[], &[]);
+    let github = through(&gh);
+    github.ask("agent", gh.dir.path(), "work", 100);
+    let mut state = WorktreeState {
+        ahead: 0,
+        behind: 0,
+        dirty: false,
+        landed: Vec::new(),
+        ci: None,
+        pr: None,
+        integrated: None,
+        evidence: None,
+    };
+    with_github(&mut state, &github.folded("agent").unwrap(), Some(HEAD));
+    assert_eq!(
+        state.pr.and_then(|pr| pr.url).as_deref(),
+        Some("https://github.com/acme/one/pull/23")
+    );
 }
 
 /// U2556a: git is the authority for ahead, behind and dirty; GitHub's facts join it and go stale or
