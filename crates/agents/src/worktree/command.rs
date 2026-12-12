@@ -28,7 +28,7 @@ impl Git {
             [
                 "status" | "rev-list" | "rev-parse" | "for-each-ref" | "diff" | "log" | "show"
                 | "merge-base" | "cat-file" | "ls-files" | "ls-tree" | "symbolic-ref" | "diff-tree"
-                | "name-rev" | "describe" | "show-ref",
+                | "name-rev" | "describe" | "show-ref" | "grep",
                 ..,
             ] => true,
             _ => false,
@@ -249,6 +249,12 @@ impl Drop for Guard<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pm1a_git_grep_runs_as_a_read() {
+        assert!(Git::is_read(&["grep", "-c", "-e", ""]));
+        assert!(Git::is_read(&["--no-optional-locks", "grep", "-c"]));
+    }
 
     #[test]
     fn cs8908a_update_ref_stdin_without_a_deadline_creates_the_ref() {
