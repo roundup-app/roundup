@@ -333,6 +333,7 @@ fn sh9_share_accept_is_attested() {
         peer: None,
         events,
         output: None,
+        guest: None,
     };
     assert!(matches!(
         Attestation::of(&conn),

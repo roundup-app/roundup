@@ -97,6 +97,33 @@ fn ssh(host: String) -> Pin<Box<dyn Future<Output = io::Result<Link>> + Send>> {
     })
 }
 
+/// SH18: `tailcat <address>` as a child, the Link a Guest's Daemon reaches the owner's Mac by. It is
+/// the Machines' dial with a different child, so the Link, its hold and its framing are the same.
+pub fn tailcat(
+    address: &str,
+    client_key: &Path,
+) -> Pin<Box<dyn Future<Output = io::Result<Link>> + Send>> {
+    let (address, client_key) = (address.to_owned(), client_key.to_owned());
+    Box::pin(async move {
+        let mut child = rpc::busy::async_command("tailcat")
+            .arg("--client-key")
+            .arg(&client_key)
+            .arg(&address)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .spawn()?;
+        let write = child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
+        let read = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
+        Ok(Link {
+            read: Box::new(read),
+            write: Box::new(write),
+            hold: Box::new(child),
+        })
+    })
+}
+
 /// An ssh name is one word that no option can pass for.
 fn is_name(name: &str) -> bool {
     !name.is_empty()
