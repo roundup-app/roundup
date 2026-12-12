@@ -7,6 +7,7 @@ import { createElement } from "react";
 import type { ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import * as v from "valibot";
+import { showUnreadable } from "./visualBlocks";
 import type { VisualMount } from "./visualBlocks";
 
 export type CanvasElement = { id: string; version: number; isDeleted?: boolean; x?: number; y?: number; width?: number; height?: number; backgroundColor?: string; strokeColor?: string; containerId?: string | null };
@@ -143,16 +144,7 @@ export const mountDrawing = (canvas: CanvasApi): VisualMount => (host, { text, r
 
   if (!readonly) frame.append(edit);
 
-  const fail = () => {
-    const source = document.createElement("pre");
-    const line = document.createElement("p");
-
-    source.textContent = text;
-    line.className = "visual-error";
-    line.setAttribute("role", "alert");
-    line.textContent = copy.notAnExcalidrawScene;
-    host.replaceChildren(source, line);
-  };
+  const fail = () => showUnreadable(host, text, copy.notAnExcalidrawScene);
 
   const show = (elements: CanvasElement[]) => {
     let last = signature(elements);

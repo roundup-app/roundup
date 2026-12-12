@@ -3,6 +3,7 @@ import { boxesOf, boxPlace, drawnSource } from "./boxLines";
 import { appDark } from "../settings/preferences";
 import { copy } from "./copy";
 import { mapMermaidColours } from "./drawingColours";
+import { showUnreadable } from "./visualBlocks";
 import type { VisualMount } from "./visualBlocks";
 
 /** The calls the Pad makes of Mermaid. */
@@ -182,15 +183,7 @@ export const mountMermaid = (mermaid: MermaidApi): VisualMount => (host, { text 
       pick(host, text);
     },
     (error: Error) => {
-      if (!live) return;
-      const source = document.createElement("pre");
-      const line = document.createElement("p");
-
-      source.textContent = text;
-      line.className = "visual-error";
-      line.setAttribute("role", "alert");
-      line.textContent = copy.mermaid(firstLine(error));
-      host.replaceChildren(source, line);
+      if (live) showUnreadable(host, text, copy.mermaid(firstLine(error)));
     },
   );
 

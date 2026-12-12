@@ -3,6 +3,7 @@ import type { EditorState } from "@milkdown/kit/prose/state";
 import type { Node as DocumentNode } from "@milkdown/kit/prose/model";
 import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
 import type { EditorView } from "@milkdown/kit/prose/view";
+import { copy } from "./copy";
 import { mountFullScreen } from "./fullScreen";
 
 export type VisualContext = {
@@ -24,6 +25,34 @@ export type VisualKind = {
 };
 
 type Block = { node: DocumentNode; pos: number; kind: VisualKind };
+
+/** U148: a block that cannot be drawn shows its text and one error line in place of the drawing. */
+export const showUnreadable = (host: HTMLElement, text: string, message: string) => {
+  const source = document.createElement("pre");
+  const line = document.createElement("p");
+
+  source.textContent = text;
+  line.className = "visual-error";
+  line.setAttribute("role", "alert");
+  line.textContent = message;
+  host.replaceChildren(source, line);
+
+  return () => {};
+};
+
+/** The error line of a renderer that threw or failed to load: its message's first line. */
+export const notDrawn = (failure: Error) => copy.notDrawn(failure.message.split("\n")[0] ?? "");
+
+/** Mounts a block, or shows its text and the failure when its renderer throws. */
+const mountOrShow = (mount: VisualMount, host: HTMLElement, context: VisualContext) => {
+  try {
+    return mount(host, context);
+  } catch (thrown) {
+    if (!(thrown instanceof Error)) throw thrown;
+
+    return showUnreadable(host, context.text, notDrawn(thrown));
+  }
+};
 
 /** Replaces the paragraph holding the cursor with an empty fenced block; the Pad's `/` menu runs it. */
 export const insertBlock = (view: EditorView, { language, body }: { language: string; body: string }) => {
@@ -114,7 +143,7 @@ export const visualBlocks = (kinds: ReadonlyMap<string, VisualKind>, readonly: (
                   leaveFull = mountFullScreen(control, stage, host);
                 }
 
-                const unmount = block.kind.mount(stage, {
+                const unmount = mountOrShow(block.kind.mount, stage, {
                   text: slot.loaded,
                   readonly: locked,
                   replace: (next) => {
