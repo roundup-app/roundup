@@ -29,7 +29,7 @@ pub enum State {
 pub const STATES: [State; 3] = [State::Focused, State::Unfocused, State::Hidden];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Member {
+pub struct Measured {
     pub pid: u32,
     pub started: u64,
     pub parent: Option<u32>,
@@ -46,7 +46,7 @@ fn role(name: &str) -> Option<&'static str> {
 }
 
 /// A complete inventory includes unrelated WebKit helpers with resolved ownership.
-pub fn membership(inventory: &[Member], app: u32, daemon: u32) -> Result<Vec<Member>, Error> {
+pub fn membership(inventory: &[Measured], app: u32, daemon: u32) -> Result<Vec<Measured>, Error> {
     let mut seen = BTreeSet::new();
     let mut included = Vec::new();
     for p in inventory {
@@ -57,19 +57,19 @@ pub fn membership(inventory: &[Member], app: u32, daemon: u32) -> Result<Vec<Mem
             )));
         }
         if p.pid == app || p.pid == daemon {
-            let mut member = p.clone();
-            member.role = if p.pid == app { "App" } else { "Daemon" }.into();
-            included.push(member);
+            let mut measured = p.clone();
+            measured.role = if p.pid == app { "App" } else { "Daemon" }.into();
+            included.push(measured);
         } else if role(&p.name).is_some() {
             let owner = p.responsible.ok_or_else(|| {
                 Error::Membership(format!("PID {} unresolved WebKit ownership", p.pid))
             })?;
             if owner == app || p.parent == Some(app) {
-                let mut member = p.clone();
-                member.role = role(&p.name)
+                let mut measured = p.clone();
+                measured.role = role(&p.name)
                     .ok_or_else(|| Error::Membership(format!("PID {} unclassified helper", p.pid)))?
                     .into();
-                included.push(member);
+                included.push(measured);
             }
         } else if p.name.starts_with("com.apple.WebKit.")
             && (p.responsible == Some(app) || p.parent == Some(app))
@@ -90,8 +90,8 @@ pub fn membership(inventory: &[Member], app: u32, daemon: u32) -> Result<Vec<Mem
     Ok(included)
 }
 
-pub fn same_members(before: &[Member], after: &[Member]) -> Result<(), Error> {
-    let ids = |ps: &[Member]| {
+pub fn same_measured(before: &[Measured], after: &[Measured]) -> Result<(), Error> {
+    let ids = |ps: &[Measured]| {
         ps.iter()
             .map(|p| (p.pid, p.started))
             .collect::<BTreeSet<_>>()
@@ -124,7 +124,7 @@ pub struct Phase {
     pub count: usize,
     pub state: State,
     pub settings: Settings,
-    pub members: Vec<Member>,
+    pub measured: Vec<Measured>,
     pub absent_roles: Vec<String>,
     pub settle_s: f64,
     pub intervals: Vec<Interval>,
@@ -247,7 +247,7 @@ pub fn conclude(
         {
             report.find(2, &label, "missing phase provenance/settings/raw evidence");
         }
-        match samples::summarize(&p.members, &p.intervals, &p.footprint_bytes) {
+        match samples::summarize(&p.measured, &p.intervals, &p.footprint_bytes) {
             Err(e) => report.find(2, &label, e),
             Ok((cpu, wakes, bytes)) => {
                 if p.state != State::Focused {
@@ -296,7 +296,7 @@ pub fn conclude(
                 continue;
             }
             let sums = |p: &Phase| {
-                samples::summarize(&p.members, &p.intervals, &p.footprint_bytes).map(|v| v.2)
+                samples::summarize(&p.measured, &p.intervals, &p.footprint_bytes).map(|v| v.2)
             };
             if let (Ok(t), Ok(o)) = (sums(ten), sums(one)) {
                 let extra = (t as f64 - o as f64) / 9.0;
