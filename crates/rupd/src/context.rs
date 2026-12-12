@@ -291,6 +291,7 @@ mod tests {
             id,
             title: format!("todo {id}"),
             body: String::new(),
+            revision: 1,
             done,
             blockers,
             blocked,

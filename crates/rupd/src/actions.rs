@@ -207,7 +207,7 @@ impl Daemon {
                     "this Project call requires an existing Agent or Door",
                 ));
             }
-            ActorKind::Ext => {
+            ActorKind::Ext | ActorKind::Guest => {
                 return Err(RpcError::forbidden(
                     "only the user or an existing Agent opens a Project",
                 ));

@@ -8,7 +8,7 @@ import { USER } from "../pads/owner";
 import { padHandlers, todoHandlers } from "../testing/stores";
 import type { TodosState } from "./state";
 
-const todoOf = (body: string): Todo => ({ id: 1, title: "t", body, done: false, blockers: [], blocked: false, created_at: 0, updated_at: 0, creator: USER, home: null, owner: null, refs: [], priority: null, pr: null });
+const todoOf = (body: string): Todo => ({ id: 1, title: "t", body, done: false, revision: 1, blockers: [], blocked: false, created_at: 0, updated_at: 0, creator: USER, home: null, owner: null, refs: [], priority: null, pr: null });
 
 const padOf = (text: string): Pad => ({ incarnation: "i", name: "p", text, updated_at: 0, revision: 1, home: null, visibility: "shown", creator: USER });
 

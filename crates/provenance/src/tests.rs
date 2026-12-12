@@ -50,3 +50,16 @@ fn b11_an_unknown_stored_kind_or_verb_fails_the_read() {
         assert!(touches.touched("a").is_err());
     }
 }
+
+#[test]
+fn sh3_provenance_keeps_a_guest() {
+    let guest = Actor {
+        kind: ActorKind::Guest,
+        id: "octocat".into(),
+        parent: Some("a1".into()),
+    };
+    let log = Touches::in_memory().unwrap();
+    log.record(&guest, Verb::Wrote, "pad:notes").unwrap();
+
+    assert_eq!(log.history("pad:notes").unwrap()[0].actor, guest);
+}

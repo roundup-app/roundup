@@ -21,4 +21,6 @@ export type UpdateParams = {
 	/**  T9430a: omitted preserves handling; null clears it; otherwise unattended, prototype, sandbox or user. */
 	handling?: todo$Handling.Handling | null,
 	expected_change?: number,
+	/**  SH2: the Todo's Revision the caller read; a different one is CONFLICT naming the current Revision. Omitted writes as before. */
+	expectedRevision?: number | null,
 };

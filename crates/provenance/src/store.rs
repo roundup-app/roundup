@@ -116,6 +116,7 @@ fn kind_str(kind: ActorKind) -> &'static str {
         ActorKind::User => "user",
         ActorKind::Agent => "agent",
         ActorKind::Ext => "ext",
+        ActorKind::Guest => "guest",
     }
 }
 
@@ -125,6 +126,7 @@ fn parse_kind(text: &str) -> rusqlite::Result<ActorKind> {
         "user" => Ok(ActorKind::User),
         "agent" => Ok(ActorKind::Agent),
         "ext" => Ok(ActorKind::Ext),
+        "guest" => Ok(ActorKind::Guest),
         _ => Err(unknown(0, text)),
     }
 }

@@ -420,6 +420,7 @@ mod tests {
             id,
             title: title.into(),
             body: String::new(),
+            revision: 1,
             done: false,
             blocked: !blockers.is_empty(),
             blockers,

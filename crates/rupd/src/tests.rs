@@ -554,14 +554,23 @@ async fn u3808_the_list_reads_recorded_handoffs_without_history_or_touches() {
         .await
         .unwrap();
     assert_eq!(facts(&daemon, &mut conn).await, json!([]));
+    // A Hand-off is a Change, so the Revision moves; the rest of the list stays.
+    fn without_revision(mut list: Value) -> Value {
+        for todo in list.as_array_mut().unwrap() {
+            todo.as_object_mut().unwrap().remove("revision");
+        }
+        list
+    }
     let (mut events, _) = daemon.subscribe();
     let daemon_ctx = daemon.ctx(Actor::daemon());
     // Exact global Change sequences: four creates, a blocker change, then these Hand-offs.
     for (id, seq) in [(2, 6), (1, 7)] {
-        let before = daemon
-            .route(&mut conn, "todo.list", Value::Null)
-            .await
-            .unwrap();
+        let before = without_revision(
+            daemon
+                .route(&mut conn, "todo.list", Value::Null)
+                .await
+                .unwrap(),
+        );
         let handed = todos
             .call(&daemon_ctx, "todo.hand", json!({"agent": "owner"}))
             .await
@@ -570,10 +579,12 @@ async fn u3808_the_list_reads_recorded_handoffs_without_history_or_touches() {
         let event = events.recv().await.unwrap();
         assert!(matches!(event.data, contracts::EventData::TodoUpdated(ref t) if t.id == id));
         assert_eq!(
-            daemon
-                .route(&mut conn, "todo.list", Value::Null)
-                .await
-                .unwrap(),
+            without_revision(
+                daemon
+                    .route(&mut conn, "todo.list", Value::Null)
+                    .await
+                    .unwrap()
+            ),
             before
         );
         assert_eq!(

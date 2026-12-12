@@ -168,7 +168,7 @@ export const Capture = (props: { onFile: (() => void) | undefined; onNativeOpen?
     // Submitted: the row shows and the field clears before the Daemon answers.
     const submitted = () => {
       stranded = null;
-      const row: TodoRow = { id: --optimistic, title, done: false, blockers: [], blocked: false, created_at: 0, updated_at: 0, creator: USER, home, owner, refs: [], priority: null, pr: null };
+      const row: TodoRow = { id: --optimistic, title, done: false, revision: 1, blockers: [], blocked: false, created_at: 0, updated_at: 0, creator: USER, home, owner, refs: [], priority: null, pr: null };
       hide = todos.show(row);
       props.onFile?.();
 

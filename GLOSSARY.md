@@ -359,6 +359,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Knock (`Knock`, `share.knock`, `share.prove`: a person's request through a Share link, proving their GitHub login with an ssh key GitHub lists) | Knock | invite |
 | Knock words (`KnockWords`: the 4 words both screens show, which the owner compares before accepting) | Compare 4 words | — |
 | Guest (`ActorKind::Guest`: an accepted person, named by GitHub login, whose Agents run on their own Mac and login) | same | collaborator, member |
+| Guest Agent row (`GuestAgent`, `share.agents`: an owner's or Guest's Agent as a Guest sees it, with name, status, GitHub login and Mac name, and no Terminal) | Agents row | collaborator, member |
 | Spool (`rup`'s `spool`, `~/.rupq/spool`) | same | — |
 | Away (a Machine's `away`) | away | — |
 | Daemon | same | — |

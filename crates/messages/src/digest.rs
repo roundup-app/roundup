@@ -300,7 +300,7 @@ impl Seen {
         let allowed = match caller.kind {
             ActorKind::User => true,
             ActorKind::Agent => caller.id == id,
-            ActorKind::Ext => false,
+            ActorKind::Ext | ActorKind::Guest => false,
         };
         let name = |id: &str| {
             from.node(id)

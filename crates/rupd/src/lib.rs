@@ -420,7 +420,7 @@ impl Daemon {
         let allowed = match conn.actor.kind {
             ActorKind::User => true,
             ActorKind::Agent => conn.actor.id == id,
-            ActorKind::Ext => false,
+            ActorKind::Ext | ActorKind::Guest => false,
         };
         if !allowed {
             return Err(RpcError::forbidden(format!(

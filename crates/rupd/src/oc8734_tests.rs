@@ -113,6 +113,7 @@ fn todo_struct(id: u32, creator: &str, done: bool, blockers: Vec<u32>) -> Todo {
         id,
         title: format!("todo {id}"),
         body: String::new(),
+        revision: 1,
         done,
         blockers,
         blocked: false,

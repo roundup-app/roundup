@@ -36,6 +36,10 @@ pub struct Todo {
     pub title: String,
     pub body: String,
     pub done: bool,
+    /// SH2: counts the Todo's Changes, from 1 at creation; a guarded write against another Revision is CONFLICT.
+    #[serde(default)]
+    #[specta(type = specta_typescript::Number)]
+    pub revision: u64,
     pub blockers: Vec<u32>,
     /// Derived: at least one blocker is not done. Never stored.
     pub blocked: bool,
@@ -80,6 +84,10 @@ pub struct TodoRow {
     pub id: u32,
     pub title: String,
     pub done: bool,
+    /// SH2: counts the Todo's Changes, from 1 at creation; a guarded write against another Revision is CONFLICT.
+    #[serde(default)]
+    #[specta(type = specta_typescript::Number)]
+    pub revision: u64,
     pub blockers: Vec<u32>,
     /// Derived: at least one blocker is not done. Never stored.
     pub blocked: bool,
@@ -125,6 +133,7 @@ impl From<Todo> for TodoRow {
             title,
             body: _,
             done,
+            revision,
             blockers,
             blocked,
             created_at,
@@ -143,6 +152,7 @@ impl From<Todo> for TodoRow {
             id,
             title,
             done,
+            revision,
             blockers,
             blocked,
             created_at,
@@ -269,6 +279,19 @@ pub struct UpdateParams {
     pub handling: Option<Option<Handling>>,
     #[specta(optional, type = u32)]
     pub expected_change: Option<u32>,
+    /// SH2: the Todo's Revision the caller read; a different one is CONFLICT naming the current Revision. Omitted writes as before.
+    #[serde(default, rename = "expectedRevision")]
+    #[specta(optional, type = Option<specta_typescript::Number>)]
+    pub expected_revision: Option<u64>,
+}
+
+/// SH2: marks a Todo done or open again. `expectedRevision` mismatch is CONFLICT naming the current Revision; omitted is unconditional.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, JsonSchema)]
+pub struct DoneParams {
+    pub id: u32,
+    #[serde(default, rename = "expectedRevision")]
+    #[specta(optional, type = Option<specta_typescript::Number>)]
+    pub expected_revision: Option<u64>,
 }
 
 /// A field that is present, `null` included, is `Some`; an absent one stays `None` by `default`.

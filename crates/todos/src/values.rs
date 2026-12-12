@@ -1,5 +1,5 @@
 //! Todo creation, edits and blocker transitions.
-use contracts::todo::{CreateParams, SetBlockersParams, Todo, TodoId, UpdateParams};
+use contracts::todo::{CreateParams, DoneParams, SetBlockersParams, Todo, TodoId, UpdateParams};
 use contracts::{EventData, Verb};
 use rpc::Ctx;
 
@@ -64,6 +64,7 @@ impl Todos {
         require_metric(p.metric.as_ref().and_then(|m| m.as_deref()))?;
         require_kill_on(p.kill_on.as_ref().and_then(|d| d.as_deref()))?;
         let store = self.store()?;
+        store.require_revision(p.id, p.expected_revision)?;
         if p.title.is_none() && p.body.is_none() {
             let todo = store.get(p.id)?;
             if p.priority.is_none_or(|value| value == todo.priority)
@@ -96,8 +97,9 @@ impl Todos {
         Ok(todo)
     }
 
-    pub(super) async fn complete(&self, ctx: &Ctx, p: TodoId) -> Result<Todo, Error> {
+    pub(super) async fn complete(&self, ctx: &Ctx, p: DoneParams) -> Result<Todo, Error> {
         let store = self.store()?;
+        store.require_revision(p.id, p.expected_revision)?;
         let was_open = !store.get(p.id)?.done;
         let candidates = if was_open {
             store.dependents_of(p.id)?
@@ -137,8 +139,9 @@ impl Todos {
         Ok(Some(todo))
     }
 
-    pub(super) async fn reopen(&self, ctx: &Ctx, p: TodoId) -> Result<Todo, Error> {
+    pub(super) async fn reopen(&self, ctx: &Ctx, p: DoneParams) -> Result<Todo, Error> {
         let store = self.store()?;
+        store.require_revision(p.id, p.expected_revision)?;
         let todo = store.get(p.id)?;
         if !todo.done {
             return Ok(todo);
