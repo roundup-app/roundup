@@ -64,7 +64,7 @@ async fn run(args: Args) -> std::io::Result<u8> {
                 count,
                 state,
                 settings: empty.clone(),
-                members: vec![],
+                measured: vec![],
                 absent_roles: vec![],
                 settle_s: 0.0,
                 intervals: vec![],

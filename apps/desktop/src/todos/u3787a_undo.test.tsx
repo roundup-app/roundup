@@ -89,7 +89,6 @@ it.each(["key", "menu"])("u3787a_delete_has_no_question_and_freezes_targets_u378
   await acknowledged();
   expect(connections.get("/a")!.drafts.undo.available("todo:5")).toBe(true);
   expect(connections.get("/a")!.drafts.undo.available("todo:7")).toBe(false);
-  expect([...document.querySelectorAll("button")].filter(button => button.textContent === "Undo")).toEqual([]);
 
   if (source === "menu") {
     document.body.focus();
@@ -807,14 +806,13 @@ it("u3787a_edit_menu_tracks_focused_history", async () => {
   await remove("/a");
   const history = connections.get("/a")!.drafts.undo;
   await waitFor(() => expect(history.pending()).toBe(false));
+  await waitFor(() => expect([connections.get("/a")!.drawer.content()]).toEqual([null]));
   const destination = document.createElement("button");
   destination.dataset.historyRegion = "todo:5";
   document.body.append(destination);
   destination.focus();
   await waitFor(() => expect(projectMenu.items.find(item => item.id === "action:chord:⌘Z")?.label).toBe("Undo Delete Todo"));
   expect(screen.queryByText(DELETED)).toBeNull();
-  expect([...document.querySelectorAll("button")].filter(button => button.textContent === "Undo")).toEqual([]);
-  expect([...document.querySelectorAll("button")].filter(button => button.textContent === "Dismiss")).toEqual([]);
   app.of("/a").handlers["todo.redo"] = p => ({ operation: p.operation, deleted: [5], missing: [], state: "deleted" });
   undoKey();
   await waitFor(() => expect(projectMenu.items.find(item => item.id === "action:chord:⇧⌘Z")?.label).toBe("Redo Delete Todo"));

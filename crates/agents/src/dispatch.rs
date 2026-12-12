@@ -854,6 +854,20 @@ impl Agents {
         }
     }
 
+    async fn project_map(&self, _ctx: &Ctx) -> Result<contracts::project::ProjectMap, RpcError> {
+        let project = self.shared.project_dir.clone();
+        let git = self.shared.git.clone();
+        // Reads files and runs git: off the async threads, and fresh on each call (P17).
+        let tracked = tokio::task::spawn_blocking(move || git.tracked_lines(&project))
+            .await
+            .map_err(|err| RpcError::internal(err.to_string()))?
+            .map_err(RpcError::conflict)?;
+        let project = self.shared.project_dir.clone();
+        tokio::task::spawn_blocking(move || crate::project_map::build(&project, tracked))
+            .await
+            .map_err(|err| RpcError::internal(err.to_string()))
+    }
+
     async fn project_rename(
         &self,
         ctx: &Ctx,

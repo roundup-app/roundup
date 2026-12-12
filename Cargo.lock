@@ -45,6 +45,7 @@ dependencies = [
  "nix",
  "notify",
  "provenance",
+ "pulldown-cmark",
  "regex",
  "rpc",
  "rusqlite",
