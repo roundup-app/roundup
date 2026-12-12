@@ -56,14 +56,14 @@ const focusedIn = (state: EditorState, { node, pos }: Block) =>
  * VF3: a wheel over `host` reaches what it holds only while focus is inside it, or while `free` holds; otherwise nothing inside hears it, so the page beneath scrolls. A press inside focuses `host`; Escape that nothing inside cancelled, a press outside or Tab away give the wheel back. Escape travels on, so a handler the page delegates still hears it.
  */
 const wheelOnFocus = (host: HTMLElement, free: () => boolean) => {
-  const held = () => host.matches(":focus-within");
+  const focused = () => host.matches(":focus-within");
 
   host.tabIndex = -1;
   // listener-owner: the host belongs to this widget, which the Pad drops with it.
   host.addEventListener(
     "wheel",
     (event) => {
-      if (!held() && !free()) event.stopPropagation();
+      if (!focused() && !free()) event.stopPropagation();
     },
     { capture: true, passive: true },
   );
@@ -72,13 +72,13 @@ const wheelOnFocus = (host: HTMLElement, free: () => boolean) => {
   host.addEventListener(
     "pointerdown",
     () => {
-      if (!held()) host.focus({ preventScroll: true });
+      if (!focused()) host.focus({ preventScroll: true });
     },
     true,
   );
   // listener-owner: as above.
   host.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || event.defaultPrevented || free() || !held() || !(document.activeElement instanceof HTMLElement)) return;
+    if (event.key !== "Escape" || event.defaultPrevented || free() || !focused() || !(document.activeElement instanceof HTMLElement)) return;
     document.activeElement.blur();
   });
 };
