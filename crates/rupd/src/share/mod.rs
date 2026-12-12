@@ -51,6 +51,8 @@ pub enum ShareError {
     NotProven,
     #[error("not attested")]
     NotAttested,
+    #[error("the system random source failed")]
+    RandomSource,
 }
 
 /// The keys GitHub lists for a login, as `ssh-<algorithm> <base64>` lines: the owner's own `gh api users/<login>/keys`.
@@ -127,14 +129,16 @@ pub struct Share {
     owner_key: String,
     clock: Arc<dyn Fn() -> i64 + Send + Sync>,
     github: Arc<dyn GithubKeys>,
+    random: fn(&mut [u8]) -> Result<(), getrandom::Error>,
     state: Mutex<State>,
 }
 
-fn random_hex(bytes: usize) -> String {
-    let mut buf = vec![0u8; bytes];
-    // A failed system random source leaves a zero id, which the caller's link lookup then never matches twice.
-    let _ = getrandom::fill(&mut buf);
-    hex::encode(buf)
+impl Share {
+    fn random_hex(&self, bytes: usize) -> Result<String, ShareError> {
+        let mut buf = vec![0u8; bytes];
+        (self.random)(&mut buf).map_err(|_| ShareError::RandomSource)?;
+        Ok(hex::encode(buf))
+    }
 }
 
 impl Share {
@@ -147,6 +151,7 @@ impl Share {
             owner_key,
             clock,
             github,
+            random: getrandom::fill,
             state: Mutex::default(),
         }
     }
@@ -156,17 +161,18 @@ impl Share {
     }
 
     /// `share.start`: the live Share link of `workstream`, made when it has none.
-    pub fn start(&self, workstream: &str) -> ShareLink {
+    pub fn start(&self, workstream: &str) -> Result<ShareLink, ShareError> {
         let mut state = self.state.lock();
         if !state
             .links
             .iter()
             .any(|l| l.workstream == workstream && self.live(l))
         {
+            let id = self.random_hex(16)?;
             state.links.retain(|l| l.workstream != workstream);
             state.links.push(Link {
                 workstream: workstream.to_owned(),
-                id: random_hex(16),
+                id,
                 made_at: (self.clock)(),
                 revoked: false,
             });
@@ -177,12 +183,12 @@ impl Share {
             .find(|l| l.workstream == workstream)
             .map(|l| (l.id.clone(), l.made_at))
             .unwrap_or_default();
-        ShareLink {
+        Ok(ShareLink {
             workstream: workstream.to_owned(),
             address: format!("{}/{}", self.owner_key, link.0),
             expires_at: link.1 + LINK_DAYS_MS,
             revoked: false,
-        }
+        })
     }
 
     /// `share.revoke`: the link takes no new knock; accepted Guests stay.
@@ -228,8 +234,8 @@ impl Share {
             return Err(ShareError::QueueFull);
         }
         let now = (self.clock)();
-        let id = random_hex(8);
-        let nonce = random_hex(32);
+        let id = self.random_hex(8)?;
+        let nonce = self.random_hex(32)?;
         state.knocks.push(Pending {
             knock: Knock {
                 id: id.clone(),
