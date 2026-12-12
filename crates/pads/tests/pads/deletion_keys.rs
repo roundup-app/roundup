@@ -32,3 +32,22 @@ async fn p9b_a_client_key_equal_to_a_cascade_key_deletes_and_leaves_the_cascade_
         assert!(request.contains("notes"));
     }
 }
+
+#[tokio::test]
+async fn p9a_replay_returns_the_first_receipt_and_another_request_conflicts() {
+    let rig = Rig::new();
+    let (a, b) = (agent("a"), agent("b"));
+    rig.create("notes", "x").await;
+    let delete = json!({"name": "notes", "operation": "k1"});
+    let first = rig.ok(&a, "pad.delete", delete.clone()).await;
+    assert_eq!(rig.ok(&a, "pad.delete", delete).await, first);
+    let other = json!({"name": "other", "operation": "k1"});
+    assert_eq!(
+        rig.fail(&a, "pad.delete", other.clone()).await.code,
+        code::CONFLICT
+    );
+    assert_eq!(
+        rig.fail(&b, "pad.delete", other).await.code,
+        code::FORBIDDEN
+    );
+}

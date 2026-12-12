@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { useContext } from "solid-js";
 import { ConnectedProjectContext } from "../state/connectedProject";
+import { isDoor } from "../state/doorNode";
 import { loadLayout } from "../ui/graphLayout";
 import { copy } from "./copy";
 import type { CanvasApi } from "./drawingBlock";
@@ -119,12 +120,13 @@ export const visualKinds = (onFill: (agent: string | null, fill: string) => void
   return kinds;
 };
 
-/** PK3, TY3: a block fills the Ask bar; the fill names the writing Agent only when exactly one Workstream has that name. */
+/** PK3, TY3: a block fills the Ask bar; PK9: the fill names the writing Agent only when exactly one Door, of either kind and at any depth, has that Rail name. */
 export const useAskFill = () => {
   const connected = useContext(ConnectedProjectContext);
 
   return (agent: string | null, fill: string) => {
-    const named = agent === null ? [] : (connected?.rail.nodes ?? []).filter((node) => node.kind === "workstream" && node.name.toLowerCase() === agent.toLowerCase());
+    const wanted = agent?.trim().toLowerCase();
+    const named = wanted === undefined ? [] : (connected?.rail.nodes ?? []).filter((node) => isDoor(node) && node.name.trim().toLowerCase() === wanted);
     const who = named.length === 1 && named[0] ? `@${named[0].name} ` : "";
 
     connected?.panels.fillAsk(`${who}${fill}`);

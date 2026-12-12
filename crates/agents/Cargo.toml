@@ -30,6 +30,7 @@ sha2 = "0.10"
 base64.workspace = true
 imagesize = "0.15"
 shlex = "2.0.1"
+pulldown-cmark = { version = "0.13.6", default-features = false }
 wait-timeout = "0.2.1"
 which = "8.0.6"
 terminal = { path = "../terminal" }

@@ -896,6 +896,7 @@ mod rm9142;
 pub use remote::Machines;
 mod landed;
 mod landing;
+mod map;
 
 mod prepared;
 mod reads;
