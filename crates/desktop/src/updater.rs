@@ -53,8 +53,16 @@ pub(crate) async fn look<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Update
     }
     .map_err(|error| Failure::of_look(&error))?;
     *app.state::<Offered>().0.lock().unpoisoned() = offer.clone();
-    show(app, offer.is_some());
+    show(app, offer.is_some() && crate::updates::on(app));
     Ok(offer)
+}
+
+/// U7208i: no version is offered and the menu holds no "Update available".
+pub(crate) fn forget<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(offered) = app.try_state::<Offered>() {
+        *offered.0.lock().unpoisoned() = None;
+        show(app, false);
+    }
 }
 
 /// Adds "Update available" once while a version is offered, and takes it away once none is.

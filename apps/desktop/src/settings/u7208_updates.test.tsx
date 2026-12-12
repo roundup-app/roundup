@@ -71,7 +71,7 @@ it("u7208a_updates_page_shows_both_rows_with_their_state", async () => {
     ),
   ).toBeTruthy();
   expect(button(copy.herdrCore)).toHaveLength(1);
-  expect(screen.getByText(copy.updatesFootnote)).toBeTruthy();
+  expect(screen.getByText(copy.lookForUpdatesHint)).toBeTruthy();
 
   app.emitUpdates({ roundup: { version: "0.5.0", ready: null }, core: null });
   await waitFor(() =>
@@ -86,7 +86,6 @@ it("u7208a_updates_page_shows_both_rows_with_their_state", async () => {
     expect(screen.queryByRole("group", { name: copy.roundup })).toBeNull(),
   );
   expect(row(copy.herdrCore).getByText(copy.upToDate)).toBeTruthy();
-  expect(screen.queryByText(copy.updatesFootnote)).toBeNull();
 });
 
 it("u7208a_search_finds_each_update_row_with_its_button", async () => {
@@ -273,4 +272,105 @@ it("u7208g_a_failed_check_is_a_failure_toast", async () => {
   ).toBeTruthy();
   expect(press.matches("[aria-busy]")).toBe(false);
   expect(row(copy.roundup).getByText(copy.updateReady("0.5.0", copy.settingsAgents))).toBeTruthy();
+});
+
+const looking = () => screen.getByRole("switch", { name: copy.lookForUpdates });
+
+const pressLooking = async (to: "true" | "false") => {
+  fireEvent.click(looking());
+  await waitFor(() => expect(looking().getAttribute("aria-checked")).toBe(to));
+};
+
+const mountUpdates = (facts: UpdateFacts) => {
+  const app = createFakeApp();
+
+  app.updateFacts = facts;
+
+  const view = () => render(() => (
+    <ToastHost>
+      <UpdatesProvider value={createUpdates(app)}>
+        <AppSettings app={app} project={() => "/p"} />
+      </UpdatesProvider>
+    </ToastHost>
+  ));
+
+  return { app, view };
+};
+
+const openUpdates = async () => {
+  await Promise.resolve();
+  window.dispatchEvent(new CustomEvent("open-app-settings", { detail: "updates" }));
+  await screen.findByLabelText("Settings", { selector: "section" });
+  await screen.findByRole("switch", { name: copy.lookForUpdates });
+};
+
+it("u7208h_the_switch_defaults_on_keeps_its_value_and_swaps_the_line", async () => {
+  const { view } = mountUpdates(BOTH_READY);
+
+  view();
+  await openUpdates();
+  expect(looking().getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByText(copy.lookForUpdatesHint)).toBeTruthy();
+
+  await pressLooking("false");
+  expect(screen.getByText(copy.updatesOff)).toBeTruthy();
+  expect(screen.queryByText(copy.lookForUpdatesHint)).toBeNull();
+
+  cleanup();
+  view();
+  await openUpdates();
+  expect(looking().getAttribute("aria-checked")).toBe("false");
+  expect(screen.getByText(copy.updatesOff)).toBeTruthy();
+});
+
+it("u7208h_search_finds_the_switch", async () => {
+  await mount(BOTH_READY);
+
+  fireEvent.input(await screen.findByRole("searchbox"), { target: { value: "Look for updates" } });
+  expect(await screen.findByRole("switch", { name: copy.lookForUpdates })).toBeTruthy();
+});
+
+it("u7208h_the_webview_tells_the_app_at_start_and_on_each_change", async () => {
+  const { app, view } = mountUpdates(BOTH_READY);
+
+  view();
+  await openUpdates();
+  await waitFor(() => expect(app.updateLooks).toEqual([true]));
+
+  await pressLooking("false");
+  await waitFor(() => expect(app.updateLooks).toEqual([true, false]));
+
+  await pressLooking("true");
+  await waitFor(() => expect(app.updateLooks).toEqual([true, false, true]));
+});
+
+it("u7208i_off_removes_the_ready_text_and_buttons", async () => {
+  const { app, view } = mountUpdates(BOTH_READY);
+
+  view();
+  await openUpdates();
+  await pressLooking("false");
+  app.emitUpdates({ roundup: { version: "0.4.0", ready: null }, core: { version: "0.1.21", ready: null } });
+
+  await waitFor(() => expect(row(copy.roundup).getByText(copy.upToDate)).toBeTruthy());
+  expect(row(copy.roundup).getByText(copy.updateName(copy.roundup, "0.4.0"))).toBeTruthy();
+  expect(row(copy.herdrCore).getByText(copy.updateName(copy.herdrCore, "0.1.21"))).toBeTruthy();
+  expect(screen.queryByText(/is ready/)).toBeNull();
+  expect(button(copy.roundup)).toHaveLength(0);
+  expect(button(copy.herdrCore)).toHaveLength(0);
+});
+
+it("u7208j_check_while_off_shows_the_result_and_raises_no_toast", async () => {
+  const { app, view } = mountUpdates({ roundup: { version: "0.4.0", ready: null }, core: { version: "0.1.21", ready: null } });
+
+  app.updateCheckFacts = BOTH_READY;
+  view();
+  await openUpdates();
+  await pressLooking("false");
+
+  fireEvent.click(screen.getByRole("button", { name: copy.checkForUpdates }));
+
+  expect(await row(copy.roundup).findByText(copy.updateReady("0.5.0", copy.settingsAgents))).toBeTruthy();
+  expect(row(copy.herdrCore).getByRole("button", { name: copy.updateCore })).toBeTruthy();
+  expect(screen.getByText(copy.updatesOff)).toBeTruthy();
 });

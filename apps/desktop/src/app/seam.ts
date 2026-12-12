@@ -144,6 +144,7 @@ export const SEAM_COMMANDS = [
   "install_update",
   "update_core",
   "check_updates",
+  "look_for_updates",
   "feedback_capture",
   "fork_branch",
   "fork_colour",
@@ -326,6 +327,8 @@ export type App = {
   updates(): Promise<UpdateFacts>;
   /** U7208g: reads both update feeds now, as the hourly look does, and sends `updates-changed`. Rejects naming the failure when a read failed. */
   checkUpdates(): Promise<void>;
+  /** U7208h: tells the App whether to look for versions at launch and each hour; On looks at once, Off clears what was ready. */
+  lookForUpdates(on: boolean): Promise<void>;
   /** U7208b: installs the ready roundup version, leaves every Daemon and relaunches. Rejects with the cause, changing nothing, when it cannot. */
   installUpdate(): Promise<void>;
   /** U7208c: runs `herdr-core update` and resolves the facts it left. Rejects with the last line the program printed when it fails. */
