@@ -2,6 +2,7 @@ import type { PanOnScrollMode, PanZoomInstance, Viewport, XYPanZoom, getViewport
 import * as v from "valibot";
 import type { Layout, LayoutGraph, Point, Size } from "../ui/graphLayout";
 import { copy } from "./copy";
+import { padDrawingColour } from "./drawingColours";
 import "./statechartBlock.css";
 import type { VisualMount } from "./visualBlocks";
 
@@ -9,7 +10,7 @@ const Block = v.object({
   summary: v.string(),
   writtenBy: v.string(),
   rules: v.array(v.object({ id: v.string(), name: v.string(), verdict: v.picklist(["holds", "broken"]) })),
-  states: v.array(v.object({ id: v.string(), label: v.string(), values: v.record(v.string(), v.string()), breaks: v.array(v.string()) })),
+  states: v.array(v.object({ id: v.string(), label: v.string(), colour: v.optional(v.string()), values: v.record(v.string(), v.string()), breaks: v.array(v.string()) })),
   start: v.string(),
   steps: v.array(v.object({ from: v.string(), to: v.string(), label: v.string() })),
   stopped: v.string(),
@@ -358,6 +359,13 @@ const stateButton = (state: StateBlock, broken: string[], play: () => void) => {
   node.className = "statechart-state";
   node.dataset.state = state.id;
   node.removeAttribute("data-button");
+
+  const drawn = state.colour ? padDrawingColour(state.colour) : null;
+
+  if (drawn) {
+    node.style.backgroundColor = drawn.fill;
+    node.style.color = drawn.ink;
+  }
 
   if (state.breaks.length > 0) {
     node.classList.add("is-red");
