@@ -102,6 +102,7 @@ export const CONTRACT = {
     "import.list": "c4650c9d3c737ffa",
     "link.read": "f2614e7b71299ebb",
     "machine.add": "99db1ff4fa51f901",
+    "machine.install": "c6dfe6a039f66200",
     "machine.list": "7e60b0dc60b4ef4a",
     "machine.remove": "e4d3af8da0097251",
     "machine.sshHosts": "fbebfad7e37a23a9",
