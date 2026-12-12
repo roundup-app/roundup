@@ -91,19 +91,21 @@ export const AddMachineDialog = (props: {
             <For each={props.hosts}>{host => <li class="add-machine-host">
               <span class="settings-machine-name">{host}</span>
               <Show when={offers()[host]} fallback={<BusyButton kind="quiet" busyLabel={copy.adding} aria-label={copy.addHostLabel(host)} onClick={() => submit(host, true)}>{copy.add}</BusyButton>}>{offer =>
-                <div class="add-machine-offer">
-                  <Show when={offer().step === "offer"} fallback={<p class="settings-hint" role="status">{offerText(host, offer())}</p>}>
-                    <p class="settings-hint">{copy.coreNotInstalled(host)}</p>
-                    <p class="settings-hint"><code>{copy.installCoreCommand}</code></p>
-                    <p class="settings-hint">{copy.installThenPath}</p>
-                  </Show>
+                <>
                   <Show when={offer().step !== "installed"}>
                     <div class="add-machine-offer-actions">
                       <BusyButton kind="primary" busy={offer().step === "installing"} busyLabel={copy.installingCore} onClick={() => install(host)}>{offer().step === "failed" ? copy.retry : copy.installCore}</BusyButton>
-                      <Show when={offer().step !== "installing"}><button type="button" data-button="quiet" onClick={() => setOffer(host, null)}>{copy.cancel}</button></Show>
+                      <button type="button" data-button="quiet" disabled={offer().step === "installing"} onClick={() => setOffer(host, null)}>{copy.cancel}</button>
                     </div>
                   </Show>
-                </div>
+                  <div class="add-machine-offer">
+                    <Show when={offer().step === "offer"} fallback={<p class={["settings-hint", { ink: offer().step === "failed" }]} data-kind={offer().step === "failed" ? "error" : undefined} role="status">{offerText(host, offer())}</p>}>
+                      <p class="settings-hint">{copy.coreNotInstalled(host)}</p>
+                      <pre class="add-machine-command"><code>{copy.installCoreCommand}</code></pre>
+                      <p class="settings-hint">{copy.installThenPath}</p>
+                    </Show>
+                  </div>
+                </>
               }</Show>
             </li>}</For>
           </ul>
@@ -114,7 +116,7 @@ export const AddMachineDialog = (props: {
           <Field.Label>{copy.typeSshTarget}</Field.Label>
           <div class="add-machine-entry">
             <Field.Input value={typed()} placeholder={copy.sshTargetPlaceholder} spellcheck={false} autocorrect="off" autocapitalize="off" aria-label={copy.sshTargetLabel} onValueChange={value => setTyped(value)} />
-            <BusyButton kind="primary" type="submit" busyLabel={copy.adding} onClick={event => {
+            <BusyButton kind={Object.keys(offers()).length > 0 ? "quiet" : "primary"} type="submit" busyLabel={copy.adding} onClick={event => {
               event.preventDefault();
 
               return submit(typed());
