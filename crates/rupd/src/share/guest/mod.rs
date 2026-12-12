@@ -16,7 +16,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
 
 use super::NAMESPACE;
-use crate::bridge::Link;
+use crate::bridge::{self, Link};
 
 #[cfg(test)]
 mod tests;
@@ -220,4 +220,18 @@ pub async fn client_key(dir: &Path, workstream: &str) -> io::Result<(PathBuf, St
     let nodekey = String::from_utf8_lossy(&made.stdout).trim().to_owned();
     std::fs::write(&node, &nodekey)?;
     Ok((path, nodekey))
+}
+
+/// Dials the owner's `address` with the Workstream's client key and serves the Link; returns the
+/// Guest's side and the node key the owner binds the knock to.
+pub async fn join(
+    address: &str,
+    dir: &Path,
+    workstream: &str,
+    owner: &str,
+    clock: impl Fn() -> i64 + Send + Sync + 'static,
+) -> io::Result<(Shared, String)> {
+    let (key, nodekey) = client_key(dir, workstream).await?;
+    let link = bridge::tailcat(address, &key).await?;
+    Ok((Shared::serve(link, owner, clock), nodekey))
 }
