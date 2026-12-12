@@ -139,6 +139,7 @@ export const copy = {
   worktreePrState: (number: number, stale: boolean) => `PR ${sharedCopy.worktreePrText(number, stale)}`,
   worktreePrOpens: "opens in browser",
   openPrLog: "PR open failed",
+  worktreePrChip: (draft: boolean | undefined) => draft === undefined ? "pr" : draft ? "draft" : "open",
   worktreePrKind: (draft: boolean) => draft ? "draft" : "open",
   worktreeStale: staleSuffix,
   worktreeAge: (age: string) => ` ${age}`,

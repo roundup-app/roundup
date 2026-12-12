@@ -680,6 +680,7 @@ async fn u2556a_base_state_is_authoritative_with_optional_wire_facts() {
         for fact in ["ci", "pr"] {
             if let Some(fact) = wire.get_mut(fact).and_then(Value::as_object_mut) {
                 fact.remove("read_at");
+                fact.remove("url");
             }
         }
         wire.as_object_mut().unwrap().remove("evidence");

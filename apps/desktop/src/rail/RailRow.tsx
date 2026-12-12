@@ -65,12 +65,12 @@ const WorktreeChips = (props: { id: string }) => {
         <Show when={facts()?.pr}>{pr => {
           const label = () => [copy.worktreePrState(pr().number, pr().stale) + aged(pr()), ...(pr().draft === undefined ? [] : [copy.worktreePrKind(pr().draft!)])];
           const body = () => <>{copy.worktreePrText(pr().number, false)}<Show when={pr().draft !== undefined}> {copy.worktreePrKind(pr().draft!)}</Show><Show when={pr().stale}><span class="worktree-stale">{copy.worktreeStale}</span></Show></>;
-          const state = () => pr().draft === undefined ? "pr" : pr().draft ? "draft" : "open";
+          const state = () => copy.worktreePrChip(pr().draft);
 
           // U7371d: with a url the chip is a button; a click opens it once and selects nothing.
           return <Tip kind="changing" text={copy.worktreeReadAgo(aged(pr()).trim())} disabled={!pr().stale}>{trigger => <Show when={pr().url} fallback={<span {...trigger()} class="worktree-chip" role="img" data-state={state()} data-stale={String(pr().stale)} aria-label={label().join(copy.comma)}>{body()}</span>}>{url =>
             <button {...trigger()} {...ownKeys} type="button" class="worktree-chip worktree-chip-open" data-state={state()} data-stale={String(pr().stale)} aria-label={[...label(), copy.worktreePrOpens].join(copy.comma)}
-              onClick={event => { event.stopPropagation(); void connected.app.openTarget({ kind: "url", url: url() }).catch(logFailureAs(copy.openPrLog, undefined)); }}>{body()}</button>}</Show>}</Tip>;
+              onClick={event => { event.stopPropagation(); connected.app.openTarget({ kind: "url", url: url() }).catch(logFailureAs(copy.openPrLog, undefined)); }}>{body()}</button>}</Show>}</Tip>;
         }}</Show>
   </span>;
 };
