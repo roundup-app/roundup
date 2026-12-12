@@ -1,4 +1,4 @@
-use super::Member;
+use super::Measured;
 use crate::Error;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -103,13 +103,13 @@ pub fn parse_top(raw: &str) -> Result<Counters, Error> {
 }
 
 pub(super) fn summarize(
-    members: &[Member],
+    measured: &[Measured],
     intervals: &[Interval],
     memory: &BTreeMap<u32, u64>,
 ) -> Result<(f64, BTreeMap<u32, f64>, u64), Error> {
-    let ids: BTreeSet<_> = members.iter().map(|p| p.pid).collect();
+    let ids: BTreeSet<_> = measured.iter().map(|p| p.pid).collect();
     if ids.is_empty()
-        || ids.len() != members.len()
+        || ids.len() != measured.len()
         || memory.keys().copied().collect::<BTreeSet<_>>() != ids
     {
         return Err(Error::Top("missing/duplicate PID footprint".into()));

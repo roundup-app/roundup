@@ -56,7 +56,7 @@ Work Issue: #8785. The Rail's branch chips and a Terminal's ▶ marks are asked 
 
 **U2556d the Worktree view and Rail agree.** Given U2539b's Worktree view and a Rail row for the same Agent, both read the same client cache entry keyed by Project, Agent and Worktree identity. The view retains branch, Base, behind, dirty and changed-file behavior and adds the same ahead, CI and PR facts, including unavailable/stale explanations. A refresh updates both consumers from one result; opening the view does not start an independent enrichment pipeline. Selecting another Agent or switching Projects never flashes the former Agent's network facts. Planned test: `u2556d_both_views_share_facts_and_identity` in the Worktree view's Vitest suite. Policy: the rendered observer above includes both views and U2539b's open/close/focus interaction; this specification claims no implemented view or native Mac observation.
 
-## Finished work on the Rail (U7371a to U7371c)
+## Finished work on the Rail (U7371a to U7371d)
 
 Work Issue: #7371. Builds on U2556c's Chips. The Rail answers which Worktree holds finished work. `WorktreePr` gains a `draft` boolean and the contract, regenerated clients, fake App and every caller change together (rule 4). PR facts come from the user's own `gh`, never worktrunk: `isDraft` joins the `gh` read in `crates/agents/src/pr_checks.rs`. Whether a branch is in main comes from worktrunk's `display.state` (`integrated`), read through U2556a's identity mapping. No new RPC method, App seam command or Token; no browser, webview or action on the dimmed row.
 
@@ -74,6 +74,8 @@ Work Issue: #7371. Builds on U2556c's Chips. The Rail answers which Worktree hol
 **U7371c a Workstream dims once every Worktree under it does.** Given a Workstream row with Agents under it, when their facts change:
 
 - The Workstream row dims only when it has at least one Worktree and every Worktree under it dims by U7371b; one Agent without a Worktree, or with a Worktree that does not dim, keeps it undimmed. A Workstream with no Worktree does not dim. Planned test: `u7371c_workstream_dims_only_when_all_rows_do` in the Rail's Vitest suite.
+
+**U7371d a click on the PR chip opens its PR.** Owner, 2026-12-12, [#9660](https://github.com/saadshahd/roundup/issues/9660): the chip stops being a picture. Contract change (rule 4): `WorktreePr` carries the PR's `url` from the `gh api` pull the WF8928g fold already reads (`html_url`, an `https` GitHub address), `contracts/generated/` is regenerated and every caller changes in the one PR. Given an Agent whose Worktree has a known PR, when its Rail row renders, then the PR chip is a button with the same text as U7371a (`#<number>` with its state) and an accessible name that keeps U7371a's state text and says it opens in the browser; a click, or Enter or Space when focused, opens the URL once through `openTarget` (U6451a), the window navigates nowhere, the row is not selected and no drag starts (`data-no-drag`). A stale chip keeps its age tooltip (WF8928g). The CI chip stays a picture with `role="img"`. A fact with no `url` stays a picture. Nothing opens except on the user's click. Tests: `u7371d_pr_chip_click_opens_its_url_once_and_selects_nothing` and `u7371d_ci_chip_and_a_pr_with_no_url_stay_pictures` in `apps/desktop/src/rail/`, and `u7371d_the_pr_fact_carries_the_pulls_html_url` in `crates/agents/src/worktree_hold_tests.rs`. The chip moves D2, D5 and D6 on `agents-10`; the design critic's pass is the proof of its look (no test).
 
 ## Regression checks on origin/main
 

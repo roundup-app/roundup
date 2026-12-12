@@ -292,6 +292,7 @@ static TABLE: &[(&str, Policy)] = &[
     ("project.get", PLAIN),
     ("project.importCommit", Policy { inputs: Inputs::Agent, ..PLAIN }),
     ("project.importDiscover", Policy { inputs: Inputs::Agent, ..PLAIN }),
+    ("project.map", PLAIN),
     ("project.open", Policy { actor: Actor::Caller, ..PLAIN }),
     ("project.prepareDirectory", PLAIN),
     ("project.rename", PLAIN),
