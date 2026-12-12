@@ -19,6 +19,8 @@ export type Candidate = {
   selected: boolean;
   /** U5232c: the owner turned `Sound` off for this Kind. */
   silent?: boolean;
+  /** U9681b: the Agent or Todo it names is gone, so a queued Toast shows nothing. */
+  gone?: () => boolean;
   open: (source: ActivationSource) => Promise<string | null> | string | null;
 };
 

@@ -32,6 +32,10 @@ alert_tokens = {
     },
     "apps/desktop/src/rail/u6249d_failure.test.tsx": {"held", "held-row"},
     "apps/desktop/src/ui/u6398a_surfaces.test.tsx": {"held"},
+    "apps/desktop/src/toasts/u9681_busy.test.tsx": {
+        "u9681a_a_leaving_card_shows_the_next_held_one",
+        "u9681b_leaving_busy_shows_the_held_ones_one_at_a_time_and_none_is_lost",
+    },
     "crates/messages/src/failure.rs": {"held"},
     "crates/messages/src/tests/dcl_tests.rs": {"u6260a_held_prompt_is_reported_to_its_sender"},
     "apps/desktop/src/ui/u6239_browser.test.ts": {
