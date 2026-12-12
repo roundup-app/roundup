@@ -7,6 +7,8 @@ export const copy = {
   toastsRegion: sharedCopy.updates,
   toastOverflow: (value1: CopyValue) => `And ${value1} more`,
   undo: sharedCopy.todoUndo,
+  todos: sharedCopy.todos,
+  pads: sharedCopy.pads,
   deletedOne: (value1: CopyValue) => `Deleted "${value1}"`,
   deletedMany: (value1: CopyValue, value2: CopyValue) => `Deleted ${value1} ${value2}`,
   changedTodo: sharedCopy.changedTodo,

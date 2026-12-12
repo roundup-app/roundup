@@ -42,7 +42,7 @@ const mount = async () => {
   let queue!: ReturnType<typeof createToastQueue>;
   render(() => {
     queue = createToastQueue(() => true, () => {});
-    watchDeletions(undo, queue, "undo:/p");
+    watchDeletions(undo, queue, "/p");
 
     return <Toasts queue={queue} />;
   });

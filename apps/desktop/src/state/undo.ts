@@ -12,7 +12,7 @@ import type { Deletion } from "@contracts/todo/Deletion";
 import { outcomeOf, type AppSeam } from "../app/seam";
 
 /** U9657a: what the history tells the Toast layer. A Todo or Pad deletion names its deleted subset; any later undoable action or undo ends the Toast of the one before. */
-export type HistoryChange = { kind: "deleted"; noun: "Todo" | "Pad"; names: string[] } | { kind: "moved" };
+export type HistoryChange = { kind: "deleted"; noun: "todos" | "pads"; names: string[] } | { kind: "moved" };
 
 type DeletionCall = { operation: string; state: "pending"; result: Promise<Deletion> } | { operation: string; state: "unknown" };
 
@@ -307,7 +307,7 @@ export function createTodoUndo() {
 
       if (receipt.state === "deleted" && receipt.deleted.length) {
         push({ id: crypto.randomUUID(), kind: "todos", receipt, regions: [asked.region] });
-        announce({ kind: "deleted", noun: "Todo", names: receipt.deleted.map(id => titles[id] ?? "") });
+        announce({ kind: "deleted", noun: "todos", names: receipt.deleted.map(id => titles[id] ?? "") });
         clearRedoes(asked.region);
       }
 
@@ -376,7 +376,7 @@ export function createTodoUndo() {
 
       if (!unknown.length && receipts.length) {
         push({ id: crypto.randomUUID(), kind: "pads", receipts, regions: [asked.region] });
-        announce({ kind: "deleted", noun: "Pad", names: receipts.map(receipt => receipt.pad.name) });
+        announce({ kind: "deleted", noun: "pads", names: receipts.map(receipt => receipt.pad.name) });
         clearRedoes(asked.region);
       }
 

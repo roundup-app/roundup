@@ -527,7 +527,7 @@ export const App = (props: {
         centre={
           <div class="storage-center">
           <For each={drafts.paths?.() ?? keys()}>{path => {
-            const undo = deletionToasts(drafts(path).undo, toasts, `undo:${path}`);
+            const undo = deletionToasts(drafts(path).undo, toasts, path);
 
             const failure = () => projects.active() === path ? undo.feedbackFailure() : null;
 
