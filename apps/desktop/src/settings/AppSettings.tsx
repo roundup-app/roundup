@@ -28,7 +28,7 @@ import { MachinesSettings } from "./MachinesSettings";
 import { PhoneSettings } from "./PhoneSettings";
 import { settingsEntries } from "./entries";
 import { markControls } from "./place";
-import { UpdateRow, updateFailure } from "./UpdateRow";
+import { LookForUpdates, UpdateRow, updateFailure } from "./UpdateRow";
 import { SettingsGroup, SettingsResults, SettingsShell } from "./SettingsShell";
 import { type ConnectedProject } from "../state/connectedProject";
 import { ProjectContent, ProjectTab } from "./ProjectPage";
@@ -318,8 +318,8 @@ export const AppSettings = (props: { app: App; project: () => string | null; con
     fontSize: fontSizeControl,
     lineHeight: lineHeightControl,
     letterSpacing: letterSpacingControl,
-    updateRoundup: () => <UpdateRow program="roundup" updates={updates} />,
-    updateCore: () => <UpdateRow program="core" updates={updates} />,
+    lookForUpdates: () => <LookForUpdates updates={updates} onChange={lookForUpdates => save({ lookForUpdates })} />,
+    updateRoundup: () => <UpdateRow program="roundup" updates={updates} />, updateCore: () => <UpdateRow program="core" updates={updates} />,
     focusMarkers: () => (
         <Switch description={copy.focusMarkersHint} checked={appSettings().focusMarkers} onCheckedChange={focusMarkers => save({ focusMarkers })}>{copy.focusMarkers}</Switch>
     ),
@@ -414,10 +414,10 @@ export const AppSettings = (props: { app: App; project: () => string | null; con
       <Tabs.Content value="Machines"><SettingsGroup hideHeading name={copy.settingsMachines}><MachinesSettings app={props.app} project={props.project} /></SettingsGroup></Tabs.Content><Tabs.Content value="Phone"><SettingsGroup hideHeading name={copy.settingsPhone}><PhoneSettings app={props.app} project={props.project} connectionOf={props.connectionOf} /></SettingsGroup></Tabs.Content>
       <Tabs.Content value="Pads"><SettingsGroup name={copy.settingsPads}>{controls.padWidth()}</SettingsGroup></Tabs.Content><ExtensionContents entries={extensions()} connection={viewedConnection()} />
       <Tabs.Content value="Updates"><SettingsGroup name={copy.settingsUpdates} action={<BusyButton kind="icon" aria-label={copy.checkForUpdates} busyLabel={copy.checkingForUpdates} busy={updates.checking()} onClick={() => updates.check()}><Icon name="rotate-cw" /></BusyButton>}>
+        <Show when={updates.facts()}>{controls.lookForUpdates()}</Show>
         <Show when={updates.facts()?.roundup}>{controls.updateRoundup()}</Show>
         <Show when={updates.facts()}>{controls.updateCore()}</Show>
       </SettingsGroup>
-        <Show when={updates.facts()?.roundup}><p class="settings-hint settings-footnote">{copy.updatesFootnote}</p></Show>
       </Tabs.Content>
       <Tabs.Content value="Alerts"><SettingsGroup name={copy.settingsAlerts}>
         <AlertSettings save={save} /><ResetWarnings onFailure={setFailure} />

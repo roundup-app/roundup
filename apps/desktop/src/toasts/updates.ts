@@ -24,7 +24,7 @@ export const watchUpdates = (
 ): void => {
   let told = saved.read() ?? {};
 
-  createEffect(() => updates.facts(), (facts) => {
+  createEffect(() => (updates.looking() ? updates.facts() : null), (facts) => {
     if (!facts) return;
 
     const fresh = PROGRAMS.flatMap((program) => {

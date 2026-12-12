@@ -144,6 +144,8 @@ export type FakeApp = AppSeam & {
   /** U7208b, U7208c: the `install_update` and `update_core` calls so far, and what each rejects with while set. A core update that succeeds moves the ready version into `core.version`. */
   /** U7208g: the `check_updates` calls so far, what each rejects with while set, and the facts a check sends (`emitUpdates`) when set. Stays pending while `updateGate` is set. */
   updateChecks: number;
+  /** U7208h: the `look_for_updates` calls so far, each with its `on`. */
+  updateLooks: boolean[];
   updateCheckFailure: RpcError | null;
   updateCheckFacts: UpdateFacts | null;
   updateInstalls: number;
@@ -278,6 +280,7 @@ export const createFakeApp = (): FakeApp => {
     editorFailure: null,
     updateFacts: { roundup: null, core: null },
     updateChecks: 0,
+    updateLooks: [],
     updateCheckFailure: null,
     updateCheckFacts: null,
     updateInstalls: 0,
@@ -555,6 +558,9 @@ export const createFakeApp = (): FakeApp => {
       if (app.updateCheckFailure) throw app.updateCheckFailure;
 
       if (app.updateCheckFacts) app.emitUpdates(app.updateCheckFacts);
+    },
+    lookForUpdates: async (on) => {
+      app.updateLooks.push(on);
     },
     installUpdate: async () => {
       app.updateInstalls += 1;

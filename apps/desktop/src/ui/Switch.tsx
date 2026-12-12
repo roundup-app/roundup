@@ -15,7 +15,7 @@ export const Switch = (props: { class?: string; checked: boolean; disabled?: boo
         <SwitchThumb class="app-switch-thumb" />
       </UiSwitch>
       <span id={labelId} class="app-switch-label">{props.children}</span>
-      <Show when={props.description}><span id={descriptionId} class="app-switch-description" hidden={!props.showDescription}>{props.description}</span></Show>
+      <Show when={props.description}><span id={descriptionId} class="app-switch-description" aria-hidden={props.showDescription ? "true" : undefined} hidden={!props.showDescription}>{props.description}</span></Show>
     </label>
   );
 };
