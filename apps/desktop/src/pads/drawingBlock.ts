@@ -1,13 +1,15 @@
 import { appDark, followAppAppearance } from "../settings/preferences";
 import { boxesOf, boxTargets, drawnSource } from "./boxLines";
 import { copy } from "./copy";
+import { mapSceneColours, unmapColours } from "./drawingColours";
+import type { ColourRecord } from "./drawingColours";
 import { createElement } from "react";
 import type { ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import * as v from "valibot";
 import type { VisualMount } from "./visualBlocks";
 
-export type CanvasElement = { id: string; version: number; isDeleted?: boolean; x?: number; y?: number; width?: number; height?: number };
+export type CanvasElement = { id: string; version: number; isDeleted?: boolean; x?: number; y?: number; width?: number; height?: number; backgroundColor?: string; strokeColor?: string; containerId?: string | null };
 
 /** Where the canvas shows the scene: a scene point is at `(point + scroll) * zoom` from the canvas corner. */
 export type CanvasView = { scrollX: number; scrollY: number; zoom: { value: number } };
@@ -20,7 +22,7 @@ export type CanvasProps = {
   UIOptions: { canvasActions: Record<string, boolean> };
   onChange(elements: readonly CanvasElement[], view?: CanvasView): void;
   /** Called once with the canvas handle; the Pad fits the scene to the canvas through it. */
-  excalidrawAPI(api: { scrollToContent(target: readonly CanvasElement[], options: { fitToViewport: boolean; viewportZoomFactor: number }): void }): void;
+  excalidrawAPI(api: { updateScene(scene: { elements: readonly CanvasElement[] }): void; scrollToContent(target: readonly CanvasElement[], options: { fitToViewport: boolean; viewportZoomFactor: number }): void }): void;
 };
 
 /** The calls the Pad makes of Excalidraw. */
@@ -78,6 +80,11 @@ export const mountDrawing = (canvas: CanvasApi): VisualMount => (host, { text, r
   // U7414c: the drawing shows clean (Excalidraw's view mode, no tool bars) until Edit.
   let editing = false;
   let render = () => {};
+
+  // U9635b: the canvas is handed Pad tones; the Agent's own colours stay in the block and in every scene the Pad saves (U9635c).
+  const record: ColourRecord = new Map();
+  let drawn: CanvasElement[] = [];
+  let shownTheme: "light" | "dark" | undefined;
 
   const frame = document.createElement("div");
   const surface = document.createElement("div");
@@ -151,20 +158,31 @@ export const mountDrawing = (canvas: CanvasApi): VisualMount => (host, { text, r
     let last = signature(elements);
     let fitted = false;
     let view: CanvasView = { scrollX: 0, scrollY: 0, zoom: { value: 1 } };
+    let api: Parameters<CanvasProps["excalidrawAPI"]>[0] | undefined;
     let handle: Parameters<CanvasProps["excalidrawAPI"]>[0] | undefined;
 
-    const initialData = { elements, scrollToContent: true };
+    const initialData = (theme: "light" | "dark") => ({ elements: mapSceneColours(drawn, theme, record), scrollToContent: true });
 
+    drawn = elements;
     root = createRoot(surface);
 
-    render = () => root?.render(
+    render = () => {
+      const theme = appDark() ? "dark" : "light";
+
+      // The canvas keeps the colours it was given, so a new theme hands the open editor the scene again.
+      if (shownTheme !== undefined && shownTheme !== theme) api?.updateScene({ elements: mapSceneColours(drawn, theme, record) });
+      shownTheme = theme;
+      root?.render(
       createElement(canvas.Excalidraw, {
-        initialData,
+        initialData: initialData(theme),
         viewModeEnabled: readonly || !editing,
         zenModeEnabled: readonly || !editing,
-        theme: appDark() ? "dark" : "light",
+        theme,
         UIOptions: { canvasActions: { loadScene: false, saveToActiveFile: false, export: false, saveAsImage: false } },
-        excalidrawAPI: (api) => (handle ??= fitted ? undefined : api),
+        excalidrawAPI: (next) => {
+          api = next;
+          handle ??= fitted ? undefined : next;
+        },
         onChange: (current, next) => {
           // Excalidraw's constructor-time scroll is lost and measures the window; fit once the canvas has mounted and been measured.
           // The scene fills 60% of the canvas. The canvas is a fixed 360 px, so the 20% left above and below is 72 px, clear of Excalidraw's 57 px footer and its toolbar.
@@ -189,10 +207,12 @@ export const mountDrawing = (canvas: CanvasApi): VisualMount => (host, { text, r
           last = signature(current);
           // Visual slots preserve their own widget on this transaction; capture every scene
           // immediately so navigation or reload during a gesture cannot lose it.
-          replace(JSON.stringify({ type: "excalidraw", version: 2, elements: current.filter((element) => !element.isDeleted) }));
+          drawn = unmapColours(current, record).filter((element) => !element.isDeleted);
+          replace(JSON.stringify({ type: "excalidraw", version: 2, elements: drawn }));
         },
       }),
-    );
+      );
+    };
 
     const { mark } = boxTargets({ host, surface, elements, boxes: isScene(text) ? new Map() : boxesOf(text), view: () => view, editing: () => editing });
 
