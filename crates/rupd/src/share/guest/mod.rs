@@ -1,0 +1,263 @@
+//! SH18, SH19: the Guest's side of a shared Workstream. One Link to the owner's Mac carries the
+//! Guest's calls and the owner's pushes; the copy is whatever the last push said. A Link that ended
+//! fails each edit with its cause: nothing queues, nothing polls and a read refreshes nothing.
+
+use std::collections::HashMap;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+use contracts::share::{KnockChallenge, ShareSnapshot};
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::sync::{mpsc, oneshot};
+
+use super::NAMESPACE;
+use crate::bridge::{self, Link};
+
+#[cfg(test)]
+mod tests;
+
+/// The programs the Guest's Daemon runs; a test names fakes.
+#[derive(Clone, Debug)]
+pub struct Tools {
+    pub tailcat: PathBuf,
+    pub ssh_keygen: PathBuf,
+}
+
+impl Default for Tools {
+    fn default() -> Self {
+        Self {
+            tailcat: "tailcat".into(),
+            ssh_keygen: "ssh-keygen".into(),
+        }
+    }
+}
+
+/// What the owner's Daemon pushes: the shared Workstream's rows, Pads and Todos.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Push {
+    pub snapshot: ShareSnapshot,
+    pub pads: Vec<Value>,
+    pub todos: Vec<Value>,
+}
+
+/// The last push and when it arrived, in milliseconds since the Unix epoch on this Mac's clock.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Copy {
+    pub push: Push,
+    pub at: i64,
+}
+
+impl Copy {
+    /// P17 rule 3: how long the copy has stood.
+    pub fn age_ms(&self, now: i64) -> i64 {
+        (now - self.at).max(0)
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum EditError {
+    #[error("{0}'s Mac is unreachable (asleep or offline)")]
+    Unreachable(String),
+    #[error("{0}")]
+    Refused(String),
+}
+
+type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>;
+
+/// One Guest's Link to the owner's Mac for one shared Workstream.
+pub struct Shared {
+    owner: String,
+    copy: Arc<Mutex<Option<Copy>>>,
+    out: mpsc::UnboundedSender<String>,
+    pending: Pending,
+    up: Arc<AtomicBool>,
+    next: AtomicU64,
+    _hold: Arc<Mutex<Option<Box<dyn Send>>>>,
+}
+
+impl Shared {
+    /// Serves `link` until it ends. `clock` reads this Mac's time for the copy's age.
+    pub fn serve(link: Link, owner: &str, clock: impl Fn() -> i64 + Send + Sync + 'static) -> Self {
+        let Link { read, write, hold } = link;
+        let copy = Arc::new(Mutex::new(None));
+        let pending = Pending::default();
+        let up = Arc::new(AtomicBool::new(true));
+        let (out, mut frames) = mpsc::unbounded_channel::<String>();
+        let writer_up = Arc::clone(&up);
+        tokio::spawn(async move {
+            let mut write = write;
+            while let Some(line) = frames.recv().await {
+                if write.write_all(line.as_bytes()).await.is_err() || write.flush().await.is_err() {
+                    break;
+                }
+            }
+            writer_up.store(false, Ordering::SeqCst);
+        });
+        let (task_copy, task_pending, task_up) =
+            (Arc::clone(&copy), Arc::clone(&pending), Arc::clone(&up));
+        let child = Arc::new(Mutex::new(Some(hold)));
+        let task_child = Arc::clone(&child);
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(read).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let Ok(frame) = serde_json::from_str::<Value>(&line) else {
+                    continue;
+                };
+                if frame.get("method").and_then(Value::as_str) == Some("share.push") {
+                    if let Ok(push) = serde_json::from_value::<Push>(
+                        frame.get("params").cloned().unwrap_or_default(),
+                    ) {
+                        *task_copy.lock() = Some(Copy { push, at: clock() });
+                    }
+                } else if let Some(id) = frame.get("id").and_then(Value::as_u64) {
+                    let answer = match frame.get("error") {
+                        Some(error) => Err(error
+                            .get("message")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_owned()),
+                        None => Ok(frame.get("result").cloned().unwrap_or_default()),
+                    };
+                    if let Some(to) = task_pending.lock().remove(&id) {
+                        let _ = to.send(answer);
+                    }
+                }
+            }
+            task_up.store(false, Ordering::SeqCst);
+            task_pending.lock().clear();
+            task_child.lock().take();
+        });
+        Self {
+            owner: owner.to_owned(),
+            copy,
+            out,
+            pending,
+            up,
+            next: AtomicU64::new(1),
+            _hold: child,
+        }
+    }
+
+    /// The copy as last pushed; it does not ask the owner.
+    pub fn copy(&self) -> Option<Copy> {
+        self.copy.lock().clone()
+    }
+
+    /// One call on the owner's Daemon; the Guest's edit is this call, never a queued write.
+    pub async fn call(&self, method: &str, params: Value) -> Result<Value, EditError> {
+        let unreachable = || EditError::Unreachable(self.owner.clone());
+        if !self.up.load(Ordering::SeqCst) {
+            return Err(unreachable());
+        }
+        let id = self.next.fetch_add(1, Ordering::SeqCst);
+        let (to, answer) = oneshot::channel();
+        self.pending.lock().insert(id, to);
+        if !self.up.load(Ordering::SeqCst) {
+            self.pending.lock().remove(&id);
+            return Err(unreachable());
+        }
+        let request = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        if self.out.send(format!("{request}\n")).is_err() {
+            self.pending.lock().remove(&id);
+            return Err(unreachable());
+        }
+        match answer.await {
+            Ok(Ok(value)) => Ok(value),
+            Ok(Err(message)) => Err(EditError::Refused(message)),
+            Err(_) => Err(unreachable()),
+        }
+    }
+
+    /// Knocks, signs the owner's nonce with the key in ssh-agent whose public half is `pubkey`, and
+    /// proves `login`. `message_for` builds the signed bytes from the challenge.
+    pub async fn knock(
+        &self,
+        tools: &Tools,
+        link: &str,
+        nodekey: &str,
+        login: &str,
+        pubkey: &Path,
+        message_for: impl FnOnce(&KnockChallenge) -> Vec<u8>,
+    ) -> Result<Value, EditError> {
+        let challenge = self
+            .call("share.knock", json!({"link": link, "nodekey": nodekey}))
+            .await?;
+        let challenge: KnockChallenge =
+            serde_json::from_value(challenge).map_err(|e| EditError::Refused(e.to_string()))?;
+        let signature = sign(tools, pubkey, &message_for(&challenge))
+            .await
+            .map_err(|e| EditError::Refused(format!("ssh-keygen could not sign: {e}")))?;
+        self.call(
+            "share.prove",
+            json!({"knock": challenge.knock, "login": login, "signature": signature}),
+        )
+        .await
+    }
+}
+
+/// `ssh-keygen -Y sign -n roundup-knock@1` with the agent holding the key `pubkey` names.
+async fn sign(tools: &Tools, pubkey: &Path, message: &[u8]) -> io::Result<String> {
+    let mut child = rpc::busy::async_command(&tools.ssh_keygen)
+        .args(["-Y", "sign", "-n", NAMESPACE, "-f"])
+        .arg(pubkey)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()?;
+    let mut stdin = child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
+    stdin.write_all(message).await?;
+    drop(stdin);
+    let done = child.wait_with_output().await?;
+    if !done.status.success() {
+        return Err(io::Error::other("ssh-keygen refused"));
+    }
+    String::from_utf8(done.stdout).map_err(io::Error::other)
+}
+
+/// The Tailcat client key of one shared Workstream, made once by `tailcat genkey --client` and kept
+/// so the Guest reconnects as the same node. Returns its path and the node key it names.
+pub async fn client_key(
+    tools: &Tools,
+    dir: &Path,
+    workstream: &str,
+) -> io::Result<(PathBuf, String)> {
+    let path = dir.join(format!("{workstream}.tailcat-client"));
+    let node = path.with_extension("node");
+    if let (true, Ok(nodekey)) = (path.exists(), std::fs::read_to_string(&node)) {
+        return Ok((path, nodekey.trim().to_owned()));
+    }
+    let made = rpc::busy::async_command(&tools.tailcat)
+        .args(["genkey", "--client", "--out"])
+        .arg(&path)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .await?;
+    if !made.status.success() {
+        return Err(io::Error::other("tailcat genkey failed"));
+    }
+    let nodekey = String::from_utf8_lossy(&made.stdout).trim().to_owned();
+    std::fs::write(&node, &nodekey)?;
+    Ok((path, nodekey))
+}
+
+/// Dials the owner's `address` with the Workstream's client key and serves the Link; returns the
+/// Guest's side and the node key the owner binds the knock to.
+pub async fn join(
+    tools: &Tools,
+    address: &str,
+    dir: &Path,
+    workstream: &str,
+    owner: &str,
+    clock: impl Fn() -> i64 + Send + Sync + 'static,
+) -> io::Result<(Shared, String)> {
+    let (key, nodekey) = client_key(tools, dir, workstream).await?;
+    let link = bridge::tailcat(&tools.tailcat, address, &key).await?;
+    Ok((Shared::serve(link, owner, clock), nodekey))
+}
