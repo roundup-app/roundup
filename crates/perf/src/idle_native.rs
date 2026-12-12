@@ -4,7 +4,7 @@ use contracts::{
     common::Kind,
     terminal::{Read, Snapshot},
 };
-use perf::idle::{self, Interval, Journal, Member, Phase, Settings};
+use perf::idle::{self, Interval, Journal, Measured, Phase, Settings};
 use rpc::Client;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -188,7 +188,7 @@ impl Native {
             .await?;
         tools.push_str(&host.accounting_verified);
         self.provenance.insert("tools".into(), tools);
-        self.provenance.insert("commands".into(), "top -l 0 -s 1 -c d -F -R -stats pid,command,cpu,idlew (-pid PID for each member); footprint -p PID -f bytes after top; python3 libSystem responsibility lookup; sysinfo inventory".into());
+        self.provenance.insert("commands".into(), "top -l 0 -s 1 -c d -F -R -stats pid,command,cpu,idlew (-pid PID for each measured); footprint -p PID -f bytes after top; python3 libSystem responsibility lookup; sysinfo inventory".into());
         self.settings = Some(Settings {
             hashes,
             release: host.release,
@@ -219,13 +219,13 @@ impl Native {
             .get_or_insert_with(|| self.clock.elapsed().as_secs_f64());
         Journal::parse(raw, first, pid, complete).map_err(failure)
     }
-    async fn inventory(&mut self, app: u32, daemon: u32) -> io::Result<Vec<Member>> {
+    async fn inventory(&mut self, app: u32, daemon: u32) -> io::Result<Vec<Measured>> {
         let mut system = sysinfo::System::new();
         system.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
         let mut inventory: Vec<_> = system
             .processes()
             .iter()
-            .map(|(pid, p)| Member {
+            .map(|(pid, p)| Measured {
                 pid: pid.as_u32(),
                 started: p.start_time(),
                 parent: p.parent().map(|v| v.as_u32()),
@@ -503,12 +503,12 @@ impl Native {
         // This is the specified observation window, not an acknowledgement delay.
         tokio::time::sleep(Duration::from_secs(5)).await;
         phase.settle_s = self.now() - stable_start;
-        phase.members = self.inventory(app, daemon).await?;
+        phase.measured = self.inventory(app, daemon).await?;
         phase.absent_roles = ["WebContent", "GPU", "Networking"]
             .into_iter()
             .filter(|role| {
                 !phase
-                    .members
+                    .measured
                     .iter()
                     .any(|p| p.name.starts_with(&format!("com.apple.WebKit.{role}")))
             })
@@ -538,7 +538,7 @@ impl Native {
             .filter_map(|n| n.status().map(|s| s.kind))
             .collect();
         let (intervals, mut changes) = self
-            .top(&phase.members, &mut events, subscribed.head, phase)
+            .top(&phase.measured, &mut events, subscribed.head, phase)
             .await?;
         phase.intervals = intervals;
         let end = self.now();
@@ -548,7 +548,7 @@ impl Native {
             serde_json::to_vec_pretty(&json!({"stable_start":stable_start,"end":end}))?,
         )?;
         // Traversal is strictly after the last CPU/wake interval.
-        for p in &phase.members {
+        for p in &phase.measured {
             let raw = self
                 .command(
                     "/usr/bin/footprint",
@@ -560,7 +560,7 @@ impl Native {
                 .insert(p.pid, idle::parse_footprint(&raw).map_err(failure)?);
         }
         let after = self.inventory(app, daemon).await?;
-        if let Err(e) = idle::same_members(&phase.members, &after) {
+        if let Err(e) = idle::same_measured(&phase.measured, &after) {
             phase.errors.push(e.to_string());
         }
         let mut cursors = Vec::new();
@@ -646,7 +646,7 @@ impl Native {
     }
     async fn top(
         &mut self,
-        members: &[Member],
+        measured: &[Measured],
         events: &mut Client,
         mut seq: u64,
         phase: &Phase,
@@ -668,7 +668,7 @@ impl Native {
         ]
         .map(String::from)
         .to_vec();
-        for p in members {
+        for p in measured {
             args.extend(["-pid".into(), p.pid.to_string()]);
         }
         let started = self.now();

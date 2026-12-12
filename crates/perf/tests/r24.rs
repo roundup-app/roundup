@@ -32,11 +32,12 @@ fn r24_samples_preserve_footprint_units_and_interval_accounting() {
 }
 
 use perf::idle::{
-    Interval, Journal, Member, Phase, STATES, Settings, State, conclude, membership, same_members,
+    Interval, Journal, Measured, Phase, STATES, Settings, State, conclude, membership,
+    same_measured,
 };
 use std::collections::BTreeMap;
-fn member(pid: u32, name: &str, responsible: Option<u32>) -> Member {
-    Member {
+fn measured(pid: u32, name: &str, responsible: Option<u32>) -> Measured {
+    Measured {
         pid,
         started: 42,
         parent: Some(1),
@@ -87,7 +88,7 @@ fn phases() -> Vec<Phase> {
                 count,
                 state,
                 settings: settings(),
-                members: vec![member(1, "roundup", Some(1))],
+                measured: vec![measured(1, "roundup", Some(1))],
                 absent_roles: vec![],
                 settle_s: 5.0,
                 intervals: (0..60)
@@ -115,12 +116,12 @@ fn phases() -> Vec<Phase> {
 #[test]
 fn r24_tree_membership_excludes_unrelated_and_vendor_children() {
     let mut inventory = vec![
-        member(1, "roundup", Some(1)),
-        member(2, "rupd", Some(1)),
-        member(3, "com.apple.WebKit.WebContent", Some(1)),
-        member(4, "com.apple.WebKit.WebContent", Some(1)),
-        member(5, "com.apple.WebKit.GPU", Some(99)),
-        member(6, "claude", Some(1)),
+        measured(1, "roundup", Some(1)),
+        measured(2, "rupd", Some(1)),
+        measured(3, "com.apple.WebKit.WebContent", Some(1)),
+        measured(4, "com.apple.WebKit.WebContent", Some(1)),
+        measured(5, "com.apple.WebKit.GPU", Some(99)),
+        measured(6, "claude", Some(1)),
     ];
     inventory[4].parent = Some(99);
     inventory[5].parent = Some(1);
@@ -131,8 +132,8 @@ fn r24_tree_membership_excludes_unrelated_and_vendor_children() {
     );
     let mut reused = selected.clone();
     reused[2].started += 1;
-    assert!(same_members(&selected, &reused).is_err());
-    assert!(same_members(&selected, &selected[..3]).is_err());
+    assert!(same_measured(&selected, &reused).is_err());
+    assert!(same_measured(&selected, &selected[..3]).is_err());
     inventory[4].responsible = None;
     assert!(
         membership(&inventory, 1, 2)
@@ -146,8 +147,8 @@ fn r24_idle_limits_apply_per_process_and_phase() {
     assert_eq!(conclude(phases(), provenance(), vec![]).exit, 0);
     for (cpu, expected) in [(0.0, 1), (0.3, 1)] {
         let mut p = phases();
-        p[1].members
-            .push(member(2, "com.apple.WebKit.GPU", Some(1)));
+        p[1].measured
+            .push(measured(2, "com.apple.WebKit.GPU", Some(1)));
         p[1].footprint_bytes.insert(1, 140_000_000);
         p[1].footprint_bytes.insert(2, 150_000_000);
         for interval in &mut p[1].intervals {
