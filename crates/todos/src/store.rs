@@ -155,7 +155,8 @@ impl Store {
         let mut todo = self.db.query_row(
             "SELECT id, title, body, done, created_at, updated_at, creator, home, owner, priority, pr, metric, kill_on, handling,
              EXISTS(SELECT 1 FROM blockers b JOIN todos o ON o.id = b.blocker
-                    WHERE b.todo = todos.id AND o.done = 0)
+                    WHERE b.todo = todos.id AND o.done = 0),
+             (SELECT COUNT(*) FROM changes c WHERE c.todo = todos.id)
              FROM todos WHERE id = ?1", [id], |r| Ok(todo_row(r)),
         ).optional()?
             .ok_or_else(|| Error::NotFound(format!("todo {id}")))??;
@@ -543,6 +544,19 @@ impl Store {
         Ok(())
     }
 
+    /// SH2: a stale `expected` Revision is CONFLICT naming the current one.
+    pub(crate) fn require_revision(&self, id: u32, expected: Option<u64>) -> Result<(), Error> {
+        if let Some(expected) = expected {
+            let current = self.get(id)?.revision;
+            if current != expected {
+                return Err(Error::Conflict(format!(
+                    "todo {id} is at revision {current}, not {expected}"
+                )));
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn record_change(
         &self,
         id: u32,
@@ -658,7 +672,8 @@ pub(crate) fn list_in(db: &Connection) -> Result<Vec<Todo>, Error> {
     let mut stmt = db.prepare(
         "SELECT id, title, body, done, created_at, updated_at, creator, home, owner, priority, pr, metric, kill_on, handling,
          EXISTS(SELECT 1 FROM blockers b JOIN todos o ON o.id = b.blocker
-                WHERE b.todo = todos.id AND o.done = 0)
+                WHERE b.todo = todos.id AND o.done = 0),
+         (SELECT COUNT(*) FROM changes c WHERE c.todo = todos.id)
          FROM todos ORDER BY pos, id",
     )?;
     let rows = stmt.query_map([], |r| Ok(todo_row(r)))?;
@@ -706,6 +721,7 @@ fn todo_row(r: &rusqlite::Row<'_>) -> Result<Todo, Error> {
             r.get(12)?,
             r.get::<_, Option<String>>(13)?,
             r.get(14)?,
+            r.get::<_, u32>(15)?,
         ))
     })()?;
     let (
@@ -724,12 +740,14 @@ fn todo_row(r: &rusqlite::Row<'_>) -> Result<Todo, Error> {
         kill_on,
         handling,
         blocked,
+        revision,
     ) = row;
     Ok(Todo {
         id,
         title,
         body,
         done,
+        revision: u64::from(revision),
         created_at,
         updated_at,
         home,

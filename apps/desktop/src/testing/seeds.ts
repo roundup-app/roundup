@@ -139,6 +139,7 @@ const todosAt = (now: number): Todo[] =>
     title: index === 2 ? "a very long todo title that goes on and on past the width of the shelf column" : `todo ${index + 1}`,
     body: "body text",
     done: index === 6,
+    revision: 1,
     blockers: index === 3 ? [3, 5] : [],
     blocked: index === 3,
     created_at: now,

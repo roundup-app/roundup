@@ -8,6 +8,8 @@ export type Todo = {
 	title: string,
 	body: string,
 	done: boolean,
+	/**  SH2: counts the Todo's Changes, from 1 at creation; a guarded write against another Revision is CONFLICT. */
+	revision: number,
 	blockers: number[],
 	/**  Derived: at least one blocker is not done. Never stored. */
 	blocked: boolean,

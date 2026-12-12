@@ -12,6 +12,7 @@ const todo = (id: number, over: Partial<Todo> = {}): Todo => ({
   title: `todo ${id}`,
   body: "",
   done: false,
+  revision: 1,
   blockers: [],
   blocked: false,
   created_at: 0,

@@ -22,6 +22,7 @@ mod pr_link;
 mod priority;
 mod question;
 mod references;
+mod revision;
 mod updated_at;
 mod values;
 

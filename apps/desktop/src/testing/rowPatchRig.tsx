@@ -13,7 +13,7 @@ import { useTodoList } from "../todos/todoList";
 
 export const padRow = (name: string, over: Partial<Pad> = {}): Pad => ({ incarnation: `i-${name}`, name, text: "", updated_at: 0, revision: 1, home: null, visibility: "shown", creator: USER, ...over });
 
-export const todoRow = (id: number, over: Partial<Todo> = {}): Todo => ({ id, title: `todo ${id}`, body: "", done: false, blockers: [], blocked: false, created_at: 0, updated_at: 0, creator: USER, home: null, owner: null, refs: [], priority: null, pr: null, ...over });
+export const todoRow = (id: number, over: Partial<Todo> = {}): Todo => ({ id, title: `todo ${id}`, body: "", done: false, revision: 1, blockers: [], blocked: false, created_at: 0, updated_at: 0, creator: USER, home: null, owner: null, refs: [], priority: null, pr: null, ...over });
 
 /** The Pad and Todo lists over a fake Daemon whose stores a test changes before it sends the push; `count` is the calls of a method so far. */
 export const openLists = async (pads: Pad[], todos: Todo[]) => {

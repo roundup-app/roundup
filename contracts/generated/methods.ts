@@ -226,6 +226,7 @@ import type { CreateParams as todo_CreateParams } from "./todo/CreateParams";
 import type { DeleteParams as todo_DeleteParams } from "./todo/DeleteParams";
 import type { Deletion as todo_Deletion } from "./todo/Deletion";
 import type { DeletionParams as todo_DeletionParams } from "./todo/DeletionParams";
+import type { DoneParams as todo_DoneParams } from "./todo/DoneParams";
 import type { HandParams as todo_HandParams } from "./todo/HandParams";
 import type { Handed as todo_Handed } from "./todo/Handed";
 import type { History as todo_History } from "./todo/History";
@@ -325,8 +326,8 @@ export type RpcMethods = {
   "todo.readHistory": { params: todo_ReadHistoryParams; result: null };
   "todo.list": { params: null; result: todo_TodoRow[] };
   "todo.update": { params: todo_UpdateParams; result: todo_Todo };
-  "todo.complete": { params: todo_TodoId; result: todo_Todo };
-  "todo.reopen": { params: todo_TodoId; result: todo_Todo };
+  "todo.complete": { params: todo_DoneParams; result: todo_Todo };
+  "todo.reopen": { params: todo_DoneParams; result: todo_Todo };
   "todo.setBlockers": { params: todo_SetBlockersParams; result: todo_Todo };
   "todo.assign": { params: todo_AssignParams; result: todo_Todo };
   "todo.hand": { params: todo_HandParams; result: todo_Todo | null };

@@ -8,9 +8,11 @@ pub enum ActorKind {
     User,
     Agent,
     Ext,
+    /// SH1: an accepted person on another Mac. `id` is their GitHub login, lower case.
+    Guest,
 }
 
-/// Who makes a call. `parent` is the Agent that started it, if any.
+/// Who makes a call. `parent` is the Agent that started it, if any; a Guest's `parent` names the Guest's own Agent when one made the call.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct Actor {
     pub kind: ActorKind,

@@ -30,6 +30,7 @@ pub mod pad;
 pub mod phone;
 pub mod project;
 pub mod search;
+pub mod share;
 pub mod terminal;
 pub mod text;
 pub mod todo;

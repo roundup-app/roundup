@@ -15,6 +15,7 @@ const TODO: Todo = {
   title: "t",
   body: "",
   done: false,
+  revision: 1,
   blockers: [],
   blocked: false,
   created_at: 0,

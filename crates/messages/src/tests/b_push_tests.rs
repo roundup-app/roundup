@@ -630,6 +630,7 @@ async fn b21_two_stopped_changes_release_one_newest_entry_of_weight_two() {
             id,
             title: format!("Todo {id}"),
             done: false,
+            revision: 1,
             blockers: vec![],
             blocked: false,
             created_at: 0,

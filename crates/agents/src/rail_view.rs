@@ -702,7 +702,7 @@ impl Agents {
                         Err(_) => false,
                     }
             }
-            ActorKind::Ext => false,
+            ActorKind::Ext | ActorKind::Guest => false,
         };
         if !allowed {
             return Err(RpcError::forbidden(format!(

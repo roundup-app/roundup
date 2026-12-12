@@ -21,7 +21,7 @@ import { createWriting, type Writing } from "../state/writing";
 
 export const TOAST_AGENT: Actor = { kind: "agent", id: "a", parent: null };
 
-export const toastTodo = (id: number, creator: Actor, title = "ship it"): Todo => ({ id, title, body: "", done: false, blockers: [], blocked: false, created_at: 0, updated_at: 0, creator, home: null, owner: null, refs: [], priority: null, pr: null });
+export const toastTodo = (id: number, creator: Actor, title = "ship it"): Todo => ({ id, title, body: "", done: false, revision: 1, blockers: [], blocked: false, created_at: 0, updated_at: 0, creator, home: null, owner: null, refs: [], priority: null, pr: null });
 
 export const pad = (name: string, _actor: Actor): Pad => ({ incarnation: `fixture-${name}`, name, text: "", updated_at: 0, revision: 1, home: null, creator: { kind: "user", id: "you", parent: null }, visibility: "shown" as const });
 

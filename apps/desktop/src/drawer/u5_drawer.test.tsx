@@ -14,7 +14,7 @@ import { ToastHost } from "../testing/toastHost";
 
 const USER: Actor = { kind: "user", id: "you", parent: null };
 
-const TODO: Todo = { id: 3, title: "refresh tokens", body: "", done: false, blockers: [], blocked: false, created_at: 0, updated_at: 0, creator: USER, home: null, owner: null, refs: [], priority: null, pr: null };
+const TODO: Todo = { id: 3, title: "refresh tokens", body: "", done: false, revision: 1, blockers: [], blocked: false, created_at: 0, updated_at: 0, creator: USER, home: null, owner: null, refs: [], priority: null, pr: null };
 
 const drawerSetup = (reduced = false) => {
   const drawer = createDrawer();
