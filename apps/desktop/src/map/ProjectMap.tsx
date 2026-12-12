@@ -1,6 +1,6 @@
-import { animate, animateLayout } from "motion";
 import type { ProjectMap as ProjectMapRead } from "@contracts/project/ProjectMap";
 import { createMemo, createSignal, flush, For, onCleanup, onSettled, Show } from "solid-js";
+import { makeEventListener } from "@solid-primitives/event-listener";
 import { createOpenAt } from "../changes/editor";
 import { failureOf } from "../app/failureOf";
 import { Icon } from "../ink/Icon";
@@ -9,12 +9,11 @@ import { activationSource, modalOpen, registerKeys, type ActivationSource } from
 import { useConnectedProject } from "../state/connectedProject";
 import { SegmentGroup } from "../ui/SegmentGroup";
 import { Tip } from "../ui/Tip";
-import { durationMs, easingOutCurve } from "../ui/reorderMotion";
+import { easingOutCurve } from "../ui/reorderMotion";
 import { copy } from "./copy";
 import { type Item, itemsOf, kindsOf, layoutOf, type Metric, type Tile, treeOf } from "./tree";
+import { fadeHandles, type Handle, type Rect, resizeLevel, type Size, zoomHandles } from "./motion";
 import "./styles.css";
-
-type Rect = { x: number; y: number; width: number; height: number };
 
 /** One level in view: the crumb it carries, the items it holds before they are sized, and where its tile lay in the level above. */
 type Level = { label: string; source: Item[]; from: Rect | null };
@@ -23,29 +22,9 @@ type Roots = { folders: Item[]; kinds: Item[] | null; read: ProjectMapRead | nul
 
 type Lens = "folders" | "kinds";
 
-type Handle = { complete: () => void; finished: Promise<unknown> };
-
 const METRICS = (["lines", "files"] as const).map(value => ({ value, label: copy.metrics[value] }));
 
 const LENSES = (["folders", "kinds"] as const).map(value => ({ value, label: copy.lenses[value] }));
-
-type Size = { width: number; height: number };
-
-const none = "translate(0px, 0px) scale(1)";
-
-/** The stage squeezed, by one factor on both axes, to cover `rect`: where a level starts when it grows out of its tile. */
-const into = (rect: Rect, stage: Size) => {
-  const scale = Math.max(rect.width / stage.width, rect.height / stage.height);
-
-  return `translate(${rect.x + (rect.width - stage.width * scale) / 2}px, ${rect.y + (rect.height - stage.height * scale) / 2}px) scale(${scale})`;
-};
-
-/** The stage enlarged, by one factor on both axes, until `rect` covers it: where a level ends when it grows past the edges. */
-const past = (rect: Rect, stage: Size) => {
-  const scale = Math.max(stage.width / rect.width, stage.height / rect.height);
-
-  return `translate(${(stage.width - rect.width * scale) / 2 - rect.x * scale}px, ${(stage.height - rect.height * scale) / 2 - rect.y * scale}px) scale(${scale})`;
-};
 
 /** The centre view of the Project's folders as a zooming treemap (PM2a–PM2f). */
 export const ProjectMap = () => {
@@ -112,25 +91,6 @@ export const ProjectMap = () => {
     setLeaving(null);
   };
 
-  const zoomHandles = (from: HTMLElement, to: HTMLElement, rect: Rect, direction: "in" | "out", stageSize: Size, ease: ReturnType<typeof easingOutCurve>) => {
-    if (reducedMotion()) {
-      const duration = durationMs("--duration-reduced") / 1000;
-
-      return [animate(from, { opacity: [1, 0] }, { duration }), animate(to, { opacity: [0, 1] }, { duration })];
-    }
-
-    const duration = durationMs("--duration-layout") / 1000;
-    const [leave, enter] = direction === "in" ? [past(rect, stageSize), into(rect, stageSize)] : [into(rect, stageSize), past(rect, stageSize)];
-
-    return [animate(from, { transform: [none, leave], opacity: [1, 0] }, { duration, ease }), animate(to, { transform: [enter, none], opacity: [0, 1] }, { duration, ease })];
-  };
-
-  const fadeHandles = (from: HTMLElement, to: HTMLElement) => {
-    const duration = durationMs(reducedMotion() ? "--duration-reduced" : "--duration-crossfade") / 1000;
-
-    return [animate(from, { opacity: [1, 0] }, { duration }), animate(to, { opacity: [0, 1] }, { duration })];
-  };
-
   const change = (next: Level[], play: ((from: HTMLElement, to: HTMLElement) => Handle[]) | null, source: ActivationSource, refocus = true) => {
     finish();
     const old = level();
@@ -157,7 +117,7 @@ export const ProjectMap = () => {
     if (refocus) focusFirst();
   };
 
-  const playZoom = (rect: Rect | null, direction: "in" | "out") => rect ? (from: HTMLElement, to: HTMLElement) => zoomHandles(from, to, rect, direction, size(), easingOutCurve()) : null;
+  const playZoom = (rect: Rect | null, direction: "in" | "out") => rect ? (from: HTMLElement, to: HTMLElement) => zoomHandles(from, to, rect, direction, size(), easingOutCurve(), reducedMotion()) : null;
 
   const zoomIn = (tile: Tile, source: ActivationSource) => {
     const { item } = tile;
@@ -188,7 +148,7 @@ export const ProjectMap = () => {
   const chooseLens = (next: Lens) => {
     if (next === lens() || !roots.read) return;
     setLens(next);
-    change([rootOf(next)], fadeHandles, how, false);
+    change([rootOf(next)], (from, to) => fadeHandles(from, to, reducedMotion()), how, false);
   };
 
   const chooseMetric = (next: Metric) => {
@@ -203,22 +163,7 @@ export const ProjectMap = () => {
       return;
     }
 
-    if (reducedMotion()) {
-      setMetric(next);
-      flush();
-      animate(layer, { opacity: [0, 1] }, { duration: durationMs("--duration-reduced") / 1000 });
-
-      return;
-    }
-
-    // The ground of each tile resizes with the layout projection; the tile itself only moves, so its text is never scaled.
-    for (const tile of layer.querySelectorAll(".map-tile")) tile.setAttribute("data-layout", "position");
-
-    for (const ground of layer.querySelectorAll(".map-tile-ground")) ground.setAttribute("data-layout", "both");
-
-    void Promise.resolve(animateLayout(layer, async () => { setMetric(next); flush(); }, { duration: durationMs("--duration-layout") / 1000, ease: easingOutCurve() })).finally(() => {
-      for (const tagged of layer.querySelectorAll("[data-layout]")) tagged.removeAttribute("data-layout");
-    });
+    void resizeLevel(layer, reducedMotion(), () => { setMetric(next); flush(); });
   };
 
   const up = (source: ActivationSource) => {
@@ -264,9 +209,9 @@ export const ProjectMap = () => {
         </nav>
         <div class="map-switches" ref={element => {
           // Captured, so the source is known before the radio's own handler changes the value.
-          element.addEventListener("keydown", () => { how = "key"; }, true);
-          element.addEventListener("pointerdown", () => { how = "pointer"; }, true);
-          element.addEventListener("click", event => { how = activationSource(event); }, true);
+          makeEventListener(element, "keydown", () => { how = "key"; }, true);
+          makeEventListener(element, "pointerdown", () => { how = "pointer"; }, true);
+          makeEventListener(element, "click", event => { how = activationSource(event); }, true);
         }}>
           <SegmentGroup label={copy.switches.metric} segments={METRICS} value={metric()} onValueChange={chooseMetric} />
           <SegmentGroup label={copy.switches.lens} segments={LENSES} value={lens()} onValueChange={chooseLens} />

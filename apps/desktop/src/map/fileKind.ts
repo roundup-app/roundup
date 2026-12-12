@@ -22,6 +22,12 @@ const DATA = words("json jsonl ndjson csv tsv sql tla cfg snap xml");
 
 const CODE = words("rs ts tsx js jsx mjs cjs go swift kt java c h m mm html vue svelte");
 
+const isConfig = (name: string, extension: string, folders: string[]) =>
+  CONFIG_NAMES.has(name) || CONFIG.has(extension) || name.includes(".config.") || folders[0] === ".github" || (folders.length === 0 && name.startsWith("."));
+
+const isTest = (name: string, folders: string[]) =>
+  folders.some(folder => TEST_FOLDERS.has(folder)) || /[._-](test|spec)s?\./.test(name) || name.endsWith("tests.rs") || name.startsWith("test_");
+
 /** A file's kind, read from its path alone and ignoring case; the first matching rule wins (PM3c). */
 export const kindOf = (path: string): FileKind => {
   const segments = path.toLowerCase().split("/");
@@ -33,13 +39,13 @@ export const kindOf = (path: string): FileKind => {
 
   if (segments.includes("generated")) return "generated";
 
-  if (segments.some(folder => TEST_FOLDERS.has(folder)) || /[._-](test|spec)s?\./.test(name) || name.endsWith("tests.rs") || name.startsWith("test_")) return "tests";
+  if (isTest(name, segments)) return "tests";
 
   if (MEDIA.has(extension)) return "media";
 
   if (STYLING.has(extension)) return "styling";
 
-  if (CONFIG_NAMES.has(name) || CONFIG.has(extension) || name.includes(".config.") || segments[0] === ".github" || (segments.length === 0 && name.startsWith("."))) return "config";
+  if (isConfig(name, extension, segments)) return "config";
 
   if (DOCS.has(extension)) return "docs";
 
