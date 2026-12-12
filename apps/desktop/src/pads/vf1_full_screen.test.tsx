@@ -114,6 +114,52 @@ describe.each(kinds)("vf1 full screen: $language", (kind) => {
   });
 });
 
+describe.each(kinds)("vf3 the wheel over an embed: $language", (kind) => {
+  const wheelOver = (target: Element) => {
+    const heard = vi.fn((event: Event) => event.preventDefault());
+
+    // listener-owner: the target goes with the Pad that `cleanup` unmounts.
+    target.addEventListener("wheel", heard);
+
+    // The embed's own listener cancels what it hears, as Excalidraw's and the panner's do; an event nobody cancels scrolls the Pad.
+    return { heard, scrolls: (ctrlKey = false) => target.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40, ctrlKey })) };
+  };
+
+  it("vf3_the_wheel_scrolls_the_pad_until_a_press_or_tab_focuses_the_embed_and_escape_gives_it_back", async () => {
+    const { control } = await open(kind);
+    const { heard, scrolls } = wheelOver(must(document.querySelector(kind.ready)));
+
+    expect([scrolls(), scrolls(true)]).toEqual([true, true]);
+    expect(heard).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(must(document.querySelector(kind.ready)));
+    expect([scrolls(), scrolls(true)]).toEqual([false, false]);
+
+    fireEvent.keyDown(must(document.activeElement), { key: "Escape" });
+    expect(scrolls()).toBe(true);
+
+    control.focus();
+    expect(scrolls()).toBe(false);
+    expect(heard).toHaveBeenCalledTimes(3);
+  });
+
+  it("vf3_in_full_screen_the_embed_always_takes_the_wheel", async () => {
+    const { control, layer } = await open(kind);
+
+    fireEvent.click(control);
+    await waitFor(() => expect(layer()?.querySelector(kind.ready)).not.toBeNull());
+
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+
+    const { heard, scrolls } = wheelOver(must(must(layer()).querySelector(kind.ready)));
+
+    expect(scrolls()).toBe(false);
+    expect(heard).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(must(layer()), { key: "Escape" });
+    await waitFor(() => expect(layer()).toBeNull());
+  });
+});
+
 describe("vf2 the full-screen tests do not depend on each other", () => {
   it("vf2_opening_and_leaving_write_no_text_passes_after_the_close_test", async () => {
     const kind = must(kinds[0]);

@@ -53,6 +53,38 @@ const focusedIn = (state: EditorState, { node, pos }: Block) =>
   state.selection.from > pos && state.selection.to < pos + node.nodeSize;
 
 /**
+ * VF3: a wheel over `host` reaches what it holds only while focus is inside it, or while `free` holds; otherwise nothing inside hears it, so the page beneath scrolls. A press inside focuses `host`; Escape that nothing inside used, a press outside or Tab away give the wheel back.
+ */
+const wheelOnFocus = (host: HTMLElement, free: () => boolean) => {
+  const held = () => host.matches(":focus-within");
+
+  host.tabIndex = -1;
+  // listener-owner: the host belongs to this widget, which the Pad drops with it.
+  host.addEventListener(
+    "wheel",
+    (event) => {
+      if (!held() && !free()) event.stopPropagation();
+    },
+    { capture: true, passive: true },
+  );
+  // Capture: a pan-zoom library cancels its own press, which keeps the browser from moving focus here.
+  // listener-owner: as above.
+  host.addEventListener(
+    "pointerdown",
+    () => {
+      if (!held()) host.focus({ preventScroll: true });
+    },
+    true,
+  );
+  // listener-owner: as above.
+  host.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented || free() || !held() || !(document.activeElement instanceof HTMLElement)) return;
+    event.stopPropagation();
+    document.activeElement.blur();
+  });
+};
+
+/**
  * U148, U149: a fenced block of a visual kind (`mermaid`, `excalidraw`) renders beside its own text. The document keeps the code block, so the stored Markdown is the block's text byte for byte; only an edit changes it.
  */
 export const visualBlocks = (kinds: ReadonlyMap<string, VisualKind>, readonly: () => boolean) => {
@@ -113,6 +145,9 @@ export const visualBlocks = (kinds: ReadonlyMap<string, VisualKind>, readonly: (
                   host.append(control, stage);
                   leaveFull = mountFullScreen(control, stage, host);
                 }
+
+                // VF1 puts the full-screen layer inside the host; the block there always takes the wheel, and its Escape is the layer's.
+                wheelOnFocus(host, () => stage.classList.contains("is-full"));
 
                 const unmount = block.kind.mount(stage, {
                   text: slot.loaded,
