@@ -551,6 +551,33 @@ async fn wf8928g_push_and_agent_gh_command_trigger_one_ask() {
     assert_eq!(asks(&gh), 3);
 }
 
+#[tokio::test(start_paused = true)]
+async fn wf8928g_a_push_reported_only_by_its_new_remote_folder_asks_once() {
+    let gh = Gh::new(
+        "https://github.com/acme/one/pull/23",
+        HEAD,
+        &[("check", "success")],
+        &["check"],
+    );
+    let fixture = Fixture::new(1, through(&gh), false).await;
+    let branch = fixture
+        .shared
+        .node(&fixture.ids[0])
+        .unwrap()
+        .worktree()
+        .unwrap()
+        .branch;
+    assert_eq!(asks(&gh), 1);
+    // Linux arms a new folder's watch after the push wrote the ref into it: only the folder is told.
+    let elsewhere = tempfile::tempdir().unwrap();
+    let remotes = elsewhere.path().join("refs/remotes");
+    std::fs::create_dir_all(remotes.join("mirror")).unwrap();
+    std::fs::write(remotes.join("mirror").join(&branch), HEAD).unwrap();
+    fixture.shared.worktree_holds.mark_ref(&remotes, false);
+    fixture.settle().await;
+    assert_eq!(asks(&gh), 2);
+}
+
 #[test]
 fn wf8928g_not_modified_keeps_state_and_age_moves() {
     let gh = Gh::new(
