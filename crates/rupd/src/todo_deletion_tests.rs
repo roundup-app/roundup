@@ -23,6 +23,7 @@ async fn call(daemon: &Daemon, method: &str, params: Value) -> Result<Value, Rpc
         actor: Actor::user(),
         attested: false,
         settings_granted: false,
+        guest: None,
         peer: None,
         events,
         output: None,
@@ -172,6 +173,7 @@ async fn u3787a_daemon_refuses_cross_project_and_non_user_restoration() {
     let mut conn = Conn {
         attested: false,
         settings_granted: false,
+        guest: None,
         actor: Actor {
             kind: ActorKind::Agent,
             id: "untrusted".into(),
@@ -310,6 +312,7 @@ async fn u3787a_redo_requires_original_project_restoration_and_user_authority() 
     let mut conn = Conn {
         attested: false,
         settings_granted: false,
+        guest: None,
         actor: Actor {
             kind: ActorKind::Agent,
             id: "untrusted".into(),

@@ -211,10 +211,13 @@ async fn render_typed_batch(
             empty_ids.push(note.id);
             continue;
         }
+        let guest_from = format!("@{}", note.from.id);
         let from = if note.from.kind == ActorKind::Agent {
             names
                 .get(&note.from.id)
                 .map_or(note.from.id.as_str(), String::as_str)
+        } else if note.from.kind == ActorKind::Guest {
+            guest_from.as_str()
         } else {
             note.from.id.as_str()
         };

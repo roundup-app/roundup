@@ -67,6 +67,7 @@ async fn send_note_from(daemon: &Daemon, from: &str, to: &str, body: &str) -> Va
     let mut conn = Conn {
         attested: false,
         settings_granted: false,
+        guest: None,
         actor: Actor {
             kind: ActorKind::Ext,
             id: from.into(),
@@ -391,6 +392,7 @@ async fn u4593_selection_preserves_authority() {
     let mut conn = Conn {
         attested: false,
         settings_granted: false,
+        guest: None,
         actor: Actor {
             kind: ActorKind::Agent,
             id: "1".into(),
@@ -531,6 +533,7 @@ async fn m14_unknown_terminal_is_not_found_before_forbidden() {
     let mut conn = Conn {
         attested: false,
         settings_granted: false,
+        guest: None,
         actor: Actor {
             kind: ActorKind::Agent,
             id: "1".into(),
@@ -564,6 +567,7 @@ async fn m13_unknown_is_not_found_before_forbidden() {
     let mut conn = Conn {
         attested: false,
         settings_granted: false,
+        guest: None,
         actor: Actor {
             kind: ActorKind::Agent,
             id: "1".into(),
@@ -595,6 +599,7 @@ async fn m14_an_agent_cannot_set_a_route_to_itself() {
     let mut conn = Conn {
         attested: false,
         settings_granted: false,
+        guest: None,
         actor: Actor {
             kind: ActorKind::Agent,
             id: "1".into(),
@@ -626,6 +631,7 @@ async fn m14_an_agent_sets_a_route_between_nodes_in_its_reach() {
     let mut conn = Conn {
         attested: false,
         settings_granted: false,
+        guest: None,
         actor: Actor {
             kind: ActorKind::Agent,
             id: "1".into(),
@@ -662,6 +668,7 @@ async fn m14_an_agent_cannot_replace_the_users_route() {
     let mut conn = Conn {
         attested: false,
         settings_granted: false,
+        guest: None,
         actor: Actor::user(),
         peer: None,
         events,

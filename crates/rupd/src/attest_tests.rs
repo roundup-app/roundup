@@ -6,6 +6,7 @@ fn conn() -> Conn {
     Conn {
         attested: false,
         settings_granted: false,
+        guest: None,
         actor: Actor::user(),
         peer: None,
         events,

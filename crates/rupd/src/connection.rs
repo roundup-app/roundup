@@ -102,6 +102,7 @@ pub(crate) async fn handle(stream: UnixStream, daemon: Arc<Daemon>) -> io::Resul
     let mut conn = Conn {
         attested: false,
         settings_granted: false,
+        guest: None,
         actor: Actor::user(),
         peer: stream_pid,
         events: frames.clone(),
@@ -110,10 +111,20 @@ pub(crate) async fn handle(stream: UnixStream, daemon: Arc<Daemon>) -> io::Resul
     let mut lines = BufReader::new(read).lines();
     let mut ordinary = tokio::task::JoinSet::new();
     let read_result = loop {
-        let line = match lines.next_line().await {
-            Ok(Some(line)) => line,
-            Ok(None) => break Ok(()),
-            Err(err) => break Err(err),
+        // SH15: a refused Guest call ends the connection.
+        let cut = async {
+            match crate::route::guest::cut_signal(&conn) {
+                Some(cut) => cut.notified().await,
+                None => std::future::pending().await,
+            }
+        };
+        let line = tokio::select! {
+            line = lines.next_line() => match line {
+                Ok(Some(line)) => line,
+                Ok(None) => break Ok(()),
+                Err(err) => break Err(err),
+            },
+            () = cut => break Ok(()),
         };
         let request = serde_json::from_str::<Value>(&line).ok();
         // The App's answer to a relayed action call (NA6): a reply line, not a request.
@@ -136,7 +147,7 @@ pub(crate) async fn handle(stream: UnixStream, daemon: Arc<Daemon>) -> io::Resul
             continue;
         }
         use crate::route::policy::Actor as Caller;
-        let actor = match row.map(|row| row.actor) {
+        let actor = match row.map(|row| row.actor).filter(|_| conn.guest.is_none()) {
             Some(Caller::TerminalWriter) => {
                 let writer = daemon.terminal_writer(&conn);
                 if writer.kind == ActorKind::Agent {

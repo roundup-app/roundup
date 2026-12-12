@@ -109,6 +109,7 @@ async fn n16_all_stores_share_one_project_database() {
                 &mut Conn {
                     attested: false,
                     settings_granted: false,
+                    guest: None,
                     actor: Actor::user(),
                     peer: None,
                     events,
@@ -562,6 +563,7 @@ async fn u5740c_current_project_drops_only_retired_tables() {
         let mut conn = crate::Conn {
             attested: false,
             settings_granted: false,
+            guest: None,
             actor: contracts::Actor::user(),
             peer: None,
             events,

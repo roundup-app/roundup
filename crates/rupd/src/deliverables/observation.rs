@@ -11,6 +11,7 @@ async fn u5502_publication_observation_names_only_committed_membership_changes()
     let mut conn = Conn {
         attested: false,
         settings_granted: false,
+        guest: None,
         actor: contracts::Actor::user(),
         peer: None,
         events,

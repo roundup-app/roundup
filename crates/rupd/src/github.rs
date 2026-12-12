@@ -492,6 +492,7 @@ pub(crate) mod tests {
         let mut conn = Conn {
             attested: false,
             settings_granted: false,
+            guest: None,
             actor: contracts::Actor::user(),
             peer: None,
             events,

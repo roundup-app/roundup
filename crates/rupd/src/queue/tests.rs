@@ -68,6 +68,7 @@ async fn call(daemon: &Daemon, method: &str, params: Value) -> Result<Value, Rpc
     let mut conn = super::super::Conn {
         attested: false,
         settings_granted: false,
+        guest: None,
         actor: Actor::user(),
         peer: None,
         events,
