@@ -294,7 +294,8 @@ type BeforeSelectors = { [K in keyof Before]: K extends SelectorInputs ? WithOwn
       : K extends "project/ProjectSettings" ? Before[K] & { machine: string | null }
       : K extends "agent/StartDoorParams" ? Before[K] & { prompt?: string }
       : K extends "todo/CreateParams" ? WithOwnerSelector<Before[K]> & { pr?: number | null }
-      : K extends "todo/UpdateParams" ? Before[K] & { pr?: number | null }
+      : K extends "todo/UpdateParams" ? Before[K] & { pr?: number | null; expectedRevision?: number | null }
+      : K extends "todo/TodoRow" ? Before[K] & { revision: number }
       : K extends "terminal/SpawnParams" ? Before[K] & { unset: string[] }
       : Before[K] };
 
@@ -303,7 +304,8 @@ type SelectorMethods = "todo.assign";
 type BeforeMethodSelectors = { [K in keyof BeforeRpcMethods]: K extends SelectorMethods
   ? { params: WithOwnerSelector<BeforeRpcMethods[K]["params"]>; result: BeforeRpcMethods[K]["result"] }
   : K extends "todo.create" ? { params: WithOwnerSelector<BeforeRpcMethods[K]["params"]> & { pr?: number | null }; result: BeforeRpcMethods[K]["result"] }
-  : K extends "todo.update" ? { params: BeforeRpcMethods[K]["params"] & { pr?: number | null }; result: BeforeRpcMethods[K]["result"] }
+  : K extends "todo.update" ? { params: BeforeRpcMethods[K]["params"] & { pr?: number | null; expectedRevision?: number | null }; result: BeforeRpcMethods[K]["result"] }
+  : K extends "todo.complete" | "todo.reopen" ? { params: BeforeRpcMethods[K]["params"] & { expectedRevision?: number | null }; result: BeforeRpcMethods[K]["result"] }
   : K extends "rail.startDoor" ? { params: BeforeRpcMethods[K]["params"] & { prompt?: string }; result: BeforeRpcMethods[K]["result"] }
   : K extends "terminal.spawn" ? { params: BeforeRpcMethods[K]["params"] & { unset: string[] }; result: BeforeRpcMethods[K]["result"] }
   : K extends "project.setWorktrees" ? { params: Omit<BeforeRpcMethods[K]["params"], "on"> & { on: boolean | null }; result: BeforeRpcMethods[K]["result"] }
@@ -318,7 +320,10 @@ type BeforeMethodSelectors = { [K in keyof BeforeRpcMethods]: K extends Selector
 // G11 adds `adopted` to Worktree.
 // U5690c adds one Rail NodeKind and EP12 another; EP19 adds the extension Placement; nested Rail replies keep every other field.
 // RO5 replaces the flat RailNode with a union discriminated on `kind`; its fields are pinned in the Daemon's tests.
-type WithGroups<T> = [T] extends [Before["agent/RailNode"]]
+// SH3 adds the Guest ActorKind.
+type WithGroups<T> = [T] extends [Before["ActorKind"]]
+  ? ([Before["ActorKind"]] extends [T] ? import("./generated/ActorKind").ActorKind : T)
+  : [T] extends [Before["agent/RailNode"]]
   ? ([Before["agent/RailNode"]] extends [T] ? import("./generated/agent/RailNode").RailNode : T)
   : [T] extends [Before["pad/Pad"]]
   ? ([Before["pad/Pad"]] extends [T] ? import("./generated/pad/Pad").Pad : T)
