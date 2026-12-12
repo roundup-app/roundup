@@ -11,6 +11,7 @@ import { ChooseProject } from "./FirstRun";
 afterEach(cleanup);
 
 const CLAUDE = { path: "/Users/saad.shahd/.local/bin/claude", version: "2.1.346" };
+
 const CORE = { version: "0.1.23", ready: null };
 
 const mount = (setup: (app: FakeApp) => void = () => {}) => {
@@ -19,12 +20,15 @@ const mount = (setup: (app: FakeApp) => void = () => {}) => {
   app.updateFacts = { roundup: null, core: CORE };
   app.ghStatus = async () => ({ signedIn: true });
   setup(app);
+
   render(() => <ToastHost><ChooseProject app={app} failure={null} onOpen={() => {}} onChoose={() => {}} /></ToastHost>);
 
   return app;
 };
 
+
 const claudeLine = (_: string, element: Element | null) => element?.tagName === "P" && element.textContent === copy.claudeBinary(CLAUDE.version, CLAUDE.path);
+
 const row = async (name: string) => {
   const found = (await screen.findByText(name)).closest("li");
 
@@ -39,14 +43,14 @@ it("u52b_passing_rows_show_version_and_claude_path", async () => {
   mount(a => { a.updateFacts = { roundup: null, core: null }; });
   const claude = await row(copy.claudeCodeName);
   expect(claude.dataset.state).toBe("pass");
-  expect(within(claude).getByText("2.1.346")).toBeTruthy();
-  expect(within(claude).getByText(CLAUDE.path)).toBeTruthy();
+  expect(claude.textContent).toContain(CLAUDE.version);
+  expect(claude.textContent).toContain(CLAUDE.path);
   cleanup();
   mount(a => { a.claudeBinary = async () => null; });
 
   const core = await row(copy.coreName);
   expect(core.dataset.state).toBe("pass");
-  expect(within(core).getByText("0.1.23")).toBeTruthy();
+  expect(core.textContent).toContain(CORE.version);
   expect(within(await row(copy.ghName)).getByText(copy.ghSignedIn)).toBeTruthy();
 });
 

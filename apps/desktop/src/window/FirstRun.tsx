@@ -55,7 +55,11 @@ export const ChooseProject = (props: { app: App; failure: string | null; onOpen:
   onSettled(() => void check());
   makeEventListener(window, "focus", () => void check());
 
-  const showChecklist = () => { const now = checks(); return now !== undefined && (now.claude === null || now.core === null); };
+  const showChecklist = () => {
+    const now = checks();
+
+    return now !== undefined && (now.claude === null || now.core === null);
+  };
 
   const failureLine = dismissable(() => props.failure);
   const recentLine = dismissable(() => recent()?.failure);
