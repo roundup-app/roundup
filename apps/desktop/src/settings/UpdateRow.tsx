@@ -19,7 +19,9 @@ const shown = {
   },
 } as const;
 
-const roundupFailures = new Map<string, string>(Object.entries(copy.updateFailures));
+const roundupFailures = new Map<string, string>(
+  Object.entries(copy.updateFailures),
+);
 
 /** U7208b: roundup's failure is the catalogue's sentence for the kind the App leads it with; herdr-core's is the line it printed (U7208c). Settings shows it as a toast (U7314e). */
 export const updateFailure = (updates: Updates, program: Program) => {
@@ -48,7 +50,9 @@ export const UpdateRow = (props: { program: Program; updates: Updates }) => {
 
     if (!now) return null;
 
-    return now.stage === "installing" ? copy.updateInstalling : copy.updateDownloading(now.downloaded, now.total);
+    return now.stage === "installing"
+      ? copy.updateInstalling
+      : copy.updateDownloading(now.downloaded, now.total);
   };
 
   const state = () => {
@@ -78,17 +82,27 @@ export const UpdateRow = (props: { program: Program; updates: Updates }) => {
           {own().button}
         </BusyButton>
       </Show>
-      <StateMark text={progress()} busy={props.updates.running(props.program)} />
+      <StateMark
+        text={progress()}
+        busy={props.updates.running(props.program)}
+      />
     </div>
   );
 };
 
 /** U7208h: the Look for updates switch, its hint shown under the label. */
-export const LookForUpdates = (props: { updates: Updates; onChange: (looking: boolean) => void }) => (
+export const LookForUpdates = (props: {
+  updates: Updates;
+  onChange: (looking: boolean) => void;
+}) => (
   <Switch
     showDescription
-    description={props.updates.looking() ? copy.lookForUpdatesHint : copy.updatesOff}
+    description={
+      props.updates.looking() ? copy.lookForUpdatesHint : copy.updatesOff
+    }
     checked={props.updates.looking()}
     onCheckedChange={props.onChange}
-  >{copy.lookForUpdates}</Switch>
+  >
+    {copy.lookForUpdates}
+  </Switch>
 );
