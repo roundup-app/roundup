@@ -329,6 +329,7 @@ fn sh9_share_accept_is_attested() {
     let mut conn = Conn {
         attested: false,
         settings_granted: false,
+        guest: None,
         actor: crate::Actor::user(),
         peer: None,
         events,
