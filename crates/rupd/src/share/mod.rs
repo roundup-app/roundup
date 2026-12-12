@@ -12,6 +12,7 @@ use parking_lot::Mutex;
 use crate::Conn;
 use crate::route::{policy::Gate, require_attested};
 
+pub mod guest;
 pub mod sshsig;
 pub mod tailcat;
 pub mod words;
@@ -53,6 +54,8 @@ pub enum ShareError {
     NotAttested,
     #[error("{0}")]
     Tailcat(#[from] tailcat::TailcatError),
+    #[error("the system random source failed")]
+    RandomSource,
 }
 
 /// The keys GitHub lists for a login, as `ssh-<algorithm> <base64>` lines: the owner's own `gh api users/<login>/keys`.
@@ -131,14 +134,16 @@ pub struct Share {
     github: Arc<dyn GithubKeys>,
     tailcat: Option<Arc<tailcat::Tailcat>>,
     relay: Mutex<String>,
+    random: fn(&mut [u8]) -> Result<(), getrandom::Error>,
     state: Mutex<State>,
 }
 
-fn random_hex(bytes: usize) -> String {
-    let mut buf = vec![0u8; bytes];
-    // A failed system random source leaves a zero id, which the caller's link lookup then never matches twice.
-    let _ = getrandom::fill(&mut buf);
-    hex::encode(buf)
+impl Share {
+    fn random_hex(&self, bytes: usize) -> Result<String, ShareError> {
+        let mut buf = vec![0u8; bytes];
+        (self.random)(&mut buf).map_err(|_| ShareError::RandomSource)?;
+        Ok(hex::encode(buf))
+    }
 }
 
 impl Share {
@@ -153,6 +158,7 @@ impl Share {
             github,
             tailcat: None,
             relay: Mutex::default(),
+            random: getrandom::fill,
             state: Mutex::default(),
         }
     }
@@ -188,10 +194,11 @@ impl Share {
             .iter()
             .any(|l| l.workstream == workstream && self.live(l))
         {
+            let id = self.random_hex(16)?;
             state.links.retain(|l| l.workstream != workstream);
             state.links.push(Link {
                 workstream: workstream.to_owned(),
-                id: random_hex(16),
+                id,
                 made_at: (self.clock)(),
                 revoked: false,
             });
@@ -256,8 +263,8 @@ impl Share {
             return Err(ShareError::QueueFull);
         }
         let now = (self.clock)();
-        let id = random_hex(8);
-        let nonce = random_hex(32);
+        let id = self.random_hex(8)?;
+        let nonce = self.random_hex(32)?;
         state.knocks.push(Pending {
             knock: Knock {
                 id: id.clone(),

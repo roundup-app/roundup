@@ -530,3 +530,27 @@ mod sh12 {
         assert_eq!(found, Vec::<String>::new());
     }
 }
+
+fn broken_random(_: &mut [u8]) -> Result<(), getrandom::Error> {
+    Err(getrandom::Error::UNSUPPORTED)
+}
+
+#[test]
+fn sh20_a_failed_random_source_fails_share_start() {
+    let (mut share, _) = share(Ok(vec![]));
+    share.random = broken_random;
+    assert_eq!(share.start(WS), Err(ShareError::RandomSource));
+    assert!(share.state.lock().links.is_empty());
+}
+
+#[test]
+fn sh20_a_failed_random_source_fails_share_knock() {
+    let (mut share, _) = share(Ok(vec![]));
+    let link = link_id(&share);
+    share.random = broken_random;
+    assert_eq!(
+        share.knock(&link, GUEST, GUEST),
+        Err(ShareError::RandomSource)
+    );
+    assert!(share.knocks(WS).is_empty());
+}
