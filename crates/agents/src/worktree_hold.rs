@@ -89,7 +89,7 @@ impl Holds {
     /// the same name, is asked of GitHub once.
     fn mark_ref(&self, path: &Path, packed: bool) {
         let text = path.to_string_lossy();
-        let remote = text.contains("refs/remotes/");
+        let remote = path.ancestors().any(|dir| dir.ends_with("refs/remotes"));
         let touched: Vec<(String, bool)> = self
             .kept
             .lock()
@@ -102,7 +102,7 @@ impl Holds {
                     || text.ends_with(&format!("refs/heads/{}", kept.record.base))
             })
             .map(|(id, kept)| {
-                let pushed = remote && text.ends_with(&format!("/{}", kept.record.branch));
+                let pushed = remote && holds_remote_ref(path, &kept.record.branch);
                 (id.clone(), pushed)
             })
             .collect();
@@ -154,6 +154,24 @@ fn counts(root: &Path, path: &Path) -> bool {
             .and_then(|c| c.as_os_str().to_str()),
         Some("target" | "node_modules" | ".roundup")
     )
+}
+
+/// Whether `path`, below a `refs/remotes` folder, is `branch`'s remote ref or a folder holding one.
+/// A recursive watch on Linux arms a new folder's watch only after the folder is made, so a push
+/// that makes `refs/remotes/<remote>/` may raise an event for the folder alone, never for its ref.
+fn holds_remote_ref(path: &Path, branch: &str) -> bool {
+    if !path.is_dir() {
+        return path.to_string_lossy().ends_with(&format!("/{branch}"));
+    }
+    let Some(remotes) = path.ancestors().find(|dir| dir.ends_with("refs/remotes")) else {
+        return false;
+    };
+    std::fs::read_dir(remotes)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|remote| remote.path().join(branch))
+        .any(|r| r.starts_with(path) && r.is_file())
 }
 
 /// How a state read reaches git.
