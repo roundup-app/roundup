@@ -213,6 +213,7 @@ export const copy = {
   pads: word.pads,
   roundup: "roundup",
   herdrCore: "herdr-core",
+  coreInstallCommand: "curl -fsSL https://releases.herdr.dev/core/install.sh | sh",
   terminals: "Terminals",
   updates: "Updates",
   updateName: (program: string, version: string) => `${program} ${version}`,

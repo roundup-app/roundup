@@ -67,7 +67,7 @@ export const copy = {
   ghNotSignedIn: "not signed in (optional)",
   claudeFix: "Install Claude Code, then press Check again.",
   ghNeeds: "PR chips and the Door's GitHub tools need it.",
-  coreInstallCommand: "curl -fsSL https://releases.herdr.dev/core/install.sh | sh",
+  coreInstallCommand: sharedCopy.coreInstallCommand,
   checkAgain: "Check again",
   copyFixFailed: (cause: string) => `Not copied: ${cause}`,
   ghAuthCommand: "gh auth login",
