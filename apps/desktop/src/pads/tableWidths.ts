@@ -2,7 +2,7 @@ import type { Ctx } from "@milkdown/kit/ctx";
 import { columnResizingPlugin, tableCellSchema, tableHeaderSchema } from "@milkdown/kit/preset/gfm";
 import type { Node as DocumentNode, NodeType } from "@milkdown/kit/prose/model";
 import { Plugin } from "@milkdown/kit/prose/state";
-import { columnResizing, updateColumnsOnResize } from "@milkdown/kit/prose/tables";
+import { TableMap, columnResizing, columnResizingPluginKey, updateColumnsOnResize } from "@milkdown/kit/prose/tables";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import type { MarkdownNode, NodeSchema, ParserState } from "@milkdown/kit/transformer";
 import { $prose, $remark } from "@milkdown/kit/utils";
@@ -143,8 +143,7 @@ const before = (row: DocumentNode, column: number) => {
   return size;
 };
 
-/** The `table` element whose body holds the rows of the table at `pos`; Crepe's block also holds a hidden `.drag-preview` table. */
-const tableElement = (view: EditorView, pos: number) => {
+const tableOf = (view: EditorView, pos: number) => {
   const block = view.nodeDOM(pos);
   const table = block instanceof HTMLElement ? block.querySelector("tbody[data-content-dom]")?.parentElement : null;
 
@@ -158,31 +157,77 @@ const colgroupOf = (table: HTMLTableElement) => {
 };
 
 /** The colgroup Crepe's table lacks, so the drag's own preview and the saved widths draw on the same columns; a table with no widths keeps it empty, so the preview never writes into the table body. */
-const paint = (node: DocumentNode, table: HTMLTableElement) => {
-  const colgroup = colgroupOf(table) ?? table.insertBefore(document.createElement("colgroup"), table.firstChild);
-
-  if (columnWidths(node)) {
-    updateColumnsOnResize(node, colgroup, table, minimum);
-
-    return;
-  }
-
-  colgroup.replaceChildren();
-  table.style.width = "";
-  table.style.minWidth = "";
-};
-
 const draw = (view: EditorView, missingOnly = false) => {
   for (const { node, pos } of tables(view.state.doc)) {
-    const table = tableElement(view, pos);
+    const table = tableOf(view, pos);
+    const existing = table && colgroupOf(table);
 
-    if (table && !(missingOnly && colgroupOf(table))) paint(node, table);
+    if (!table || (missingOnly && existing)) continue;
+    const colgroup = existing || table.prepend(document.createElement("colgroup")) || colgroupOf(table);
+
+    if (!colgroup) continue;
+
+    if (columnWidths(node)) {
+      updateColumnsOnResize(node, colgroup, table, minimum);
+    } else {
+      colgroup.replaceChildren();
+      table.style.width = "";
+      table.style.minWidth = "";
+    }
   }
+};
+
+interface Drag {
+  pos: number;
+  column: number;
+  widths: number[];
+  startX: number;
+}
+
+/** P9640a: the pixels the column left of the edge may move by, so neither it nor its right neighbour falls under the minimum. */
+const moveOf = (drag: Drag, offset: number) => {
+  const left = drag.widths[drag.column] ?? 0;
+  const right = drag.widths[drag.column + 1] ?? 0;
+
+  return Math.min(Math.max(offset, minimum - left), right - minimum);
+};
+
+/** P9640a: `drag.widths` with the edge moved by `move`, the right neighbour giving what the left one takes. */
+const movedWidths = (drag: Drag, move: number) => drag.widths.map((width, i) => i === drag.column ? width + move : i === drag.column + 1 ? width - move : width);
+
+const dragOf = (view: EditorView, startX: number): Drag | null => {
+  const handle = columnResizingPluginKey.getState(view.state)?.activeHandle ?? -1;
+
+  if (handle < 0) return null;
+  const $cell = view.state.doc.resolve(handle);
+  const table = $cell.node(-1);
+  const column = TableMap.get(table).colCount($cell.pos - $cell.start(-1)) + ($cell.nodeAfter?.attrs.colspan ?? 1) - 1;
+  const dom = tableOf(view, $cell.before(-1));
+  const cells = dom?.rows[0]?.cells;
+
+  if (!cells || column + 1 >= cells.length) return null;
+
+  return { pos: $cell.before(-1), column, widths: [...cells].map((cell) => cell.offsetWidth), startX };
+};
+
+const preview = (view: EditorView, drag: Drag, move: number) => {
+  const table = tableOf(view, drag.pos);
+  const colgroup = table && colgroupOf(table);
+
+  if (!table || !colgroup) return;
+  const widths = movedWidths(drag, move);
+
+  widths.forEach((width, i) => { const col = colgroup.children[i];
+
+ if (col instanceof HTMLElement) col.style.width = `${width}px`; });
+  table.style.width = `${widths.reduce((sum, width) => sum + width, 0)}px`;
+  table.style.minWidth = "";
 };
 
 /** P9640a: after a drag every column of the table holds a width, a column with none taking its drawn width; P9640b: the colgroup follows the widths. */
 const columns = () => {
   let current: EditorView | undefined;
+  let drag: Drag | null = null;
 
   return new Plugin({
     view: (view) => {
@@ -193,9 +238,36 @@ const columns = () => {
 
       observer.observe(view.dom, { childList: true, subtree: true });
 
+      const press = (event: MouseEvent) => {
+        if (event.button !== 0 || !columnResizingPluginKey.getState(view.state)?.dragging) return;
+        drag = dragOf(view, event.clientX);
+
+        if (!drag) return;
+        view.dom.style.userSelect = "none";
+        const move = (next: MouseEvent) => { if (drag) preview(view, drag, moveOf(drag, next.clientX - drag.startX)); };
+
+        const release = () => {
+          // listener-owner: the plugin view owns the drag listeners; release and destroy remove them.
+          window.removeEventListener("mousemove", move);
+          // listener-owner: the plugin view owns the drag listeners; release and destroy remove them.
+          window.removeEventListener("mouseup", release);
+          view.dom.style.userSelect = "";
+          drag = null;
+        };
+
+        // listener-owner: the plugin view owns the drag listeners; release and destroy remove them.
+        window.addEventListener("mousemove", move);
+        // listener-owner: the plugin view owns the drag listeners; release and destroy remove them.
+        window.addEventListener("mouseup", release);
+      };
+
+      // listener-owner: the plugin view owns the drag listeners; release and destroy remove them.
+      document.addEventListener("mousedown", press);
+
       return {
         update: (next, previous) => { if (next.state.doc !== previous.doc) draw(next); },
-        destroy: () => observer.disconnect(),
+        // listener-owner: the plugin view owns the drag listeners; release and destroy remove them.
+        destroy: () => { observer.disconnect(); document.removeEventListener("mousedown", press); },
       };
     },
     appendTransaction: (transactions, _old, state) => {
@@ -212,6 +284,14 @@ const columns = () => {
 
         if (known.length === 0) continue;
         const fallback = known.reduce((sum, width) => sum + width, 0) / known.length;
+
+        const dragged = drag?.pos === pos ? drag : null;
+        const edge = dragged ? own[dragged.column] ?? 0 : 0;
+
+        if (dragged && edge > 0) {
+          drag = null;
+          own.splice(0, own.length, ...movedWidths(dragged, moveOf(dragged, edge - (dragged.widths[dragged.column] ?? 0))));
+        }
 
         const widths = own.map((width, column) => {
           const cell = width > 0 ? null : current?.nodeDOM(pos + 2 + before(header, column));
