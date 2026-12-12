@@ -551,7 +551,7 @@ details[data-pad-agents] input {
 
 /* U7310a: in the maximised Drawer a heading's fold mark hangs in the gutter, so the heading's text keeps the column edge: the heading's first line starts one mark and gap early. */
 [data-maximised="true"] {
-  --pad-heading-hang: calc((var(--space-4) + var(--space-2)) * -1);
+  --pad-heading-hang: calc((var(--space-3) + var(--space-2)) * -1);
 }
 
 :is(h1, h2, h3, h4, h5, h6):has(> details[data-pad-heading]) {

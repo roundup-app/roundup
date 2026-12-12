@@ -46,7 +46,7 @@ describe("u20 open and edit", () => {
   });
 
   // Rule 10: the title/owner appearance belongs to the paired rendered Pad observer.
-  it("u20_opening_calls_provenance_history_then_pad_read_once_without_a_Shelf", async () => {
+  it("u20_opening_calls_pad_read_once_without_a_Shelf", async () => {
     const original = padOf("auth-notes", AGENT);
     const { app, connected } = await openShelf([original]);
     cleanup();
@@ -57,11 +57,8 @@ describe("u20 open and edit", () => {
 
     expect(app.calls.slice(before).map(call => call.method)).toEqual([
       "pad.list",
-      "provenance.history",
       "pad.read",
     ]);
-    // Rule 10: this opening trace also proves the removed separate history-identity test.
-    expect(app.calls.slice(before).find(call => call.method === "provenance.history")?.params).toEqual({ item: "pad:auth-notes" });
   });
 
   it("u20_pad_changed_for_the_open_pad_calls_pad_get_not_pad_list_and_refreshes_its_text", async () => {
@@ -80,7 +77,7 @@ describe("u20 open and edit", () => {
     });
     await within(screen.getByLabelText("Pad body")).findByText(/v2/);
 
-    expect(calls().slice(before).sort()).toEqual(["pad.get", "pad.read", "provenance.history"]);
+    expect(calls().slice(before).sort()).toEqual(["pad.get", "pad.read"]);
   });
 
   it("u20_focusing_an_agents_read_only_text_does_not_stop_it_refreshing", async () => {

@@ -1,9 +1,0 @@
-# UI: a selected Pad block's ring shows on a closed fold and a statechart (U9634a)
-
-Module: `apps/desktop/src/pads/` (the webview). Ids: U9634a. Work order: [#9634](https://github.com/saadshahd/roundup/issues/9634). Source: the review of #9633, which replaced the selected fill with an inset ring and left unchecked whether the ring shows on a closed For Agents fold and on a statechart. Webview only: no RPC method, App command, contract, code term or Token. Terms: Pad (`GLOSSARY.md`). Builds on [ui-pad-block-selection.md](ui-pad-block-selection.md) (U9630a).
-
-**U9634a the selected ring shows on every block.** Given a Pad that holds a closed For Agents fold (`pad_agent_details`) and a statechart, at 1512×950 and 388 px in dark, when the user selects each with a click or the arrow keys so that it is a node selection (`.ProseMirror-selectednode`), then:
-- **Ring drawn.** The selected block's ring is painted: its `outline` or `box-shadow` is not `none` and uses an existing Token, and no ancestor or descendant (`overflow`, `contain`, a child's background) hides it. Test `u9634a_a_selected_closed_fold_and_statechart_show_the_ring` in `apps/desktop/src/pads/` (browser harness, headless: assert the computed ring on the selected node is not `none` and that the node's `overflow`-clipping ancestors up to the editor contain the ring's box; looks beyond that are the design critic's, rule 10).
-- **Fold unchanged.** The closed fold stays closed, and its box and its siblings' boxes keep the same size and position before and after the selection (U9630a).
-
-Observer: `just capture U9634a` at 1512×950 and 388 px, dark App only (a closed For Agents fold and a statechart each selected), and D2, D5, D6 and every Check passing on `main` still pass; leave images under `artifacts/ux/U9634a/` (`.agents/data/harness.md`, Captures).

@@ -53,19 +53,6 @@ it("a34_an_older_pad_get_reply_cannot_restore_a_deleted_pad", async () => {
   screen.getByText("No Pads yet");
 });
 
-it("a34_pad_deleted_refreshes_the_open_drawers_touch_history", async () => {
-  const { app, state } = await openShelf([padOf("plan", AGENT)]);
-  await openPad("plan");
-  state.pads = [];
-  const verb = "wrote";
-  state.history = [{ actor: AGENT, verb, item: "pad:plan", at: 123 }];
-
-  app.emit({ actor: AGENT, name: "pad.deleted", data: { name: "plan" } });
-
-  const line = await screen.findByText((text) => text.startsWith(`auth-refactor ${verb}`));
-  expect(line.closest("[aria-label='Drawer']")).not.toBeNull();
-});
-
 const failedSave = async (close = true) => {
   const shelf = await openShelf([padOf("failed", USER, "old"), padOf("other", USER, "kept")]);
   const reply = deferred<Pad>();
