@@ -163,6 +163,7 @@ async fn a4688a_agents_cannot_change_global_naming_preferences() {
     let mut conn = Conn {
         attested: false,
         settings_granted: false,
+        guest: None,
         actor: Actor {
             kind: ActorKind::Agent,
             id: "1".into(),

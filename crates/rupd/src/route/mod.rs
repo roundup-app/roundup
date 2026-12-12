@@ -2,6 +2,9 @@ use super::*;
 use crate::field::Field;
 
 mod gates;
+pub(crate) mod guest;
+#[cfg(test)]
+mod guest_tests;
 pub(crate) mod policy;
 
 use policy::{Actor as Caller, After, Entry, Gate, Policy, policy};
@@ -66,6 +69,10 @@ impl Daemon {
             .map(Value::take)
             .unwrap_or(Value::Null);
         let method = request.field("method").as_str().unwrap_or_default();
+        if conn.guest.is_some() {
+            let outcome = self.guest_answer(conn, method, params).await;
+            return Some(Self::envelope(id?, outcome));
+        }
         let row = policy(method);
         // Only a method the table knows is counted, so a stream of made-up names grows nothing.
         let counted = row.is_some();
@@ -75,8 +82,11 @@ impl Daemon {
         } else {
             work.await
         };
-        let id = id?;
-        Some(match outcome {
+        Some(Self::envelope(id?, outcome))
+    }
+
+    fn envelope(id: Value, outcome: Result<rpc::Reply, RpcError>) -> Frame {
+        match outcome {
             Ok(rpc::Reply::Value(result)) => {
                 let mut envelope = serde_json::Map::new();
                 envelope.insert("jsonrpc".into(), Value::String("2.0".into()));
@@ -88,7 +98,7 @@ impl Daemon {
                 r#"{{"jsonrpc":"2.0","id":{id},"result":{result}}}"#
             )),
             Err(err) => failure(&id, &err).into(),
-        })
+        }
     }
 
     async fn answer(
@@ -503,6 +513,7 @@ mod tests {
         let conn = Conn {
             attested: false,
             settings_granted: false,
+            guest: None,
             actor: Actor::user(),
             peer: None,
             events,
@@ -725,6 +736,7 @@ mod tests {
         let mut conn = Conn {
             attested: false,
             settings_granted: false,
+            guest: None,
             actor: Actor::user(),
             peer: None,
             events,

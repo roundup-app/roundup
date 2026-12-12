@@ -6,6 +6,7 @@ async fn call_as(daemon: &Daemon, actor: Actor, params: Value) -> Result<Value, 
     let mut conn = Conn {
         attested: false,
         settings_granted: false,
+        guest: None,
         actor,
         peer: None,
         events,
@@ -72,6 +73,7 @@ fn test_conn() -> Conn {
     Conn {
         attested: false,
         settings_granted: false,
+        guest: None,
         actor: Actor::user(),
         peer: None,
         events,

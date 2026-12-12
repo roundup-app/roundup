@@ -419,6 +419,7 @@ async fn u3787a_rail_redo_identity_and_authority_refusals_leave_every_participan
             let mut conn = crate::Conn {
                 attested: false,
                 settings_granted: false,
+                guest: None,
                 actor: Actor {
                     kind: if conflict == "agent" {
                         contracts::ActorKind::Agent

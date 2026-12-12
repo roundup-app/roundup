@@ -142,6 +142,7 @@ impl Daemon {
             handoffs: Default::default(),
             context: Default::default(),
             reports: Default::default(),
+            guests: Default::default(),
             queue: Default::default(),
             auto: Default::default(),
             rail_told: Default::default(),

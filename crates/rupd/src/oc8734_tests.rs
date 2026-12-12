@@ -468,7 +468,7 @@ fn rc8901h_an_event_costs_the_same_at_100x_the_store() {
         );
     }
 
-    // Measure CPU over a batch of identical Todo events (interleaved trials reduce scheduler jitter).
+    // Measure CPU over a short batch of identical Todo events.
     let run_cpu_batch = |f: &Fixture,
                          fold: &mut Fold,
                          seen: &messages::digest::Seen,
@@ -477,28 +477,37 @@ fn rc8901h_an_event_costs_the_same_at_100x_the_store() {
         let delete = EventData::TodoDeleted(TodoId { id: 99_001 });
         let began = thread_cpu_nanos();
         rt.block_on(async {
-            for _ in 0..100 {
+            for _ in 0..40 {
                 f.fold_digest(fold, seen, settle, &create).await;
                 f.fold_digest(fold, seen, settle, &delete).await;
             }
         });
         thread_cpu_nanos().saturating_sub(began)
     };
-    let mut s_samples = Vec::with_capacity(30);
-    let mut b_samples = Vec::with_capacity(30);
-    for _ in 0..30 {
-        s_samples.push(run_cpu_batch(&small, &mut s_fold, &s_seen, &s_settle));
-        b_samples.push(run_cpu_batch(&big, &mut b_fold, &b_seen, &b_settle));
-    }
-    s_samples.sort_unstable();
-    b_samples.sort_unstable();
-    // The fastest of many short batches: a loaded CI core only adds CPU time, never removes it, and
-    // a short batch has the better chance of running whole in an undisturbed slice.
-    let s_cpu = s_samples[0];
-    let b_cpu = b_samples[0];
+    // A 1x and a 100x batch run back to back, in alternating order, form a pair. A loaded CI core
+    // inflates both batches of a pair alike, so the median of the pairs' ratios cancels the load;
+    // the fastest batch of each side does not, as each side's fastest may fall in a different slice.
+    let mut permille: Vec<u64> = (0..60)
+        .map(|pair| {
+            let (s_cpu, b_cpu) = if pair % 2 == 0 {
+                let s_cpu = run_cpu_batch(&small, &mut s_fold, &s_seen, &s_settle);
+                (s_cpu, run_cpu_batch(&big, &mut b_fold, &b_seen, &b_settle))
+            } else {
+                let b_cpu = run_cpu_batch(&big, &mut b_fold, &b_seen, &b_settle);
+                (
+                    run_cpu_batch(&small, &mut s_fold, &s_seen, &s_settle),
+                    b_cpu,
+                )
+            };
+            b_cpu.saturating_mul(1_000) / s_cpu.max(1)
+        })
+        .collect();
+    permille.sort_unstable();
+    let median = permille[permille.len() / 2];
     assert!(
-        b_cpu.abs_diff(s_cpu) * 10 <= s_cpu.max(1),
-        "digest event CPU was {s_cpu} ns at 1x and {b_cpu} ns at 100x"
+        median.abs_diff(1_000) <= 100,
+        "digest event CPU at 100x was {median}‰ of 1x, the median of {} paired batches",
+        permille.len()
     );
 
     let s_todos: Vec<Todo> = (0..50_u32)

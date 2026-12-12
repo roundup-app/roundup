@@ -92,6 +92,8 @@ pub(crate) fn plan(batch: &Batch) -> Plan {
                     .get(&note.from.id)
                     .cloned()
                     .unwrap_or_else(|| note.from.id.clone())
+            } else if note.from.kind == ActorKind::Guest {
+                format!("@{}", note.from.id)
             } else {
                 note.from.id.clone()
             },

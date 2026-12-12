@@ -44,6 +44,7 @@ async fn as_agent(daemon: &Daemon, id: &str, method: &str, params: Value) -> Val
     let mut conn = Conn {
         attested: false,
         settings_granted: false,
+        guest: None,
         actor: Actor {
             kind: contracts::ActorKind::Agent,
             id: id.into(),
