@@ -26,6 +26,54 @@ const METRICS = (["lines", "files"] as const).map(value => ({ value, label: copy
 
 const LENSES = (["folders", "kinds"] as const).map(value => ({ value, label: copy.lenses[value] }));
 
+const Layer = (props: { tiles: Tile[]; inert: boolean; onMount: (element: HTMLElement) => void; onOpen: (tile: Tile, source: ActivationSource) => void }) => {
+  const placed = createMemo(() => new Map(props.tiles.map(tile => [tile.item, tile])));
+
+  return <div class="map-level" inert={props.inert} ref={props.onMount}>
+    <For each={[...placed().values()]} keyed={tile => tile.item.kind === "smaller" ? "smaller" : tile.item}>{at => <TileButton tile={at()} onOpen={props.onOpen} />}</For>
+  </div>;
+};
+
+const Totals = (props: { items: Item[] }) => {
+  const sum = createMemo(() => props.items.reduce((total, item) => ({ lines: total.lines + item.lines, files: total.files + item.files }), { lines: 0, files: 0 }));
+
+  return <span class="map-totals"><span>{copy.lines(sum().lines)}</span><span class="map-totals-files">{copy.files(sum().files)}</span></span>;
+};
+
+const Crumbs = (props: { trail: Level[]; onZoomOut: (to: number, source: ActivationSource) => void }) => (
+  <nav class="map-crumbs" aria-label={copy.crumbs}>
+    <For each={props.trail}>{(each, at) => <>
+      <Show when={at() > 0}><span class="map-crumb-divider" aria-hidden="true">/</span></Show>
+      <Show when={at() < props.trail.length - 1} fallback={<span class="map-crumb" aria-current="location">{each.label}</span>}>
+        <button type="button" class="map-crumb" data-button="quiet" onClick={event => props.onZoomOut(at(), activationSource(event))}>{each.label}</button>
+      </Show>
+    </>}</For>
+  </nav>
+);
+
+const Switches = (props: { metric: Metric; lens: Lens; onMetric: (next: Metric) => void; onLens: (next: Lens) => void; onSource: (source: ActivationSource) => void }) => (
+  <div class="map-switches" ref={element => {
+    // Captured, so the source is known before the radio's own handler changes the value.
+    makeEventListener(element, "keydown", () => props.onSource("key"), true);
+    makeEventListener(element, "pointerdown", () => props.onSource("pointer"), true);
+    makeEventListener(element, "click", event => props.onSource(activationSource(event)), true);
+  }}>
+    <SegmentGroup label={copy.switches.metric} segments={METRICS} value={props.metric} onValueChange={props.onMetric} />
+    <SegmentGroup label={copy.switches.lens} segments={LENSES} value={props.lens} onValueChange={props.onLens} />
+  </div>
+);
+
+const TileButton = (props: { tile: Tile; onOpen: (tile: Tile, source: ActivationSource) => void }) => (
+  <Tip kind="changing" text={`${props.tile.item.label} · ${copy.lines(props.tile.item.lines)}`}>{trigger =>
+    <button {...trigger()} type="button" class="map-tile" data-kind={props.tile.item.kind}
+      style={{ left: `${props.tile.x}px`, top: `${props.tile.y}px`, width: `calc(${props.tile.width}px - var(--space-1))`, height: `calc(${props.tile.height}px - var(--space-1))` }}
+      onClick={event => { event.stopPropagation(); props.onOpen(props.tile, activationSource(event)); }}>
+      <span class="map-tile-ground" />
+      <span class="map-tile-head"><Icon name={props.tile.item.kind === "file" ? "file" : "folder"} /><span class="map-tile-name">{props.tile.item.label}</span></span>
+      <Show when={props.tile.item.description !== null && props.tile.height >= 100 && props.tile.width >= 160}><span class="map-tile-description">{props.tile.item.description}</span></Show>
+    </button>}</Tip>
+);
+
 /** The centre view of the Project's folders as a zooming treemap (PM2a–PM2f). */
 export const ProjectMap = () => {
   const connected = useConnectedProject();
@@ -57,7 +105,6 @@ export const ProjectMap = () => {
   };
 
   const tiles = (each: Level) => layoutOf(itemsOf(each.source, metric()), size().width, size().height, metric());
-  const totals = createMemo(() => (level()?.source ?? []).reduce((sum, item) => ({ lines: sum.lines + item.lines, files: sum.files + item.files }), { lines: 0, files: 0 }));
 
   let unfocused = false;
 
@@ -117,7 +164,14 @@ export const ProjectMap = () => {
     if (refocus) focusFirst();
   };
 
-  const playZoom = (rect: Rect | null, direction: "in" | "out") => rect ? (from: HTMLElement, to: HTMLElement) => zoomHandles(from, to, rect, direction, size(), easingOutCurve(), reducedMotion()) : null;
+  const playZoom = (rect: Rect | null, direction: "in" | "out") => {
+    if (!rect) return null;
+    const initialSize = size();
+    const initialEase = easingOutCurve();
+    const initialReduced = reducedMotion();
+
+    return (from: HTMLElement, to: HTMLElement) => zoomHandles(from, to, rect, direction, initialSize, initialEase, initialReduced);
+  };
 
   const zoomIn = (tile: Tile, source: ActivationSource) => {
     const { item } = tile;
@@ -199,24 +253,9 @@ export const ProjectMap = () => {
   return (
     <section class="map" aria-label={copy.map} ref={element => { region = element; }}>
       <header class="map-header">
-        <nav class="map-crumbs" aria-label={copy.crumbs}>
-          <For each={trail()}>{(each, at) => <>
-            <Show when={at() > 0}><span class="map-crumb-divider" aria-hidden="true">/</span></Show>
-            <Show when={at() < trail().length - 1} fallback={<span class="map-crumb" aria-current="location">{each.label}</span>}>
-              <button type="button" class="map-crumb" data-button="quiet" onClick={event => zoomOut(at(), activationSource(event))}>{each.label}</button>
-            </Show>
-          </>}</For>
-        </nav>
-        <div class="map-switches" ref={element => {
-          // Captured, so the source is known before the radio's own handler changes the value.
-          makeEventListener(element, "keydown", () => { how = "key"; }, true);
-          makeEventListener(element, "pointerdown", () => { how = "pointer"; }, true);
-          makeEventListener(element, "click", event => { how = activationSource(event); }, true);
-        }}>
-          <SegmentGroup label={copy.switches.metric} segments={METRICS} value={metric()} onValueChange={chooseMetric} />
-          <SegmentGroup label={copy.switches.lens} segments={LENSES} value={lens()} onValueChange={chooseLens} />
-        </div>
-        <span class="map-totals"><span>{copy.lines(totals().lines)}</span><span class="map-totals-files">{copy.files(totals().files)}</span></span>
+        <Crumbs trail={trail()} onZoomOut={zoomOut} />
+        <Switches metric={metric()} lens={lens()} onMetric={chooseMetric} onLens={chooseLens} onSource={source => { how = source; }} />
+        <Totals items={level()?.source ?? []} />
         <button type="button" class="map-close" data-button="quiet" onClick={() => hideView("map")}>{copy.close}</button>
       </header>
       <div class="map-stage" ref={stage} onClick={event => {
@@ -226,20 +265,7 @@ export const ProjectMap = () => {
       }}>
         <Show when={failure()}>{error => <p class="map-note" role="status">{copy.readFailed(error())}</p>}</Show>
         <Show when={failure() === null && trail().length === 0}><p class="map-note">{copy.reading}</p></Show>
-        <For each={shown()}>{each => {
-          const placed = createMemo(() => new Map(tiles(each).map(tile => [tile.item, tile])));
-
-          return <div class="map-level" inert={each === leaving()} ref={element => { layers.set(each, element); onCleanup(() => layers.delete(each)); }}>
-            <For each={[...placed().values()]} keyed={tile => tile.item.kind === "smaller" ? "smaller" : tile.item}>{at => <Tip kind="changing" text={`${at().item.label} · ${copy.lines(at().item.lines)}`}>{trigger =>
-              <button {...trigger()} type="button" class="map-tile" data-kind={at().item.kind}
-                style={{ left: `${at().x}px`, top: `${at().y}px`, width: `calc(${at().width}px - var(--space-1))`, height: `calc(${at().height}px - var(--space-1))` }}
-                onClick={event => { event.stopPropagation(); zoomIn(at(), activationSource(event)); }}>
-                <span class="map-tile-ground" />
-                <span class="map-tile-head"><Icon name={at().item.kind === "file" ? "file" : "folder"} /><span class="map-tile-name">{at().item.label}</span></span>
-                <Show when={at().item.description !== null && at().height >= 100 && at().width >= 160}><span class="map-tile-description">{at().item.description}</span></Show>
-              </button>}</Tip>}</For>
-          </div>;
-        }}</For>
+        <For each={shown()}>{each => <Layer tiles={tiles(each)} inert={each === leaving()} onMount={element => { layers.set(each, element); onCleanup(() => layers.delete(each)); }} onOpen={zoomIn} />}</For>
       </div>
     </section>
   );
