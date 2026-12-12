@@ -19,6 +19,8 @@ const adoptRefusals = new Map([
   ["worktree_in_use", "Another Agent is working here."],
 ]);
 
+const prKind = (draft: boolean) => draft ? "draft" : "open";
+
 export const copy = {
   opening: "Opening…",
   asksHand: "✋",
@@ -139,8 +141,8 @@ export const copy = {
   worktreePrState: (number: number, stale: boolean) => `PR ${sharedCopy.worktreePrText(number, stale)}`,
   worktreePrOpens: "opens in browser",
   openPrLog: "PR open failed",
-  worktreePrChip: (draft: boolean | undefined) => draft === undefined ? "pr" : draft ? "draft" : "open",
-  worktreePrKind: (draft: boolean) => draft ? "draft" : "open",
+  worktreePrChip: (draft: boolean | undefined) => draft === undefined ? "pr" : prKind(draft),
+  worktreePrKind: prKind,
   worktreeStale: staleSuffix,
   worktreeAge: (age: string) => ` ${age}`,
   worktreeReadAgo: sharedCopy.readAgo,
