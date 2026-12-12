@@ -46,6 +46,7 @@ impl Host {
         let mut conn = Conn {
             attested: false,
             settings_granted: manifest.granted.contains(&Capability::AgentsSettings),
+            guest: None,
             actor: Actor {
                 kind: ActorKind::Ext,
                 id: format!("ext:{}", manifest.dir),

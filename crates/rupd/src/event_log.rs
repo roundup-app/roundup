@@ -339,6 +339,7 @@ mod tests {
         let mut conn = crate::Conn {
             attested: false,
             settings_granted: false,
+            guest: None,
             actor: Actor::user(),
             peer: None,
             events,
@@ -384,6 +385,7 @@ mod tests {
         let mut conn = crate::Conn {
             attested: false,
             settings_granted: false,
+            guest: None,
             actor: Actor::user(),
             peer: None,
             events,
@@ -580,6 +582,7 @@ mod tests {
                     let mut conn = crate::Conn {
                         attested: false,
                         settings_granted: false,
+                        guest: None,
                         actor: Actor::user(),
                         peer: None,
                         events,

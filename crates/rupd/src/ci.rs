@@ -233,6 +233,7 @@ async fn call(daemon: &Daemon, method: &str, params: Value) -> io::Result<Value>
     let mut conn = Conn {
         attested: false,
         settings_granted: false,
+        guest: None,
         actor: Actor::user(),
         peer: None,
         events: tokio::sync::mpsc::unbounded_channel().0,

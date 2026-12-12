@@ -163,6 +163,8 @@ pub struct Daemon {
     reports: parking_lot::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// A3196: what the Workstream Queue remembers between passes.
     queue: Arc<queue::Memory>,
+    /// SH14: the Guests the owner accepted; a Guest call is served only while its row is here.
+    guests: route::guest::GuestRoster,
     auto: auto::Auto,
     /// U6243a: the derived Rail values last told, shared with the watcher that tells them.
     rail_told: Arc<workstream_state::Tell>,
@@ -292,6 +294,8 @@ pub struct Conn {
     /// EP7: set only on the host's own connection for an Extension granted `agents.settings`; no
     /// socket client can set it, whatever `ext:` name it claims.
     settings_granted: bool,
+    /// SH14: set once a member joins; every call then runs under `route::guest`'s table.
+    guest: Option<route::guest::Session>,
     /// H21: the pid of the process on the other end, as the OS reports it.
     peer: Option<u32>,
     events: mpsc::UnboundedSender<Frame>,

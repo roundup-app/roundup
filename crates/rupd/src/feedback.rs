@@ -254,6 +254,7 @@ esac"#
         let mut conn = Conn {
             attested: false,
             settings_granted: false,
+            guest: None,
             actor,
             peer: None,
             events,

@@ -25,6 +25,7 @@ async fn u3787j_unremovable_blocker_refusal_retains_the_deletion() {
         let mut conn = crate::Conn {
             attested: false,
             settings_granted: false,
+            guest: None,
             actor: Actor::user(),
             peer: None,
             events,

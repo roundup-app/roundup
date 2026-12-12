@@ -8,6 +8,7 @@ async fn dv2_metadata_only() {
     let mut conn = Conn {
         attested: false,
         settings_granted: false,
+        guest: None,
         actor: contracts::Actor::user(),
         peer: None,
         events,
@@ -84,6 +85,7 @@ async fn u5558a_events_follow_committed_changes() {
     let mut conn = Conn {
         attested: false,
         settings_granted: false,
+        guest: None,
         actor: contracts::Actor::user(),
         peer: None,
         events,

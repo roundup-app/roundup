@@ -123,6 +123,10 @@ impl Daemon {
         let mut events = self.bus.subscribe_after(params.unwrap_or_default())?;
         let head = events.head();
         let frames = conn.events.clone();
+        let sees = conn
+            .guest
+            .as_ref()
+            .map(|guest| self.guest_sees(&guest.workstream));
         tokio::spawn(async move {
             loop {
                 let event = tokio::select! {
@@ -130,6 +134,9 @@ impl Daemon {
                     event = events.next_published() => event,
                 };
                 let Some(event) = event else { return };
+                if sees.as_ref().is_some_and(|sees| !sees(event.event())) {
+                    continue;
+                }
                 if frames
                     .send(crate::connection::Frame::Shared(event.line()))
                     .is_err()
