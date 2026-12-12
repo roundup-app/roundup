@@ -16,7 +16,7 @@ rustix = { version = "1", features = ["fs"] }
 schemars = "1"
 serde_json.workspace = true
 strsim.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["io-std"] }
 
 [dev-dependencies]
 pads = { path = "../pads" }

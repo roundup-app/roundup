@@ -355,6 +355,7 @@ roundup supervises coding Agents in each open Project from a macOS App. Each row
 | Exec (`herdr::Conn::exec`, `worktree::Machines`) | same | — |
 | Bridge (`Bridges`, `bridge::Link`) | same | tunnel |
 | Share (`share` module, `share.*`: a Workstream the owner shares with Guests over Tailcat, reached through the Bridge) | Share | invite, collaborator, member |
+| Share pipe (`rup share-pipe`: what `tailcat serve exec` runs to join a peer to rupd's socket, naming the peer key in its first line) | none | tunnel |
 | Share link (`ShareLink`: the link that lets a person knock; it admits nobody, takes no new knock after 7 days or once revoked, and accepted Guests stay) | Share link | invite |
 | Knock (`Knock`, `share.knock`, `share.prove`: a person's request through a Share link, proving their GitHub login with an ssh key GitHub lists) | Knock | invite |
 | Knock words (`KnockWords`: the 4 words both screens show, which the owner compares before accepting) | Compare 4 words | — |
