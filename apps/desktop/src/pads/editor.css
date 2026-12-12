@@ -412,7 +412,7 @@
   overflow-x: auto;
   overscroll-behavior: contain;
 }
-.milkdown table:has(col) {
+.milkdown table.children:has(col) {
   display: table;
   table-layout: fixed;
   max-width: none;
