@@ -115,6 +115,8 @@ export const copy = {
   minimise: "Minimise",
   close: "Close",
   map: "Map",
+  tests: "Tests",
+  generated: "Generated",
   fileOne: "file",
   fileMany: "files",
   lineOne: "line",
