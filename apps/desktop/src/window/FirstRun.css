@@ -27,28 +27,15 @@
 }
 
 .choose-project .first-run-checks {
-  align-items: stretch;
+  align-items: start;
   text-align: start;
   justify-self: center;
 }
 
-.choose-project #first-run-welcome {
+.choose-project h2 {
   margin: 0;
-  color: var(--text);
-  font-size: var(--text-title);
-  font-weight: 500;
-}
-
-.choose-project section[aria-labelledby="first-run-welcome"] {
-  display: grid;
-  justify-items: start;
-  justify-self: center;
-  gap: var(--space-2);
-}
-
-.first-run-item {
-  display: grid;
-  gap: var(--space-1);
+  font-size: var(--text-lead);
+  font-weight: 600;
 }
 
 .choose-project .first-run-row {
