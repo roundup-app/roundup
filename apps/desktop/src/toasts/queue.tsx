@@ -91,7 +91,7 @@ const showMessage = (toast: ReturnType<typeof createToast>, messages: Map<string
   };
 };
 
-/** U9681a/b: Toasts held while the user is busy in the centre, shown one at a time: one card while busy, up to the limit after, most important first and the oldest among equals. A gone target shows nothing (U6249c). With none held, no timer runs. */
+/** U9681a/b: Toasts waiting while the user is busy in the centre, shown one at a time: one card while busy, up to the limit after, most important first and the oldest among equals. A gone target shows nothing (U6249c). With none waiting, no timer runs. */
 const createHold = (busy: () => boolean, room: (busy: boolean) => number, show: (candidate: Candidate) => void) => {
   const queued = new Map<string, { candidate: Candidate; at: number }>();
   let poll: ReturnType<typeof setTimeout> | undefined;
@@ -177,7 +177,7 @@ export const createToastQueue = (inFront: () => boolean, chime: Chime, now: () =
       else change((all) => all.filter((entry) => entry.id !== id));
 
       sync();
-      held.release();
+      waiting.release();
     },
     onActivate: (id, source) => {
       if (id === MORE || failures.has(id)) return;
@@ -241,7 +241,7 @@ export const createToastQueue = (inFront: () => boolean, chime: Chime, now: () =
     }
   }
 
-  const held = createHold(busy, (isBusy) => (isBusy ? (list.length === 0 && failures.size === 0 ? 1 : 0) : MOST_SHOWN - list.length), (candidate) => show(candidate));
+  const waiting = createHold(busy, (isBusy) => (isBusy ? (list.length === 0 && failures.size === 0 ? 1 : 0) : MOST_SHOWN - list.length), (candidate) => show(candidate));
 
   const show = (candidate: Candidate) => {
     const old = list.find((entry) => entry.key === candidate.key);
@@ -272,7 +272,7 @@ export const createToastQueue = (inFront: () => boolean, chime: Chime, now: () =
 
   /** U9681a: while the user is busy a Toast waits in the hold; otherwise it shows. */
   const admit = (candidate: Candidate) => {
-    if (busy()) held.hold(candidate);
+    if (busy()) waiting.hold(candidate);
     else show(candidate);
   };
 
@@ -295,7 +295,7 @@ export const createToastQueue = (inFront: () => boolean, chime: Chime, now: () =
     settle,
     suppress: (key) => {
       kept.delete(key);
-      held.drop(key);
+      waiting.drop(key);
       const removed = list.filter(entry => entry.key === key);
 
       for (const entry of removed) {
