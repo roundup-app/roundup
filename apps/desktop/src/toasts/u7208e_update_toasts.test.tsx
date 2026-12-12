@@ -15,6 +15,7 @@ import { createToastQueue, type Candidate } from "./queue";
 import { Toasts } from "./Toasts";
 import { copy } from "./copy";
 import { copy as sharedCopy } from "../sharedCopy";
+import { saveAppSettings } from "../settings/preferences";
 import { watchUpdates } from "./updates";
 
 beforeEach(() => {
@@ -142,4 +143,37 @@ it("u7208g_a_version_found_by_the_button_is_told_once", async () => {
   await updates.check();
   app.emitUpdates(BOTH);
   expect(notified).toHaveLength(2);
+});
+
+it("u7208i_off_raises_no_toast_for_a_ready_version", async () => {
+  const app = createFakeApp();
+
+  await saveAppSettings({ lookForUpdates: false });
+  app.updateFacts = BOTH;
+
+  const { notified } = launch(app);
+
+  await Promise.resolve();
+  app.emitUpdates(BOTH);
+  expect(notified).toEqual([]);
+});
+
+it("u7208j_check_while_off_shows_the_result_and_raises_no_toast", async () => {
+  const app = createFakeApp();
+  let updates!: ReturnType<typeof createUpdates>;
+
+  await saveAppSettings({ lookForUpdates: false });
+  app.updateFacts = NONE;
+  app.updateCheckFacts = BOTH;
+
+  const { notified } = launch(app, (found) => { updates = found; });
+
+  await Promise.resolve();
+  await updates.check();
+
+  await waitFor(() => expect(updates.facts()).toEqual(BOTH));
+  expect(notified).toEqual([]);
+
+  await saveAppSettings({ lookForUpdates: true });
+  await waitFor(() => expect(notified).toHaveLength(2));
 });

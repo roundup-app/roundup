@@ -4,33 +4,84 @@ import { Field } from "../ui/Field";
 import { DialogFailure } from "../ink/MountedLine";
 import { copy } from "./copy";
 import { BusyButton } from "../ui/BusyButton";
+import { Icon } from "../ink/Icon";
+
+/** What adding a Machine came to: it is on the page, it failed with a sentence, or its Host has no herdr-core (MC85). */
+export type AddOutcome = { added: true } | { failure: string } | { missing: true };
+
+/** What the install came to (MC86): the version the machine reports, or the one line that says why not (MC87). */
+export type InstallOutcome = { version: string } | { failure: string };
+
+/** One Host's install offer: MC85's offer, MC86's work and MC87's failure. */
+type Offer = { step: "offer" } | { step: "installing" } | { step: "installed"; version: string } | { step: "failed"; text: string };
+
+const offerText = (host: string, offer: Offer): string => {
+  if (offer.step === "installed") return offer.version;
+
+  return offer.step === "failed" ? offer.text : copy.installingCoreOn(host);
+};
 
 /** MC73: the Add dialog: the ssh config's Hosts, each with Add, and a field for how ssh reaches another one. A failure keeps the dialog and the typed text. */
 export const AddMachineDialog = (props: {
   open: boolean;
   hosts: readonly string[];
-  /** Resolves with the failure's sentence, or null when the Machine was added. */
-  add: (name: string) => Promise<string | null>;
+  add: (name: string, host?: boolean) => Promise<AddOutcome>;
+  install: (name: string) => Promise<InstallOutcome>;
   close: () => void;
   finalFocus: () => HTMLElement | null;
 }) => {
   const [typed, setTyped] = createSignal("");
   const [failure, setFailure] = createSignal<string | null>(null);
 
-  const submit = async (name: string) => {
-    if (name.trim() === "") return;
+  const [offers, setOffers] = createSignal<Readonly<Record<string, Offer>>>({});
+  const setOffer = (host: string, offer: Offer | null) => setOffers(({ [host]: _, ...rest }) => offer === null ? rest : { ...rest, [host]: offer });
 
-    const failed = await props.add(name.trim());
-
-    setFailure(failed);
-
-    if (failed === null) {
+  const finish = (outcome: AddOutcome, host: string) => {
+    if ("added" in outcome) {
       setTyped("");
       props.close();
+    } else if ("missing" in outcome) {
+      setOffer(host, { step: "offer" });
+    } else {
+      setFailure(outcome.failure);
     }
   };
 
-  return <Dialog.Root open={props.open} finalFocusEl={props.finalFocus} onOpenChange={details => { if (!details.open) { setFailure(null); props.close(); } }}>
+  const submit = async (name: string, host = false) => {
+    if (name.trim() === "") return;
+
+    const outcome = await props.add(name.trim(), host);
+
+    setFailure(null);
+    finish(outcome, name.trim());
+  };
+
+  const install = async (host: string) => {
+    if (offers()[host]?.step === "installing") return;
+
+    setOffer(host, { step: "installing" });
+
+    const outcome = await props.install(host);
+
+    if ("failure" in outcome) {
+      setOffer(host, { step: "failed", text: outcome.failure });
+
+      return;
+    }
+
+    setOffer(host, { step: "installed", version: outcome.version });
+
+    const added = await props.add(host, false);
+
+    if ("added" in added) {
+      setOffer(host, null);
+      finish(added, host);
+    } else {
+      setOffer(host, { step: "failed", text: "failure" in added ? added.failure : copy.coreNotOnPath(host) });
+    }
+  };
+
+  return <Dialog.Root open={props.open} finalFocusEl={props.finalFocus} onOpenChange={details => { if (!details.open) { setFailure(null); setOffers({}); props.close(); } }}>
     <Dialog.Content class="app-dialog-form add-machine">
       <Dialog.Title>{copy.addMachine}</Dialog.Title>
       <Dialog.Description>{copy.addMachineIntro}</Dialog.Description>
@@ -40,7 +91,23 @@ export const AddMachineDialog = (props: {
           <ul class="settings-rows">
             <For each={props.hosts}>{host => <li class="add-machine-host">
               <span class="settings-machine-name">{host}</span>
-              <BusyButton kind="quiet" busyLabel={copy.adding} aria-label={copy.addHostLabel(host)} onClick={() => submit(host)}>{copy.add}</BusyButton>
+              <Show when={offers()[host]} fallback={<BusyButton kind="quiet" busyLabel={copy.adding} aria-label={copy.addHostLabel(host)} onClick={() => submit(host, true)}>{copy.add}</BusyButton>}>{offer =>
+                <>
+                  <Show when={offer().step !== "installed"}>
+                    <div class="add-machine-offer-actions">
+                      <BusyButton kind="primary" busy={offer().step === "installing"} busyLabel={copy.installingCore} onClick={() => install(host)}>{offer().step === "failed" ? copy.retry : copy.installCore}</BusyButton>
+                      <button type="button" data-button="quiet" disabled={offer().step === "installing"} onClick={() => setOffer(host, null)}>{copy.cancel}</button>
+                    </div>
+                  </Show>
+                  <div class="add-machine-offer">
+                    <Show when={offer().step === "offer"} fallback={<p class={["settings-hint", { ink: offer().step === "failed", "add-machine-offer-failed": offer().step === "failed" }]} data-kind={offer().step === "failed" ? "error" : undefined} role="status">{offer().step === "failed" ? <Icon name="x" /> : null}{offerText(host, offer())}</p>}>
+                      <p class="settings-hint">{copy.coreNotInstalled(host)}</p>
+                      <pre class="add-machine-command"><code>{copy.installCoreCommand}</code></pre>
+                      <p class="settings-hint">{copy.installThenPath}</p>
+                    </Show>
+                  </div>
+                </>
+              }</Show>
             </li>}</For>
           </ul>
         </section>
@@ -50,7 +117,7 @@ export const AddMachineDialog = (props: {
           <Field.Label>{copy.typeSshTarget}</Field.Label>
           <div class="add-machine-entry">
             <Field.Input value={typed()} placeholder={copy.sshTargetPlaceholder} spellcheck={false} autocorrect="off" autocapitalize="off" aria-label={copy.sshTargetLabel} onValueChange={value => setTyped(value)} />
-            <BusyButton kind="primary" type="submit" busyLabel={copy.adding} onClick={event => {
+            <BusyButton kind={Object.keys(offers()).length > 0 ? "quiet" : "primary"} type="submit" busyLabel={copy.adding} onClick={event => {
               event.preventDefault();
 
               return submit(typed());

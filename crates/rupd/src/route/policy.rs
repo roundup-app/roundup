@@ -244,6 +244,7 @@ static TABLE: &[(&str, Policy)] = &[
     ("import.list", PLAIN),
     ("link.read", PLAIN),
     ("machine.add", PLAIN),
+    ("machine.install", PLAIN),
     ("machine.list", PLAIN),
     ("machine.remove", PLAIN),
     ("machine.sshHosts", PLAIN),

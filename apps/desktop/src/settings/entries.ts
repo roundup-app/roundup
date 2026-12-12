@@ -126,6 +126,14 @@ export const settingsEntries = ({
       description: copy.interfaceScaleHint,
     },
     {
+      id: "lookForUpdates",
+      page: copy.settingsUpdates,
+      group: copy.settingsUpdates,
+      label: copy.lookForUpdates,
+      description: copy.lookForUpdatesHint,
+      when: () => updates.facts() !== null,
+    },
+    {
       id: "updateRoundup",
       page: copy.settingsUpdates,
       group: copy.settingsUpdates,
