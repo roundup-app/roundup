@@ -82,6 +82,37 @@ const focusedIn = (state: EditorState, { node, pos }: Block) =>
   state.selection.from > pos && state.selection.to < pos + node.nodeSize;
 
 /**
+ * VF3: a wheel over `host` reaches what it holds only while focus is inside it, or while `free` holds; otherwise nothing inside hears it, so the page beneath scrolls. A press inside focuses `host`; Escape that nothing inside cancelled, a press outside or Tab away give the wheel back. Escape travels on, so a handler the page delegates still hears it.
+ */
+const wheelOnFocus = (host: HTMLElement, free: () => boolean) => {
+  const focused = () => host.matches(":focus-within");
+
+  host.tabIndex = -1;
+  // listener-owner: the host belongs to this widget, which the Pad drops with it.
+  host.addEventListener(
+    "wheel",
+    (event) => {
+      if (!focused() && !free()) event.stopPropagation();
+    },
+    { capture: true, passive: true },
+  );
+  // Capture: a pan-zoom library cancels its own press, which keeps the browser from moving focus here.
+  // listener-owner: as above.
+  host.addEventListener(
+    "pointerdown",
+    () => {
+      if (!focused()) host.focus({ preventScroll: true });
+    },
+    true,
+  );
+  // listener-owner: as above.
+  host.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented || free() || !focused() || !(document.activeElement instanceof HTMLElement)) return;
+    document.activeElement.blur();
+  });
+};
+
+/**
  * U148, U149: a fenced block of a visual kind (`mermaid`, `excalidraw`) renders beside its own text. The document keeps the code block, so the stored Markdown is the block's text byte for byte; only an edit changes it.
  */
 export const visualBlocks = (kinds: ReadonlyMap<string, VisualKind>, readonly: () => boolean) => {
@@ -142,6 +173,10 @@ export const visualBlocks = (kinds: ReadonlyMap<string, VisualKind>, readonly: (
                   host.append(control, stage);
                   leaveFull = mountFullScreen(control, stage, host);
                 }
+
+                // VF1 puts the full-screen layer inside the host; the block there always takes the wheel, and its Escape is the layer's.
+                // VF3: Mermaid has no camera to pan or zoom, so the wheel over it always scrolls the Pad and it never takes focus.
+                if (!block.kind.textWhenFocused) wheelOnFocus(host, () => stage.classList.contains("is-full"));
 
                 const unmount = mountOrShow(block.kind.mount, stage, {
                   text: slot.loaded,

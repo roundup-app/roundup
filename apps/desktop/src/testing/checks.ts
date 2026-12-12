@@ -582,7 +582,9 @@ const d8 = (page: Page): Measure => {
     if (!hairline) return { border: NOT_MEASURABLE };
 
     const formFrame = el.matches('[data-slot="field"] :is([data-slot="input"], [data-slot="textarea"]), .app-dialog-form textarea, .field-frame, .field-inline, .import-prompt, .note-form input, .note-form textarea, .app-select-trigger, .app-combobox-input, .app-checkbox-box, .app-switch-track, .app-radio-mark');
-    const frameColours = formFrame ? ["--form-border", "--accent", "--red", "--disabled"].map(token => parseColour(resolveAt(page, el, `var(${token})`))) : [];
+    // VF3: a focused visual block draws its frame in --accent.
+    const focusFrame = el.matches(".visual-block:focus-within :is(.visual-drawing-frame, .statechart-chart)");
+    const frameColours = formFrame ? ["--form-border", "--accent", "--red", "--disabled"].map(token => parseColour(resolveAt(page, el, `var(${token})`))) : focusFrame ? [parseColour(resolveAt(page, el, "var(--accent)"))] : [];
 
     for (const side of ["top", "right", "bottom", "left"]) {
       const width = px(style.getPropertyValue(`border-${side}-width`));
