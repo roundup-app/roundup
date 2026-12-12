@@ -432,7 +432,7 @@
 .add-machine-offer { display: flex; flex-direction: column; gap: var(--space-1); }
 .add-machine-offer p { margin: 0; white-space: normal; overflow-wrap: anywhere; }
 .add-machine-offer-actions { display: flex; gap: var(--space-2); min-width: 12rem; justify-content: flex-end; }
-.add-machine-command { margin: 0; overflow-x: auto; white-space: pre; font-size: var(--text-small); color: var(--grey); }
+.add-machine-command { margin: 0; overflow-x: auto; overscroll-behavior: contain; white-space: pre; font-size: var(--text-small); color: var(--grey); }
 .add-machine-offer { padding-top: var(--space-1); }
 .add-machine-entry { display: flex; gap: var(--space-2); align-items: center; }
 .add-machine-entry input { flex: 1; min-width: 0; }
