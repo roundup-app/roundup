@@ -38,6 +38,7 @@ import { insertBlock, visualBlocks } from "./visualBlocks";
 import { agentDetailsRemark, agentDetailsNode, agentDetailsView } from "./agentDetails";
 import { headingFolds } from "./headingFolds";
 import { indentOnlyInCode } from "./indentOnlyInCode";
+import { tableWidths } from "./tableWidths";
 import { emptyDrawing, useAskFill, visualKinds } from "./visualKinds";
 import "./editor.css";
 import "../ui/reading.styles.css";
@@ -332,11 +333,11 @@ function MountedEditor(props: EditorProps & { remount: (() => void) | undefined 
       },
     } as BlockEditFeatureConfig;
 
-    crepe = indentOnlyInCode(new CrepeBuilder({
+    crepe = indentOnlyInCode(tableWidths(new CrepeBuilder({
       root: host,
       // The text this mount began with: reading a ternary prop here would make a memo after setup, which Solid 2 refuses.
       defaultValue: original,
-    }))
+    })))
       .setReadonly(props.readonly)
       .addFeature(blockEdit, blockConfig)
       .addFeature(listItem)
