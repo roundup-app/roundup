@@ -100,12 +100,17 @@ fn ssh(host: String) -> Pin<Box<dyn Future<Output = io::Result<Link>> + Send>> {
 /// SH18: `tailcat <address>` as a child, the Link a Guest's Daemon reaches the owner's Mac by. It is
 /// the Machines' dial with a different child, so the Link, its hold and its framing are the same.
 pub fn tailcat(
+    program: &Path,
     address: &str,
     client_key: &Path,
 ) -> Pin<Box<dyn Future<Output = io::Result<Link>> + Send>> {
-    let (address, client_key) = (address.to_owned(), client_key.to_owned());
+    let (program, address, client_key) = (
+        program.to_owned(),
+        address.to_owned(),
+        client_key.to_owned(),
+    );
     Box::pin(async move {
-        let mut child = rpc::busy::async_command("tailcat")
+        let mut child = rpc::busy::async_command(&program)
             .arg("--client-key")
             .arg(&client_key)
             .arg(&address)

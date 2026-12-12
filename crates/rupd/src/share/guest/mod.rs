@@ -21,6 +21,22 @@ use crate::bridge::{self, Link};
 #[cfg(test)]
 mod tests;
 
+/// The programs the Guest's Daemon runs; a test names fakes.
+#[derive(Clone, Debug)]
+pub struct Tools {
+    pub tailcat: PathBuf,
+    pub ssh_keygen: PathBuf,
+}
+
+impl Default for Tools {
+    fn default() -> Self {
+        Self {
+            tailcat: "tailcat".into(),
+            ssh_keygen: "ssh-keygen".into(),
+        }
+    }
+}
+
 /// What the owner's Daemon pushes: the shared Workstream's rows, Pads and Todos.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Push {
@@ -141,6 +157,10 @@ impl Shared {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (to, answer) = oneshot::channel();
         self.pending.lock().insert(id, to);
+        if !self.up.load(Ordering::SeqCst) {
+            self.pending.lock().remove(&id);
+            return Err(unreachable());
+        }
         let request = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         if self.out.send(format!("{request}\n")).is_err() {
             self.pending.lock().remove(&id);
@@ -157,6 +177,7 @@ impl Shared {
     /// proves `login`. `message_for` builds the signed bytes from the challenge.
     pub async fn knock(
         &self,
+        tools: &Tools,
         link: &str,
         nodekey: &str,
         login: &str,
@@ -168,7 +189,7 @@ impl Shared {
             .await?;
         let challenge: KnockChallenge =
             serde_json::from_value(challenge).map_err(|e| EditError::Refused(e.to_string()))?;
-        let signature = sign(pubkey, &message_for(&challenge))
+        let signature = sign(tools, pubkey, &message_for(&challenge))
             .await
             .map_err(|e| EditError::Refused(format!("ssh-keygen could not sign: {e}")))?;
         self.call(
@@ -180,8 +201,8 @@ impl Shared {
 }
 
 /// `ssh-keygen -Y sign -n roundup-knock@1` with the agent holding the key `pubkey` names.
-async fn sign(pubkey: &Path, message: &[u8]) -> io::Result<String> {
-    let mut child = rpc::busy::async_command("ssh-keygen")
+async fn sign(tools: &Tools, pubkey: &Path, message: &[u8]) -> io::Result<String> {
+    let mut child = rpc::busy::async_command(&tools.ssh_keygen)
         .args(["-Y", "sign", "-n", NAMESPACE, "-f"])
         .arg(pubkey)
         .stdin(std::process::Stdio::piped())
@@ -201,13 +222,17 @@ async fn sign(pubkey: &Path, message: &[u8]) -> io::Result<String> {
 
 /// The Tailcat client key of one shared Workstream, made once by `tailcat genkey --client` and kept
 /// so the Guest reconnects as the same node. Returns its path and the node key it names.
-pub async fn client_key(dir: &Path, workstream: &str) -> io::Result<(PathBuf, String)> {
+pub async fn client_key(
+    tools: &Tools,
+    dir: &Path,
+    workstream: &str,
+) -> io::Result<(PathBuf, String)> {
     let path = dir.join(format!("{workstream}.tailcat-client"));
     let node = path.with_extension("node");
     if let (true, Ok(nodekey)) = (path.exists(), std::fs::read_to_string(&node)) {
         return Ok((path, nodekey.trim().to_owned()));
     }
-    let made = rpc::busy::async_command("tailcat")
+    let made = rpc::busy::async_command(&tools.tailcat)
         .args(["genkey", "--client", "--out"])
         .arg(&path)
         .stdout(std::process::Stdio::piped())
@@ -225,13 +250,14 @@ pub async fn client_key(dir: &Path, workstream: &str) -> io::Result<(PathBuf, St
 /// Dials the owner's `address` with the Workstream's client key and serves the Link; returns the
 /// Guest's side and the node key the owner binds the knock to.
 pub async fn join(
+    tools: &Tools,
     address: &str,
     dir: &Path,
     workstream: &str,
     owner: &str,
     clock: impl Fn() -> i64 + Send + Sync + 'static,
 ) -> io::Result<(Shared, String)> {
-    let (key, nodekey) = client_key(dir, workstream).await?;
-    let link = bridge::tailcat(address, &key).await?;
+    let (key, nodekey) = client_key(tools, dir, workstream).await?;
+    let link = bridge::tailcat(&tools.tailcat, address, &key).await?;
     Ok((Shared::serve(link, owner, clock), nodekey))
 }
