@@ -5,7 +5,7 @@ import { DialogFailure } from "../ink/MountedLine";
 import { BusyButton } from "../ui/BusyButton";
 import { Dialog } from "../ui/Dialog";
 import { copy } from "./copy";
-import { bareFoldersOf, type Tile } from "./tree";
+import { bareDirsOf, type Tile } from "./tree";
 import { describeName, describePrompt } from "./describe";
 
 /** PM4a, PM4b: the map header's button and the prompt sheet; Start Agent is the only place the map spends model usage (P9). */
@@ -46,7 +46,7 @@ const Sheet = (props: { app: ReturnType<typeof useConnectedProject>["app"]; cwd:
 
 /** The header's button for the bare folders of the level in view, absent when there are none. */
 export const Describe = (props: { app: ReturnType<typeof useConnectedProject>["app"]; cwd: string; project: string; tiles: () => Tile[] }) => {
-  const bare = createMemo(() => bareFoldersOf(props.tiles()));
+  const bare = createMemo(() => bareDirsOf(props.tiles()));
 
   return <Show when={bare().length > 0}><Sheet app={props.app} cwd={props.cwd} project={props.project} folders={bare()} /></Show>;
 };

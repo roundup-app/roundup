@@ -11,7 +11,7 @@ import { SegmentGroup } from "../ui/SegmentGroup";
 import { Tip } from "../ui/Tip";
 import { easingOutCurve } from "../ui/reorderMotion";
 import { copy } from "./copy";
-import { Describe } from "./Describe";
+import { Describe } from "./DescribeButton";
 import { type Item, itemsOf, kindsOf, layoutOf, type Metric, type Tile, treeOf } from "./tree";
 import { fadeHandles, type Handle, type Rect, resizeLevel, type Size, zoomHandles } from "./motion";
 
