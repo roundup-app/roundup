@@ -542,6 +542,5 @@
   color: var(--text);
 }
 /* U7208h: the Look for updates label is a row caption, in the body step like the version rows. */
-.settings-rows .app-switch,
-.settings-rows .app-switch-track { font-size: var(--text-body); }
-.settings-rows .app-switch-label { font-size: var(--text-body); color: var(--text); }
+.settings-look-for-updates .app-switch-label { font-size: var(--text-body); }
+.settings-look-for-updates:not([data-disabled]) .app-switch-label { color: var(--text); }
