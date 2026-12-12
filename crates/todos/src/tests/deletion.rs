@@ -69,6 +69,7 @@ async fn u3787a_undo_restores_original_graph() {
     // The dependent's blocker Changes (T6) move its `updated_at` (T30); everything else returns.
     let mut restored = h.call("todo.list", Value::Null).await.unwrap();
     restored[1]["updated_at"] = before[1]["updated_at"].clone();
+    restored[1]["revision"] = before[1]["revision"].clone();
     assert_eq!(restored, before);
     assert_eq!(changes(&h, 1).await, history);
     assert!(
@@ -507,7 +508,7 @@ async fn u3787a_redo_refuses_replaced_creation_and_retries_after_authoritative_r
     // An external replacement copies all visible fields and timestamps, but cannot
     // acquire the retained creation Change. This is the named incarnation probe.
     let db = storage::connect(dir.path()).unwrap();
-    db.execute("INSERT INTO todos(id,title,body,done,created_at,creator,home,pos,owner,updated_at,priority) SELECT id,title,body,done,created_at,creator,home,pos,owner,updated_at,priority FROM deleted_todos WHERE operation='later'", []).unwrap();
+    db.execute("INSERT INTO todos(id,title,body,done,created_at,creator,home,pos,owner,updated_at,priority,revision) SELECT id,title,body,done,created_at,creator,home,pos,owner,updated_at,priority,?1 FROM deleted_todos WHERE operation='later'", [original["revision"].as_i64().unwrap()]).unwrap();
     let restoration = h
         .call("todo.deletion", json!({"operation":"first"}))
         .await

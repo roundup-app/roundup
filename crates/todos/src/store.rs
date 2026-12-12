@@ -156,7 +156,7 @@ impl Store {
             "SELECT id, title, body, done, created_at, updated_at, creator, home, owner, priority, pr, metric, kill_on, handling,
              EXISTS(SELECT 1 FROM blockers b JOIN todos o ON o.id = b.blocker
                     WHERE b.todo = todos.id AND o.done = 0),
-             (SELECT COUNT(*) FROM changes c WHERE c.todo = todos.id)
+             revision
              FROM todos WHERE id = ?1", [id], |r| Ok(todo_row(r)),
         ).optional()?
             .ok_or_else(|| Error::NotFound(format!("todo {id}")))??;
@@ -673,7 +673,7 @@ pub(crate) fn list_in(db: &Connection) -> Result<Vec<Todo>, Error> {
         "SELECT id, title, body, done, created_at, updated_at, creator, home, owner, priority, pr, metric, kill_on, handling,
          EXISTS(SELECT 1 FROM blockers b JOIN todos o ON o.id = b.blocker
                 WHERE b.todo = todos.id AND o.done = 0),
-         (SELECT COUNT(*) FROM changes c WHERE c.todo = todos.id)
+         revision
          FROM todos ORDER BY pos, id",
     )?;
     let rows = stmt.query_map([], |r| Ok(todo_row(r)))?;
