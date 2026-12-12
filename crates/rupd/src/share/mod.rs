@@ -62,10 +62,13 @@ pub struct Gh;
 
 impl GithubKeys for Gh {
     fn keys(&self, login: &str) -> Result<Vec<String>, String> {
-        let out = std::process::Command::new("gh")
-            .args(["api", &format!("users/{login}/keys"), "--jq", ".[].key"])
-            .output()
-            .map_err(|e| e.to_string())?;
+        let out = rpc::busy::output(rpc::busy::command("gh").args([
+            "api",
+            &format!("users/{login}/keys"),
+            "--jq",
+            ".[].key",
+        ]))
+        .map_err(|e| e.to_string())?;
         if !out.status.success() {
             let err = String::from_utf8_lossy(&out.stderr);
             return Err(err.lines().next().unwrap_or("gh failed").to_owned());
