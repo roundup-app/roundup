@@ -6,11 +6,14 @@ use serde_json::json;
 fn without_updated_at(mut value: Value) -> Value {
     if let Some(todos) = value.as_array_mut() {
         todos.iter_mut().for_each(|todo| {
-            todo.as_object_mut()
-                .map(|object| object.remove("updated_at"));
+            todo.as_object_mut().map(|object| {
+                object.remove("updated_at");
+                object.remove("revision")
+            });
         });
     } else if let Some(object) = value.as_object_mut() {
         object.remove("updated_at");
+        object.remove("revision");
     }
     value
 }
