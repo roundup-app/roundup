@@ -91,9 +91,9 @@ it("mc85_another_failure_kind_offers_no_install", async () => {
 it("mc86_a_double_press_runs_one_install", async () => {
   let release: () => void = () => {};
 
-  const held = new Promise<void>(resolve => { release = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
 
-  const { app, dialog } = await open(async () => { await held;
+  const { app, dialog } = await open(async () => { await gate;
 
  return { version: "herdr-core 0.1.23" }; });
 
@@ -111,9 +111,9 @@ it("mc86_a_double_press_runs_one_install", async () => {
 it("mc86_the_install_shows_busy_text_and_no_progress_line", async () => {
   let release: () => void = () => {};
 
-  const held = new Promise<void>(resolve => { release = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
 
-  const { dialog } = await open(async () => { await held;
+  const { dialog } = await open(async () => { await gate;
 
  return { version: "herdr-core 0.1.23" }; });
 
@@ -130,23 +130,25 @@ it("mc86_the_install_shows_busy_text_and_no_progress_line", async () => {
 it("mc86_success_adds_the_machine_and_closes_the_dialog", async () => {
   let release: () => void = () => {};
 
-  const held = new Promise<void>(resolve => { release = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
 
   const { app, dialog } = await open(() => ({ version: "herdr-core 0.1.23" }));
 
   app.handlers["machine.list"] = () => ({ machines: [], version: "0.1.21" });
   const add = app.handlers["machine.add"];
 
-  app.handlers["machine.add"] = async params => { await held;
+  app.handlers["machine.add"] = async params => {
+    await gate;
 
- return add?.(params); };
+    return add?.(params) ?? [];
+  };
 
   fireEvent.click(dialog.getByRole("button", { name: "Install herdr-core" }));
   await dialog.findByText("herdr-core 0.1.23");
   release();
 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  const adds = app.calls.filter(call => call.method === "machine.add" && !call.params?.dry);
+  const adds = app.calls.filter(call => call.method === "machine.add");
 
   expect(adds.at(-1)?.params).toEqual({ name: "boxd.sh" });
   const row = (await screen.findAllByRole("listitem")).find(item => item.textContent?.includes("boxd.sh"));

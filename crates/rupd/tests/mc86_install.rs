@@ -3,8 +3,10 @@
 use std::os::unix::fs::PermissionsExt;
 
 /// A fake `ssh` that logs its argv, one line per call, and answers by what `$MODE` holds.
-fn fake_ssh(mode: &str) -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
+fn fake_ssh(
+    mode: &str,
+) -> std::io::Result<(tempfile::TempDir, std::path::PathBuf, std::path::PathBuf)> {
+    let dir = tempfile::tempdir()?;
     let log = dir.path().join("log");
     let ssh = dir.path().join("ssh");
     let script = format!(
@@ -15,14 +17,15 @@ fn fake_ssh(mode: &str) -> (tempfile::TempDir, std::path::PathBuf, std::path::Pa
          esac\n",
         log = log.display()
     );
-    std::fs::write(&ssh, script).unwrap();
-    std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    (dir, ssh, log)
+    std::fs::write(&ssh, script)?;
+    std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755))?;
+
+    Ok((dir, ssh, log))
 }
 
 #[tokio::test]
 async fn mc86_install_runs_both_steps_then_checks_the_version_over_ssh() {
-    let (_dir, ssh, log) = fake_ssh("ok");
+    let (_dir, ssh, log) = fake_ssh("ok").unwrap();
 
     let version = herdr::install_core(&ssh, "boxd.sh").await.unwrap();
 
@@ -39,7 +42,7 @@ async fn mc86_install_runs_both_steps_then_checks_the_version_over_ssh() {
 
 #[tokio::test]
 async fn mc86_install_uses_no_path_but_the_users_ssh() {
-    let (_dir, ssh, log) = fake_ssh("ok");
+    let (_dir, ssh, log) = fake_ssh("ok").unwrap();
 
     herdr::install_core(&ssh, "boxd.sh").await.unwrap();
 
@@ -54,7 +57,7 @@ async fn mc86_install_uses_no_path_but_the_users_ssh() {
 
 #[tokio::test]
 async fn mc87_a_failing_ssh_shows_its_last_line_as_the_cause() {
-    let (_dir, ssh, _) = fake_ssh("denied");
+    let (_dir, ssh, _) = fake_ssh("denied").unwrap();
 
     let err = herdr::install_core(&ssh, "boxd.sh").await.unwrap_err();
 
@@ -64,7 +67,7 @@ async fn mc87_a_failing_ssh_shows_its_last_line_as_the_cause() {
 
 #[tokio::test]
 async fn mc87_a_step_two_failure_reads_installed_but_not_found() {
-    let (_dir, ssh, _) = fake_ssh("nopath");
+    let (_dir, ssh, _) = fake_ssh("nopath").unwrap();
 
     let err = herdr::install_core(&ssh, "boxd.sh").await.unwrap_err();
 
