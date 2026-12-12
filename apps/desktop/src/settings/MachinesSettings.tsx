@@ -5,10 +5,10 @@ import { queueFocus } from "../keys/focus";
 import { answerOf, type App } from "../app/seam";
 import { BlockedFailure } from "../ink/MountedLine";
 import { createMessageToast } from "../ink/messageToast";
-import { AddMachineDialog } from "./AddMachineDialog";
+import { AddMachineDialog, type AddOutcome, type InstallOutcome } from "./AddMachineDialog";
 import { copy } from "./copy";
 import { BusyButton } from "../ui/BusyButton";
-import { machineFailure } from "./machineFailure";
+import { coreMissing, installFailure, machineFailure } from "./machineFailure";
 
 type Page = { machines: Machine[]; version: string; failure: string | null };
 
@@ -69,20 +69,37 @@ export const MachinesSettings = (props: { app: App; project: () => string | null
 
   const setMachines = (next: Machine[]) => setListed(page => ({ machines: next, version: page?.version ?? "", failure: null }));
 
-  /** The sentence for a failure to add, or null once the Machine is on the page. */
-  const add = async (name: string): Promise<string | null> => {
+  /** Whether the Machine was added, why not, or that the Host has no herdr-core (MC85). */
+  const add = async (name: string, host = false): Promise<AddOutcome> => {
     const project = calls();
 
-    if (project === null) return null;
+    if (project === null) return { added: true };
 
     try {
       setMachines(await project.rpc("machine.add", { name }));
 
-      return null;
+      return { added: true };
     } catch (error) {
       if (!(error instanceof Error)) throw error;
 
-      return machineFailure(error, "add", name);
+      if (host && coreMissing(error)) return { missing: true };
+
+      return { failure: machineFailure(error, "add", name) };
+    }
+  };
+
+  /** MC86: installs herdr-core through the Daemon's ssh; the dialog adds the Machine once it answers. */
+  const install = async (name: string): Promise<InstallOutcome> => {
+    const project = calls();
+
+    if (project === null) return { failure: "" };
+
+    try {
+      return await project.rpc("machine.install", { name });
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+
+      return { failure: installFailure(error, name) };
     }
   };
 
@@ -157,7 +174,7 @@ export const MachinesSettings = (props: { app: App; project: () => string | null
     <Show when={listed() !== undefined && failure() === null && machines().length === 0}><p class="settings-hint settings-machines-note">{copy.noOtherMachines}</p></Show>
     <Show when={props.project() !== null} fallback={<p class="settings-hint settings-machines-note">{copy.machinesNeedProject}</p>}>
       <button ref={element => { trigger = element; }} class="settings-machines-add" data-button="add" type="button" onClick={() => setAdding(true)}>{copy.addMachine}</button>
-      <AddMachineDialog open={adding()} hosts={unadded()} add={add} close={closeAdd} finalFocus={() => trigger ?? null} />
+      <AddMachineDialog open={adding()} hosts={unadded()} add={add} install={install} close={closeAdd} finalFocus={() => trigger ?? null} />
     </Show>
   </div>;
 };

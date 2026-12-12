@@ -68,6 +68,12 @@ pub enum Error {
     /// or `update_failed` when it printed none.
     #[error("{0}")]
     Update(String),
+    /// MC87: an ssh step of `install_core` failed; holds ssh's last stderr line.
+    #[error("{0}")]
+    Install(String),
+    /// MC87: the install ran but `ssh <host> herdr-core --version` does not answer.
+    #[error("herdr-core is not on the ssh PATH")]
+    NotOnPath,
     /// The pipe closed before or during the call.
     #[error("connection to herdr-core closed")]
     Closed,
@@ -93,6 +99,8 @@ impl Error {
             Error::TooOld(_) => "core_too_old",
             Error::NoMethod(_) => "core_no_method",
             Error::Update(_) => "update_failed",
+            Error::Install(_) => "install_failed",
+            Error::NotOnPath => "not_on_path",
             Error::Closed => "core_closed",
             Error::TimedOut => "core_silent",
             Error::Rpc(_) => "core_error",
