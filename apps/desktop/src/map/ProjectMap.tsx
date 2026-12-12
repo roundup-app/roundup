@@ -19,17 +19,20 @@ type Level = { label: string; items: Item[]; from: Rect | null };
 
 type Size = { width: number; height: number };
 
-const none = "translate(0px, 0px) scale(1, 1)";
+const none = "translate(0px, 0px) scale(1)";
 
-/** The stage squeezed into `rect`: where a level starts when it grows out of its tile. */
-const into = (rect: Rect, stage: Size) => `translate(${rect.x}px, ${rect.y}px) scale(${rect.width / stage.width}, ${rect.height / stage.height})`;
+/** The stage squeezed, by one factor on both axes, to cover `rect`: where a level starts when it grows out of its tile. */
+const into = (rect: Rect, stage: Size) => {
+  const scale = Math.max(rect.width / stage.width, rect.height / stage.height);
 
-/** The stage enlarged until `rect` fills it: where a level ends when it grows past the edges. */
+  return `translate(${rect.x + (rect.width - stage.width * scale) / 2}px, ${rect.y + (rect.height - stage.height * scale) / 2}px) scale(${scale})`;
+};
+
+/** The stage enlarged, by one factor on both axes, until `rect` covers it: where a level ends when it grows past the edges. */
 const past = (rect: Rect, stage: Size) => {
-  const x = stage.width / rect.width;
-  const y = stage.height / rect.height;
+  const scale = Math.max(stage.width / rect.width, stage.height / rect.height);
 
-  return `translate(${-rect.x * x}px, ${-rect.y * y}px) scale(${x}, ${y})`;
+  return `translate(${(stage.width - rect.width * scale) / 2 - rect.x * scale}px, ${(stage.height - rect.height * scale) / 2 - rect.y * scale}px) scale(${scale})`;
 };
 
 /** The centre view of the Project's folders as a zooming treemap (PM2a–PM2f). */
@@ -69,7 +72,10 @@ export const ProjectMap = () => {
   };
 
   const measure = () => {
-    setSize({ width: stage.clientWidth, height: stage.clientHeight });
+    const style = getComputedStyle(stage);
+    const inset = (side: "Left" | "Right" | "Bottom") => Number.parseFloat(style[`padding${side}`]) || 0;
+
+    setSize({ width: stage.clientWidth - inset("Left") - inset("Right"), height: stage.clientHeight - inset("Bottom") });
   };
 
   const finish = () => {
@@ -198,12 +204,13 @@ export const ProjectMap = () => {
           const placed = createMemo(() => new Map(tiles(each).map(tile => [tile.item, tile])));
 
           return <div class="map-level" inert={each === leaving()} ref={element => { layers.set(each, element); onCleanup(() => layers.delete(each)); }}>
-            <For each={[...placed().values()]}>{at => <Tip kind="changing" text={copy.lines(at.item.lines)}>{trigger =>
+            <For each={[...placed().values()]}>{at => <Tip kind="changing" text={`${at.item.label} · ${copy.lines(at.item.lines)}`}>{trigger =>
               <button {...trigger()} type="button" class="map-tile" data-kind={at.item.kind}
-                style={{ left: `${at.x}px`, top: `${at.y}px`, width: `${at.width}px`, height: `${at.height}px` }}
+                ref={() => { queueMicrotask(() => { if (each === level() && !region?.contains(document.activeElement)) focusFirst(); }); }}
+                style={{ left: `${at.x}px`, top: `${at.y}px`, width: `calc(${at.width}px - var(--space-1))`, height: `calc(${at.height}px - var(--space-1))` }}
                 onClick={event => { event.stopPropagation(); zoomIn(at, activationSource(event)); }}>
                 <span class="map-tile-head"><Icon name={at.item.kind === "file" ? "file" : "folder"} /><span class="map-tile-name">{at.item.label}</span></span>
-                <Show when={at.item.description !== null && at.height >= 100}><span class="map-tile-description">{at.item.description}</span></Show>
+                <Show when={at.item.description !== null && at.height >= 100 && at.width >= 160}><span class="map-tile-description">{at.item.description}</span></Show>
               </button>}</Tip>}</For>
           </div>;
         }}</For>

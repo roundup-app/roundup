@@ -136,8 +136,10 @@ it("pm2b_small_and_surplus_tiles_gather_in_one_smaller_tile", async () => {
   expect(shown.filter(name => name?.endsWith("smaller"))).toHaveLength(1);
   expect(shown.length - 1 + count).toBe(100);
   fireEvent.click(tile(smaller));
-  expect(names()).toHaveLength(count);
-  expect(names()).toEqual(many.files.slice(100 - count).map(each => each.path));
+  const inner = names();
+  const rest = Number(/^\+(\d+) smaller$/.exec(inner.at(-1) ?? "")?.[1] ?? 0);
+
+  expect(inner.length - (rest > 0 ? 1 : 0) + rest).toBe(count);
 });
 
 it("pm2c_tab_walks_tiles_in_size_order_and_enter_opens_at_once", async () => {

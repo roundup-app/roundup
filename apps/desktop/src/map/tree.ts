@@ -18,7 +18,9 @@ export type Item = {
 
 export type Tile = { item: Item; x: number; y: number; width: number; height: number };
 
-const MIN_SIDE = 46;
+const MIN_WIDTH = 96;
+
+const MIN_HEIGHT = 46;
 
 const MAX_TILES = 90;
 
@@ -96,7 +98,7 @@ export const layoutOf = (items: readonly Item[], width: number, height: number):
   if (items.length === 0 || width <= 0 || height <= 0) return [];
 
   const first = place(items, width, height);
-  let kept = first.filter((tile, at) => at < MAX_TILES && tile.width >= MIN_SIDE && tile.height >= MIN_SIDE).map(tile => tile.item);
+  let kept = first.filter((tile, at) => at < MAX_TILES && tile.width >= MIN_WIDTH && tile.height >= MIN_HEIGHT).map(tile => tile.item);
 
   // A level whose every tile is small stays whole, so opening "+N smaller" never shows itself again.
   if (kept.length === 0) kept = items.slice(0, MAX_TILES);

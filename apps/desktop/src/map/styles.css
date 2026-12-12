@@ -42,6 +42,7 @@
 
 .map-stage {
   position: relative;
+  padding: 0 var(--space-4) var(--space-4);
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -54,7 +55,7 @@
 
 .map-level {
   position: absolute;
-  inset: 0;
+  inset: 0 var(--space-4) var(--space-4);
   transform-origin: 0 0;
 }
 
@@ -66,24 +67,19 @@
   align-items: flex-start;
   gap: var(--space-1);
   padding: var(--space-2);
-  border: calc(var(--space-1) / 2) solid var(--ground);
-  border-radius: var(--radius-row);
-  background: var(--sunken);
-  background-clip: padding-box;
-  color: var(--text);
+  margin: calc(var(--space-1) / 2);
+  border: 0;
+  border-radius: 0;
+  background: var(--gray-3);
+  color: var(--grey);
   font: inherit;
   text-align: start;
   overflow: hidden;
   cursor: pointer;
 }
 
-.map-tile[data-kind="file"] {
-  background: var(--ground);
-  border: var(--hairline-width) solid var(--sunken);
-}
-
 .map-tile:hover {
-  background-image: linear-gradient(var(--hover), var(--hover));
+  color: var(--text);
 }
 
 .map-tile-head {
