@@ -4,6 +4,8 @@ import type { Layout, LayoutGraph, Point, Size } from "../ui/graphLayout";
 import { copy } from "./copy";
 import { padDrawingColour } from "./drawingColours";
 import "./statechartBlock.css";
+import { mountDelivery } from "./blockSend";
+import type { BlockSend as AskFill } from "./blockSend";
 import { showUnreadable } from "./visualBlocks";
 import type { VisualMount } from "./visualBlocks";
 
@@ -45,7 +47,6 @@ export type StatechartApi = {
 };
 
 /** SC12: puts a question in the Ask bar for the Agent named `agent`; the Ask bar sends nothing until the user presses Enter. */
-export type AskFill = (agent: string, question: string) => void;
 
 const MIN = { state: { width: 96, height: 36 }, label: { width: 24, height: 20 }, view: { height: 360, tallest: 520, width: 600 } };
 
@@ -786,12 +787,10 @@ export const mountStatechart = (api: StatechartApi, draw: Controls = wordControl
   const back = glyph("←", copy.walkBack, () => stepTo((replay?.step ?? 0) - 1));
   const run = glyph("⏸", copy.statechartPause, toggleRun);
   const forward = glyph("→", copy.statechartForward, () => stepTo((replay?.step ?? 0) + 1));
-  const why = ask ? button(copy.statechartAskWhy, () => ask(chart.writtenBy, question())) : undefined;
+  const delivery = ask ? mountDelivery() : undefined;
+  const why = ask && delivery ? button(copy.statechartAskWhy, () => ask(chart.writtenBy, question(), delivery.show)) : undefined;
 
-  const close = glyph("✕", copy.statechartClear, () => {
-    clear();
-    frame.focus();
-  });
+  const close = glyph("✕", copy.statechartClear, () => { clear(); frame.focus(); });
 
   stepText.setAttribute("role", "status");
   bar.append(back, run, forward, stepText, ...(why ? [why] : []), close, caption);
@@ -814,7 +813,7 @@ export const mountStatechart = (api: StatechartApi, draw: Controls = wordControl
     paintDetails(view, at, opened);
   };
 
-  host.replaceChildren(summary, credit, rules, frame, toggle, details);
+  host.replaceChildren(summary, credit, rules, frame, toggle, details, ...(delivery ? [delivery.node] : []));
   paint();
 
   // listener-owner: the host belongs to this block, which the Pad drops with it.
@@ -827,5 +826,6 @@ export const mountStatechart = (api: StatechartApi, draw: Controls = wordControl
     settle();
     camera?.panZoom.destroy();
     actor.stop();
+    delivery?.dispose();
   };
 };
