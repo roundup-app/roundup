@@ -157,3 +157,14 @@ it("u9657b_undo_after_the_toast_left_still_works", async () => {
   expect(undo.available()).toBe(false);
   expect(undo.redoAvailable()).toBe(true);
 });
+
+it("u9657b_chord_and_button_share_one_history", async () => {
+  const { undo, calls, lines, settle } = await mount();
+  await undo.removeTodos([1], "shelf", { 1: "one" });
+  await settle();
+  await undo.undo("shelf");
+  await settle();
+  expect(lines()).toEqual([]);
+  expect(calls.filter(call => call === "todo.restore")).toHaveLength(1);
+  expect(undo.available()).toBe(false);
+});
