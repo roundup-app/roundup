@@ -1,6 +1,7 @@
 import { plainFailure } from "../app/refusalCopy";
 import "./FirstRun.css";
-import { createMemo, For, refresh, Show } from "solid-js";
+import { createMemo, createSignal, For, onSettled, refresh, Show } from "solid-js";
+import { makeEventListener } from "@solid-primitives/event-listener";
 import { registerKeys } from "../keys/registry";
 import { CHORDS } from "../keys/chords";
 import { EmptyState } from "../ink/EmptyState";
@@ -8,29 +9,80 @@ import type { App } from "../app/seam";
 import { copy } from "./copy";
 import { dismissable } from "../ink/recovery";
 import { createMessageToast } from "../ink/messageToast";
+import { BusyButton } from "../ui/BusyButton";
+import { CopyButton } from "../ui/CopyButton";
+
+const Row = (props: { state: "pass" | "fail" | "optional"; mark: string; name: string; text: string; detail?: string | undefined; fix?: { text?: string; command?: string } | undefined; app: App; onFailure: (message: string) => void }) => (
+  <li data-state={props.state}>
+    <span class="first-run-row"><span>{props.mark}</span> <span>{props.name}</span> <span>{props.text}</span><Show when={props.detail}> <span>{props.detail}</span></Show></span>
+    <Show when={props.fix}>{fix => <span class="first-run-fix">
+      <Show when={fix().text}><span>{fix().text}</span></Show>
+      <Show when={fix().command}>{command => <><code>{command()}</code> <CopyButton app={props.app} text={command()} aria-label={`${copy.copyFix} ${command()}`} onFailure={error => props.onFailure(copy.copyFixFailed(plainFailure(error)))}>{copy.copyFix}</CopyButton></>}</Show>
+    </span>}</Show>
+  </li>
+);
 
 export const ChooseProject = (props: { app: App; failure: string | null; onOpen: (path: string) => void; onChoose: () => void; onRetry?: (() => void) | undefined }) => {
   const readRecent = () => props.app.recentProjects().then(paths => ({ paths, failure: null })).catch((error: Error) => ({ paths: [], failure: plainFailure(error) }));
-  const readBinary = () => props.app.claudeBinary().then(value => ({ value, failure: null })).catch((error: Error) => ({ value: null, failure: plainFailure(error) }));
   const readOpencode = () => props.app.opencodeBinary().then(value => ({ value, failure: null })).catch((error: Error) => ({ value: null, failure: plainFailure(error) }));
   const recent = createMemo<Awaited<ReturnType<typeof readRecent>> | undefined>(readRecent, { loadingValue: undefined });
-  const binary = createMemo<Awaited<ReturnType<typeof readBinary>> | undefined>(readBinary, { loadingValue: undefined });
   const opencode = createMemo<Awaited<ReturnType<typeof readOpencode>> | undefined>(readOpencode, { loadingValue: undefined });
+
+  // U52d: a failed read counts as not found for its row only.
+  const [checks, setChecks] = createSignal<{ claude: { path: string; version: string } | null; core: string | null; gh: boolean | null } | undefined>();
+  const [running, setRunning] = createSignal(false);
+  const [copyFailure, setCopyFailure] = createSignal<string | null>(null);
+  const copyLine = dismissable(() => copyFailure());
+  let pending = false;
+
+  const check = async () => {
+    if (pending) return;
+
+    pending = true;
+    setRunning(true);
+
+    const [claude, core, gh] = await Promise.all([
+      props.app.claudeBinary().catch(() => null),
+      props.app.updates().then(facts => facts.core?.version ?? null).catch(() => null),
+      props.app.ghStatus().then(status => status?.signedIn ?? null).catch(() => null),
+    ]);
+
+    setChecks({ claude, core, gh });
+    pending = false;
+    setRunning(false);
+  };
+
+  onSettled(() => void check());
+  makeEventListener(window, "focus", () => void check());
+
+  const showChecklist = () => {
+    const now = checks();
+
+    return now !== undefined && (now.claude === null || now.core === null);
+  };
 
   const failureLine = dismissable(() => props.failure);
   const recentLine = dismissable(() => recent()?.failure);
-  const binaryLine = dismissable(() => binary() && !binary()!.value ? binary()!.failure ?? copy.claudeNotFound : null);
   const opencodeLine = dismissable(() => opencode() && !opencode()!.value ? opencode()!.failure ?? copy.opencodeNotFound : null);
 
   createMessageToast({ started: true, get message() { return failureLine.message(); }, dismiss: failureLine.dismiss, get recover() { return props.onRetry ? { run: props.onRetry } : undefined; } });
+  createMessageToast({ started: true, get message() { return copyLine.message(); }, dismiss: copyLine.dismiss });
   createMessageToast({ started: true, get message() { return recentLine.message(); }, dismiss: recentLine.dismiss, recover: { run: () => refresh(recent) } });
-  createMessageToast({ started: true, get message() { return binaryLine.message(); }, dismiss: binaryLine.dismiss, recover: { run: () => refresh(binary) } });
   createMessageToast({ started: true, get message() { return opencodeLine.message(); }, dismiss: opencodeLine.dismiss, recover: { run: () => refresh(opencode) } });
 
   registerKeys({ kind: "app" }, [{ action: CHORDS["project.choose-folder"], capture: () => ({ available: () => true, invoke: () => props.onChoose() }) }]);
 
   return (
     <div class="choose-project">
+      <Show when={showChecklist() && checks()}>{now => <section aria-labelledby="first-run-welcome">
+        <h2 id="first-run-welcome">{copy.welcome}</h2>
+        <ul aria-label={copy.checksLabel} class="first-run-checks">
+          <Row state={now().claude ? "pass" : "fail"} mark={now().claude ? "✓" : "✕"} name={copy.claudeName} text={now().claude ? now().claude!.version : copy.notFound} detail={now().claude?.path} fix={now().claude ? undefined : { text: copy.claudeFix }} app={props.app} onFailure={setCopyFailure} />
+          <Row state={now().core ? "pass" : "fail"} mark={now().core ? "✓" : "✕"} name={copy.coreName} text={now().core ?? copy.notFound} fix={now().core ? undefined : { command: copy.coreInstallCommand }} app={props.app} onFailure={setCopyFailure} />
+          <Row state={now().gh ? "pass" : "optional"} mark={now().gh ? "✓" : "○"} name={copy.ghName} text={now().gh ? copy.ghSignedIn : copy.ghNotSignedIn} fix={now().gh ? undefined : { text: copy.ghNeeds, command: copy.ghAuthCommand }} app={props.app} onFailure={setCopyFailure} />
+        </ul>
+        <BusyButton kind="quiet" busyLabel={copy.checking} busy={running()} onClick={() => check()}>{copy.checkAgain}</BusyButton>
+      </section>}</Show>
       <Show when={!props.failure}><EmptyState art="strolling" {...{ title: copy.openAFolderToStart }} actions={[{ label: copy.chooseFolder, chord: CHORDS["project.choose-folder"], run: props.onChoose }]} /></Show>
       <Show when={props.failure}><button data-button="primary" type="button" onClick={() => props.onChoose()}>{copy.chooseFolder}</button></Show>
       <Show when={recent()?.paths.length}>
@@ -38,7 +90,7 @@ export const ChooseProject = (props: { app: App; failure: string | null; onOpen:
           <For each={recent()?.paths.slice(0, 5)}>{path => <li><button data-button="quiet" type="button" onClick={() => props.onOpen(path)}>{path}</button></li>}</For>
         </ul>
       </Show>
-      <Show when={binary()?.value}>{value => <p>{copy.claudeBinary(value().version, value().path)}</p>}</Show>
+      <Show when={!showChecklist() && checks()?.claude}>{value => <p>{copy.claudeBinary(value().version, value().path)}</p>}</Show>
       <Show when={opencode()?.value}>{value => <p>{copy.opencodeBinary(value().version, value().path)}</p>}</Show>
     </div>
   );

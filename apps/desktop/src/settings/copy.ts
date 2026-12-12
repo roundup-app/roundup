@@ -63,7 +63,7 @@ export const copy = {
     update: (name: string) => `Couldn't update ${name}. Try again.`,
     list: () => "Couldn't get machines. Try again.",
   },
-  installCoreCommand: "curl -fsSL https://releases.herdr.dev/core/install.sh | sh",
+  installCoreCommand: sharedCopy.coreInstallCommand,
   coreNotInstalled: (host: string) => `herdr-core is not installed on ${host}`,
   installThenPath: "then put herdr-core on its ssh PATH",
   installCore: "Install herdr-core",

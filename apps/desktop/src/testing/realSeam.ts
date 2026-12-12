@@ -163,6 +163,7 @@ export const createServedApp = (base: string, choice?: () => "choose" | "cancel"
     recentProjects: async () => [],
     claudeBinary: async () => ({ path: "/fake/claude", version: "1.0.0" }),
     opencodeBinary: async () => ({ path: "/fake/opencode", version: "1.0.0" }),
+    ghStatus: async () => ({ signedIn: true }),
     writeClipboardText: async () => { throw new RpcError(-32003, "Native clipboard is unavailable in the browser harness. Use the desktop App to copy."); },
     projects: () =>
       reach(async () => {

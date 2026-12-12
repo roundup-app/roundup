@@ -1,5 +1,5 @@
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { feedbackReportSchema, menuBarActionSchema, claudeBinarySchema, opencodeBinarySchema, nativeOpenSchema, captureActionSchema, captureStateSchema, projectPageSchema } from "./seam";
+import { feedbackReportSchema, menuBarActionSchema, claudeBinarySchema, opencodeBinarySchema, ghStatusSchema, nativeOpenSchema, captureActionSchema, captureStateSchema, projectPageSchema } from "./seam";
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { InvokeArgs, InvokeOptions } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -134,6 +134,7 @@ export const tauriFileDrop = (
 const binaryFacts = {
   claudeBinary: () => parsedCommand(v.nullable(claudeBinarySchema), "claude_binary", {}),
   opencodeBinary: () => parsedCommand(v.nullable(opencodeBinarySchema), "opencode_binary", {}),
+  ghStatus: () => parsedCommand(v.nullable(ghStatusSchema), "gh_status", {}),
 };
 
 export const createTauriApp = (): App => {

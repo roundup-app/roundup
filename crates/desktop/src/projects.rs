@@ -159,6 +159,10 @@ impl AppState {
         crate::facts::claude_binary(&self.shared.config).await
     }
 
+    pub async fn gh_status(&self) -> Option<crate::facts::GhStatus> {
+        crate::facts::gh_status(&self.shared.config).await
+    }
+
     pub async fn opencode_binary(&self) -> Option<crate::facts::OpencodeBinary> {
         crate::facts::opencode_binary(&self.shared.config).await
     }
