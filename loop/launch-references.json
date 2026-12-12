@@ -345,6 +345,11 @@
     "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
     "kind": "reference"
   },
+  "crates/rup/src/share_pipe.rs": {
+    "cleanup": "No separate built-Daemon launch site.",
+    "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
+    "kind": "reference"
+  },
   "crates/rup/tests/a34.rs": {
     "cleanup": "No separate built-Daemon launch site.",
     "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
@@ -363,6 +368,11 @@
   "crates/rup/tests/cli.rs": {
     "cleanup": "No separate built-Daemon launch site.",
     "data": "Production implementation, test caller, client or name reference; launches delegate to the owners above.",
+    "kind": "reference"
+  },
+  "crates/rup/tests/sh13_share_pipe.rs": {
+    "cleanup": "Launches only the rup binary against a fake socket in its own TempDir, removed with the test.",
+    "data": "A TempDir socket served by an in-test listener; no Daemon launch and no fallback data resolver.",
     "kind": "reference"
   },
   "crates/rup/tests/e2e.rs": {
