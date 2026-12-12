@@ -78,12 +78,12 @@ const failureCard = (toast: ReturnType<typeof createToast>, entry: Entry, messag
 };
 
 /** U7310d: a message card has no time; the returned call takes it down and forgets its close handler. */
-const showMessage = (toast: ReturnType<typeof createToast>, messages: Map<string, () => void>, { id, body, closed, started }: MessageCard) => {
+const showMessage = (toast: ReturnType<typeof createToast>, messages: Map<string, () => void>, { id, body, closed, started, timed }: MessageCard) => {
   if (!started) return unstarted(id);
 
   toast.remove(id);
   messages.set(id, closed);
-  toast.show({ id, name: "", content: "", body, extra: true, duration: NO_TIME });
+  toast.show({ id, name: "", content: "", body, extra: true, duration: timed ? undefined : NO_TIME });
 
   return () => {
     messages.delete(id);

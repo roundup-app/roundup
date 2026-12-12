@@ -4,6 +4,7 @@ import type { Layout, LayoutGraph, Point, Size } from "../ui/graphLayout";
 import { copy } from "./copy";
 import { padDrawingColour } from "./drawingColours";
 import "./statechartBlock.css";
+import { showUnreadable } from "./visualBlocks";
 import type { VisualMount } from "./visualBlocks";
 
 const Block = v.object({
@@ -505,16 +506,6 @@ const askOf = (chart: Statechart, view: View, ruleName: Map<string, string>, rep
   return `${rule ? copy.statechartWhyBreaks(view.labelOf(end), ruleName.get(rule) ?? rule) : copy.statechartWhyReach(view.labelOf(end))} ${copy.statechartPath(path)}`;
 };
 
-const showUnreadable = (host: HTMLElement, text: string, cause: string) => {
-  const source = element("pre", undefined, text);
-  const line = element("p", "visual-error", copy.statechart(cause));
-
-  line.setAttribute("role", "alert");
-  host.replaceChildren(source, line);
-
-  return () => {};
-};
-
 const onReplayKeys = (frame: HTMLElement, replayOf: () => Replay | undefined, stepTo: (step: number) => void, clear: () => void) => {
   // listener-owner: the frame belongs to this block's host, which the Pad drops with it.
   frame.addEventListener("keydown", (event) => {
@@ -645,7 +636,7 @@ export const mountStatechart = (api: StatechartApi, draw: Controls = wordControl
   host.classList.add("visual-statechart");
   const read = readStatechart(text);
 
-  if ("cause" in read) return showUnreadable(host, text, read.cause);
+  if ("cause" in read) return showUnreadable(host, text, copy.statechart(read.cause));
 
   const { chart } = read;
   const moves = movesOf(chart);
