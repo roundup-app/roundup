@@ -100,7 +100,7 @@ export const AddMachineDialog = (props: {
                     </div>
                   </Show>
                   <div class="add-machine-offer">
-                    <Show when={offer().step === "offer"} fallback={<p class={["settings-hint", { ink: offer().step === "failed" }]} data-kind={offer().step === "failed" ? "error" : undefined} role="status">{offer().step === "failed" ? <Icon name="x" /> : null}{offerText(host, offer())}</p>}>
+                    <Show when={offer().step === "offer"} fallback={<p class={["settings-hint", { ink: offer().step === "failed", "add-machine-offer-failed": offer().step === "failed" }]} data-kind={offer().step === "failed" ? "error" : undefined} role="status">{offer().step === "failed" ? <Icon name="x" /> : null}{offerText(host, offer())}</p>}>
                       <p class="settings-hint">{copy.coreNotInstalled(host)}</p>
                       <pre class="add-machine-command"><code>{copy.installCoreCommand}</code></pre>
                       <p class="settings-hint">{copy.installThenPath}</p>
