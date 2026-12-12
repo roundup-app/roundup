@@ -4,6 +4,7 @@ import { createSignal, untrack } from "solid-js";
 import { ToggleChoices } from "../ui/ToggleChoices";
 import type { ToggleChoice } from "../ui/ToggleChoices";
 import { copy } from "./copy";
+import { showUnreadable } from "./visualBlocks";
 import type { VisualKind, VisualMount } from "./visualBlocks";
 
 type PickOption = { letter: string; caption: string; kind: string; body: string };
@@ -11,6 +12,9 @@ type PickOption = { letter: string; caption: string; kind: string; body: string 
 type Parsed = { agent: string | null; options: PickOption[] } | { error: string };
 
 const FENCE = /^(`{3,}|~{3,})\s*(\S*)\s*$/;
+
+/** A table's `|---|---|` line, which draws no row. */
+const isRule = (line: string) => line.includes("-") && /^\s*\|?[\s:|-]+\|?\s*$/.test(line);
 
 /** The option's content as one block: a fence (its info string is the kind) or a table. */
 const contentOf = (content: string): { kind: string; body: string } | null => {
@@ -27,7 +31,7 @@ const contentOf = (content: string): { kind: string; body: string } | null => {
     return { kind: (open[2] ?? "").toLowerCase() || "code", body: lines.slice(1, last).join("\n") };
   }
 
-  return lines.every((line) => line.trim().startsWith("|")) ? { kind: "table", body: content } : null;
+  return lines.every((line) => line.trim().startsWith("|")) && !lines.every(isRule) ? { kind: "table", body: content } : null;
 };
 
 /** PK1: the block's text as 2 to 6 options, or the first failure in words. */
@@ -75,7 +79,7 @@ const element = <Tag extends keyof HTMLElementTagNameMap>(tag: Tag, className?: 
 const cells = (line: string) => line.trim().replace(/^\||\|$/g, "").split("|").map((cell) => cell.trim());
 
 const tableOf = (body: string) => {
-  const rows = body.split("\n").filter((line) => !/^\s*\|?[\s:|-]+\|?\s*$/.test(line) || !line.includes("-"));
+  const rows = body.split("\n").filter((line) => !isRule(line));
   const table = element("table", "pick-table");
 
   rows.forEach((line, at) => {
@@ -93,14 +97,7 @@ export const mountPick = (kinds: () => ReadonlyMap<string, VisualKind>, onPick: 
 
   host.classList.add("visual-pick");
 
-  if ("error" in parsed) {
-    const line = element("p", "visual-error", parsed.error);
-
-    line.setAttribute("role", "alert");
-    host.replaceChildren(element("pre", undefined, text), line);
-
-    return () => {};
-  }
+  if ("error" in parsed) return showUnreadable(host, text, parsed.error);
 
   const releases: (() => void)[] = [];
   const [selected, setSelected] = createSignal<string | null>(null);
